@@ -1,0 +1,13 @@
+{
+  "id": "com.kemetralabs.itv",
+  "version": "1.0.0",
+  "vendor": "Kemetra Labs",
+  "type": "web",
+  "main": "index.html",
+  "title": "I.tv",
+  "icon": "assets/icon.png",
+  "largeIcon": "assets/largeIcon.png",
+  "bgColor": "#0b0e14",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true
+}

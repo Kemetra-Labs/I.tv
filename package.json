@@ -1,0 +1,14 @@
+{
+  "name": "itv-webos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "I.tv, an IPTV launcher for LG webOS TVs",
+  "scripts": {
+    "test": "node test/m3u.test.js",
+    "serve": "python3 -m http.server 8080",
+    "package": "ares-package . -o dist -e test -e dist -e node_modules -e README.md -e package.json",
+    "install-tv": "ares-install --device tv dist/com.kemetralabs.itv_1.0.0_all.ipk",
+    "launch": "ares-launch --device tv com.kemetralabs.itv"
+  },
+  "license": "Apache-2.0"
+}
