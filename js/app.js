@@ -178,7 +178,7 @@
   app.play = function (item, opts) {
     opts = opts || {};
     if (!item || !item.url) { app.toast(t('detail.unavailable')); return; }
-    if (item.kind === 'live') app.liveContext = opts.context || app.liveContext || app.catalog.kinds.live;
+    if (item.kind === 'live') app.liveContext = opts.context || app.liveContext || app.visibleLive();
     var startAt = opts.startAt != null ? opts.startAt : (opts.restart ? 0 : app.lib.resumePosition(item.id));
     app.lib.addHistory(item);
     app.go('player', { item: item, startAt: startAt, urls: opts.urls, catchup: opts.catchup });
@@ -201,6 +201,8 @@
   };
 
   /* Catch-up (Xtream archive only, and only when the channel advertises it). */
+  // Fingerprint of what a source's stream URLs are built from (never stored or shown).
+  app.sourceSig = function (src) { return U.hash([src.type, src.server || src.url || '', src.user || '', src.pass || '', src.liveFormat || ''].join('|')); };
   app.sourceOf = function (item) {
     for (var i = 0; i < app.sources.length; i++) if (app.sources[i].id === item.sourceId) return app.sources[i];
     return null;
@@ -264,6 +266,8 @@
     return out;
   };
   app.isHidden = function (it, h) { return ITV.catalog.isHidden(it, h || app.hidden()); };
+  // Live channels the user can see: zapping and number entry never reach hidden or adult ones.
+  app.visibleLive = function () { var h = app.hidden(); return app.catalog.kinds.live.filter(function (c) { return !ITV.catalog.isHidden(c, h); }); };
 
   /* ---------------- data loading ---------------- */
 
@@ -273,14 +277,15 @@
   function buildCatalog(items) {
     var t0 = Date.now(), old = app.catalog, loaded = [];
     // Keep series episode lists that were loaded on demand (Xtream) across a refresh.
-    if (old && old.kinds) old.kinds.series.forEach(function (sr) { if (sr._details && sr.seasons) loaded.push(sr); });
+    if (old && old.kinds) old.kinds.series.forEach(function (sr) { if (sr._details && sr.seasons && sr._sig) loaded.push(sr); });
     app.catalog = new ITV.catalog.Catalog(items);
     loaded.forEach(function (sr) {
-      var cur = app.catalog.get(sr.id);
-      if (!cur || cur.seasons) return;
+      var cur = app.catalog.get(sr.id), src = cur && app.sourceOf(cur);
+      // Only while the source's server and login are unchanged: the episode URLs embed them.
+      if (!cur || cur.seasons || !src || app.sourceSig(src) !== sr._sig) return;
       ['plot', 'genre', 'cast', 'director', 'backdrop', 'year'].forEach(function (k) { if (sr[k] && !cur[k]) cur[k] = sr[k]; });
       app.catalog.attachSeasons(cur, sr.seasons);
-      cur._details = true;
+      cur._sig = sr._sig; // _details stays unset, so opening the series fetches the current list
     });
     app.perf = { catalogMs: Date.now() - t0, items: app.catalog.count() };
     migrateV1();

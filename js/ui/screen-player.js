@@ -275,7 +275,7 @@
           if (k === 'UP' || k === 'DOWN' || k === 'BACK') { mode = 'osd'; buttons.setFocused(false); hideOsd(); return true; }
           buttons.key(k); clearT('osd'); timers.osd = setTimeout(hideOsd, OSD_MS * 2); return true;
         }
-        if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.liveContext = app.catalog.kinds.live; start({ item: ch }); app.lib.addHistory(ch); }); return true; }
+        if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.liveContext = app.visibleLive(); start({ item: ch }); app.lib.addHistory(ch); }); return true; }
         if (k === 'BACK') return false; // leave the player (progress is saved on the way out)
         if (k === 'INFO') { if (mode === 'none') showOsd(false); else hideOsd(); return true; }
         if (k === 'STOP') { app.back(); return true; }

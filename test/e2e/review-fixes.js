@@ -48,4 +48,4 @@ const KEYS = { LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', UP: 'ArrowUp', DOWN: 'Arr
   r.errors = errors;
   console.log(JSON.stringify(r, null, 1));
   await b.close();
-})();
+})().catch(function (e) { console.error(e); process.exit(1); });

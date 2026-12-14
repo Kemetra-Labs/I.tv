@@ -1,87 +1,104 @@
 var assert = require('assert');
 var M3U = require('../js/m3u.js');
 var CAT = require('../js/core/catalog.js');
+var test = require('node:test');
 
-var text = [
-  '#EXTM3U',
-  '#EXTINF:-1 tvg-id="bein1" group-title="Sports | AR",beIN 1',
-  'http://h/live/u/p/1.ts',
-  '#EXTINF:-1 tvg-id="bein1" group-title="Sports | AR",beIN 1',
-  'http://backup/live/u/p/1.ts',
-  '#EXTINF:-1 group-title="أطفال",سبيستون',
-  'http://h/live/u/p/2.ts',
-  '#EXTINF:-1 group-title="General",Channel X',
-  'http://h/live/u/p/3.ts',
-  '#EXTINF:-1 group-title="VOD Action",Film A',
-  'http://h/movie/u/p/10.mp4',
-  '#EXTINF:-1 group-title="Series",Great Show S01E02',
-  'http://h/series/u/p/21.mp4',
-  '#EXTINF:-1 group-title="Series",Great Show S01E01',
-  'http://h/series/u/p/20.mp4',
-  '#EXTINF:-1 group-title="Series",Great Show S02E01',
-  'http://h/series/u/p/22.mp4',
-  '#EXTINF:-1 group-title="Series",Lonely Episode Without Pattern',
-  'http://h/series/u/p/30.mp4'
-].join('\n');
-var src = { id: 'sM' };
-var items = CAT.fromM3u(src, M3U.parse(text));
-var cat = new CAT.Catalog(items);
+test('catalog', function () {
+  var text = [
+    '#EXTM3U',
+    '#EXTINF:-1 tvg-id="bein1" group-title="Sports | AR",beIN 1',
+    'http://h/live/u/p/1.ts',
+    '#EXTINF:-1 tvg-id="bein1" group-title="Sports | AR",beIN 1',
+    'http://backup/live/u/p/1.ts',
+    '#EXTINF:-1 group-title="أطفال",سبيستون',
+    'http://h/live/u/p/2.ts',
+    '#EXTINF:-1 group-title="General",Channel X',
+    'http://h/live/u/p/3.ts',
+    '#EXTINF:-1 group-title="VOD Action",Film A',
+    'http://h/movie/u/p/10.mp4',
+    '#EXTINF:-1 group-title="Series",Great Show S01E02',
+    'http://h/series/u/p/21.mp4',
+    '#EXTINF:-1 group-title="Series",Great Show S01E01',
+    'http://h/series/u/p/20.mp4',
+    '#EXTINF:-1 group-title="Series",Great Show S02E01',
+    'http://h/series/u/p/22.mp4',
+    '#EXTINF:-1 group-title="Series",Lonely Episode Without Pattern',
+    'http://h/series/u/p/30.mp4'
+  ].join('\n');
+  var src = { id: 'sM' };
+  var items = CAT.fromM3u(src, M3U.parse(text));
+  var cat = new CAT.Catalog(items);
 
-assert.strictEqual(cat.count('live'), 3);
-assert.strictEqual(cat.duplicates, 1);
-var bein = cat.inGroup('live', 'Sports | AR')[0];
-assert.deepStrictEqual(bein.alts, ['http://backup/live/u/p/1.ts']);
-assert(bein.id.indexOf('http') < 0 && bein.id.indexOf('/u/p') < 0, 'ids never contain URLs');
+  assert.strictEqual(cat.count('live'), 3);
+  assert.strictEqual(cat.duplicates, 1);
+  var bein = cat.inGroup('live', 'Sports | AR')[0];
+  assert.deepStrictEqual(bein.alts, ['http://backup/live/u/p/1.ts']);
+  assert(bein.id.indexOf('http') < 0 && bein.id.indexOf('/u/p') < 0, 'ids never contain URLs');
 
-// Ids stay stable when the URL (token) changes
-var items2 = CAT.fromM3u(src, M3U.parse(text.replace(/\/u\/p\//g, '/u/NEWTOKEN/')));
-assert.strictEqual(new CAT.Catalog(items2).inGroup('live', 'Sports | AR')[0].id, bein.id);
+  // Ids stay stable when the URL (token) changes
+  var items2 = CAT.fromM3u(src, M3U.parse(text.replace(/\/u\/p\//g, '/u/NEWTOKEN/')));
+  assert.strictEqual(new CAT.Catalog(items2).inGroup('live', 'Sports | AR')[0].id, bein.id);
 
-// Topical sections from provider categories (Arabic + English), originals preserved
-assert.deepStrictEqual(cat.topics.sports.map(function (i) { return i.title; }), ['beIN 1']);
-assert.deepStrictEqual(cat.topics.kids.map(function (i) { return i.title; }), ['سبيستون']);
-assert.strictEqual(cat.inGroup('live', 'General')[0].topics.length, 0);
-assert.deepStrictEqual(cat.groups.live.map(function (g) { return g.name; }), ['Sports | AR', 'أطفال', 'General']);
+  // Topical sections from provider categories (Arabic + English), originals preserved
+  assert.deepStrictEqual(cat.topics.sports.map(function (i) { return i.title; }), ['beIN 1']);
+  assert.deepStrictEqual(cat.topics.kids.map(function (i) { return i.title; }), ['سبيستون']);
+  assert.strictEqual(cat.inGroup('live', 'General')[0].topics.length, 0);
+  assert.deepStrictEqual(cat.groups.live.map(function (g) { return g.name; }), ['Sports | AR', 'أطفال', 'General']);
 
-// Series grouping from explicit SxxEyy only; ordering by season then episode
-assert.strictEqual(cat.count('series'), 1);
-var show = cat.kinds.series[0];
-assert.strictEqual(show.title, 'Great Show');
-assert.deepStrictEqual(cat.episodesOf(show).map(function (e) { return e.season + 'x' + e.episode; }), ['1x1', '1x2', '2x1']);
-assert.strictEqual(cat.get(cat.episodesOf(show)[0].id).seriesId, show.id);
-// Without the pattern it is not invented into a series: it becomes a movie
-assert(cat.kinds.movie.some(function (m) { return m.title === 'Lonely Episode Without Pattern'; }));
+  // Series grouping from explicit SxxEyy only; ordering by season then episode
+  assert.strictEqual(cat.count('series'), 1);
+  var show = cat.kinds.series[0];
+  assert.strictEqual(show.title, 'Great Show');
+  assert.deepStrictEqual(cat.episodesOf(show).map(function (e) { return e.season + 'x' + e.episode; }), ['1x1', '1x2', '2x1']);
+  assert.strictEqual(cat.get(cat.episodesOf(show)[0].id).seriesId, show.id);
+  // Without the pattern it is not invented into a series: it becomes a movie
+  assert(cat.kinds.movie.some(function (m) { return m.title === 'Lonely Episode Without Pattern'; }));
 
-// Search: Arabic normalization, multi-word, prefix-first
-assert.strictEqual(cat.search('سبيستون')[0].title, 'سبيستون');
-assert.strictEqual(cat.search('great')[0].title, 'Great Show');
-assert.strictEqual(cat.search('').length, 0);
-assert.strictEqual(cat.search('bein', { hidden: { 'live|Sports | AR': 1 } }).length, 0);
+  // Search: Arabic normalization, multi-word, prefix-first
+  assert.strictEqual(cat.search('سبيستون')[0].title, 'سبيستون');
+  assert.strictEqual(cat.search('great')[0].title, 'Great Show');
+  assert.strictEqual(cat.search('').length, 0);
+  assert.strictEqual(cat.search('bein', { hidden: { 'live|Sports | AR': 1 } }).length, 0);
 
-// Hidden categories
-assert.strictEqual(cat.visibleGroups('live', { 'live|General': 1 }).length, 2);
+  // Hidden categories
+  assert.strictEqual(cat.visibleGroups('live', { 'live|General': 1 }).length, 2);
 
-// Serialize -> rebuild keeps identity and episodes
-var again = new CAT.Catalog(JSON.parse(JSON.stringify(CAT.serialize(cat.items))));
-assert.strictEqual(again.count('episode'), 3);
-assert.strictEqual(again.get(bein.id).title, 'beIN 1');
+  // Serialize -> rebuild keeps identity and episodes
+  var again = new CAT.Catalog(JSON.parse(JSON.stringify(CAT.serialize(cat.items))));
+  assert.strictEqual(again.count('episode'), 3);
+  assert.strictEqual(again.get(bein.id).title, 'beIN 1');
 
-// Recently added only with real timestamps
-assert.strictEqual(cat.recentlyAdded('movie').length, 0);
-// Group index, user-hidden categories and the provider's adult flag
-var ad = new CAT.Catalog([
-  { id: 'x:m:1', kind: 'movie', title: 'Family Film', group: 'Movies', url: 'http://h/1.mp4' },
-  { id: 'x:m:2', kind: 'movie', title: 'Late Night', group: 'Movies', url: 'http://h/2.mp4', adult: true },
-  { id: 'x:m:3', kind: 'movie', title: 'Night Two', group: 'Private', url: 'http://h/3.mp4', adult: true }
-]);
-assert.strictEqual(ad.inGroup('movie', 'Movies').length, 2);
-assert.deepStrictEqual(ad.adultGroups, { 'movie|Private': 1 });
-var hid = { __adult: 1 };
-assert.deepStrictEqual(ad.inGroup('movie', 'Movies', hid).map(function (i) { return i.id; }), ['x:m:1']);
-assert.strictEqual(ad.search('night', { hidden: hid }).length, 0);
-assert.strictEqual(ad.search('night').length, 2);
-assert.strictEqual(CAT.isHidden(ad.get('x:m:1'), { 'movie|Movies': 1 }), true);
-ad.inGroup('movie', 'Movies').pop(); // callers get a copy, never the index itself
-assert.strictEqual(ad.inGroup('movie', 'Movies').length, 2);
+  // Recently added only with real timestamps
+  assert.strictEqual(cat.recentlyAdded('movie').length, 0);
+  // Group index, user-hidden categories and the provider's adult flag
+  var ad = new CAT.Catalog([
+    { id: 'x:m:1', kind: 'movie', title: 'Family Film', group: 'Movies', url: 'http://h/1.mp4' },
+    { id: 'x:m:2', kind: 'movie', title: 'Late Night', group: 'Movies', url: 'http://h/2.mp4', adult: true },
+    { id: 'x:m:3', kind: 'movie', title: 'Night Two', group: 'Private', url: 'http://h/3.mp4', adult: true }
+  ]);
+  assert.strictEqual(ad.inGroup('movie', 'Movies').length, 2);
+  assert.deepStrictEqual(ad.adultGroups, { 'movie|Private': 1 });
+  var hid = { __adult: 1 };
+  assert.deepStrictEqual(ad.inGroup('movie', 'Movies', hid).map(function (i) { return i.id; }), ['x:m:1']);
+  assert.strictEqual(ad.search('night', { hidden: hid }).length, 0);
+  assert.strictEqual(ad.search('night').length, 2);
+  assert.strictEqual(CAT.isHidden(ad.get('x:m:1'), { 'movie|Movies': 1 }), true);
+  ad.inGroup('movie', 'Movies').pop(); // callers get a copy, never the index itself
+  assert.strictEqual(ad.inGroup('movie', 'Movies').length, 2);
 
-console.log('catalog tests passed');
+  // Category counts leave out hidden adult titles
+  var mv = ad.visibleGroups('movie', hid);
+  assert.deepStrictEqual(mv.map(function (g) { return g.name + ':' + g.count; }), ['Movies:1']); // Private holds only adult titles
+  assert.strictEqual(ad.groups.movie[0].count, 2); // shared group untouched
+  // Reloaded episodes refresh the known objects in place (new URL after a login change)
+  var sr = { id: 'x:s:9', kind: 'series', title: 'Show', group: 'Series' };
+  var sc = new CAT.Catalog([sr]);
+  sc.attachSeasons(sr, [{ season: 1, episodes: [{ id: 'x:e:1', kind: 'episode', title: 'Pilot', url: 'http://old/1.mp4' }] }]);
+  var ref = sc.get('x:e:1');
+  sc.attachSeasons(sr, [{ season: 1, episodes: [{ id: 'x:e:1', kind: 'episode', title: 'Pilot', url: 'http://new/1.mp4' }, { id: 'x:e:2', kind: 'episode', title: 'Two', url: 'http://new/2.mp4' }] }]);
+  assert.strictEqual(sc.get('x:e:1'), ref);
+  assert.strictEqual(ref.url, 'http://new/1.mp4');
+  assert.strictEqual(sc.episodesOf(sr).length, 2);
+
+  console.log('catalog tests passed');
+});

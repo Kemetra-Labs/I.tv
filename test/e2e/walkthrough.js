@@ -50,4 +50,4 @@ const KEYS = { LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', UP: 'ArrowUp', DOWN: 'Arr
   await p.waitForTimeout(1500); await shot('15-player');
   console.log(JSON.stringify({ errors, rail: items, perf: await p.evaluate(() => ITV.app.perf), state: await p.evaluate(() => ITV.app.engine.state) }, null, 1));
   await b.close();
-})();
+})().catch(function (e) { console.error(e); process.exit(1); });

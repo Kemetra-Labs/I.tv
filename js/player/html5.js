@@ -11,9 +11,10 @@
     this.v = video;
     this.onEvent = function () {};
     this.extTrack = null;
+    this.early4 = 0; this.early4Url = '';
     var self = this;
     function fwd(type) { return function () { self.onEvent(type); }; }
-    video.addEventListener('playing', fwd('playing'));
+    video.addEventListener('playing', function () { self.early4 = 0; self.onEvent('playing'); });
     video.addEventListener('waiting', fwd('waiting'));
     video.addEventListener('stalled', fwd('waiting'));
     video.addEventListener('pause', fwd('paused'));
@@ -32,7 +33,11 @@
       // 403/5xx answers as 4 (common while an IPTV server still holds the previous connection), so
       // a 4 before any metadata arrived is retried as a network error; only a decode error (3) or a
       // 4 after metadata is treated as a format the TV cannot play.
-      self.onEvent('error', c === 3 || (c === 4 && video.readyState > 0) ? 'unsupported' : 'network');
+      // Two in a row for the same URL are enough benefit of the doubt: the third is unsupported.
+      var early4 = c === 4 && video.readyState === 0;
+      if (early4) self.early4 = self.early4Url === self.url ? self.early4 + 1 : 1;
+      self.early4Url = self.url;
+      self.onEvent('error', c === 3 || (c === 4 && (!early4 || self.early4 > 2)) ? 'unsupported' : 'network');
     });
     if (video.audioTracks && video.audioTracks.addEventListener) {
       video.audioTracks.addEventListener('addtrack', fwd('tracks'));

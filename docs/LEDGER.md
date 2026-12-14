@@ -117,6 +117,26 @@ index), `test/m3u-extended.test.js` (M9) and `test/xmltv.test.js` (L17); `test/e
 checks H1 routing, H3, M4 and L13 in desktop Chromium (all pass, no page errors). H2, M6 and L15
 depend on TV engine behaviour and are DEVICE VALIDATION REQUIRED.
 
+### Second review pass
+
+The same reviewer re-checked commit fa749f4. It confirmed 16 of the 17 findings as fixed and #8 as partly fixed. It also found 4 new issues caused by the fixes. All of them are now fixed:
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 8 (rest) | Zapping and number entry still reached hidden or adult channels | Both use `app.visibleLive()` |
+| A | Episodes carried over after a refresh kept old login URLs and were never refetched | Carried over only while the source's server and login are unchanged. Opening a series always refetches. Reloaded episodes update the existing objects in place |
+| B | A database that opened after 5 s disabled the cache for the whole session | The limit is now 10 s, and a late open is still used afterwards |
+| C | Formats the TV can't play went through the full network retry cycle | Error 4 before any metadata counts as a network error at most twice per URL, then as unsupported |
+| D | Category counts included hidden adult titles | Counts leave them out, and categories with nothing left to show are dropped |
+
+### SonarCloud quality gate (PR #2)
+
+The first analysis failed the gate on Security E and Reliability C. Every flagged issue was in test tooling, none in the shipped app:
+
+- **Path traversal in `test/e2e/serve.js` and `test/fixtures/generate.js`.** The server now serves only an allowlist of files it builds at startup, binds to 127.0.0.1, and sends no CORS header. Both scripts only accept folders under the temp dir or the repo / current folder.
+- **"Add some tests to this file".** The test files now use Node's built-in `node:test`, which needs Node 18 or later and adds no dependency. `test/run.js` runs each file in its own process.
+- **Unhandled promises in the e2e scripts.** These now end with `.catch`.
+
 ## Performance (synthetic data; server CPU, not TV hardware)
 
 Node (`npm run bench`):

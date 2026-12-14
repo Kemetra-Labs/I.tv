@@ -152,6 +152,7 @@
           if (!err) {
             var res = XT.normalizeSeriesInfo(src, item.pid, json);
             app.catalog.attachSeasons(item, res.seasons);
+            item._sig = app.sourceSig(src);
             ['plot', 'genre', 'cast', 'director', 'backdrop', 'year'].forEach(function (k) { if (res.info[k] && !item[k]) item[k] = res.info[k]; });
             item._details = true;
             renderInfo();

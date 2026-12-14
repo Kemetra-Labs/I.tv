@@ -70,4 +70,4 @@ const KEYS = { LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', UP: 'ArrowUp', DOWN: 'Arr
   results.errors = errors;
   console.log(JSON.stringify(results, null, 1));
   await b.close();
-})();
+})().catch(function (e) { console.error(e); process.exit(1); });

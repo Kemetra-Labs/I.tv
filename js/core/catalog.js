@@ -103,6 +103,7 @@
       }
       if (it.seasons) this.attachSeasons(it, it.seasons);
     }
+    this.adultCount = adultCount;
     for (var ak in adultCount) if (adultCount.hasOwnProperty(ak) && this.byGroup[ak] && adultCount[ak] === this.byGroup[ak].length) this.adultGroups[ak] = 1;
   }
 
@@ -115,7 +116,14 @@
         var ep = eps[e];
         ep.seriesId = series.id;
         if (!ep.logo) ep._fallbackLogo = series.logo;
-        if (this.byId[ep.id]) { eps[e] = this.byId[ep.id]; continue; }
+        var known = this.byId[ep.id];
+        if (known && known !== ep) {
+          // Same episode loaded again: refresh it in place (new URL or title) so references stay valid.
+          for (var f in ep) if (ep.hasOwnProperty(f) && f !== '_n') known[f] = ep[f];
+          known._n = U.normalize(known.title);
+          eps[e] = known; continue;
+        }
+        if (known) continue;
         ep._n = U.normalize(ep.title);
         this.byId[ep.id] = ep;
         this.kinds.episode.push(ep);
@@ -146,7 +154,14 @@
   };
 
   Catalog.prototype.visibleGroups = function (kind, hidden) {
-    return this.groups[kind].filter(function (g) { return !hidden || !hidden[kind + '|' + g.name]; });
+    var adult = this.adultCount;
+    var list = this.groups[kind].filter(function (g) { return !hidden || !hidden[kind + '|' + g.name]; });
+    if (!hidden || !hidden.__adult) return list;
+    // With adult titles hidden, counts leave them out (a copy, so the shared group stays intact).
+    return list.map(function (g) {
+      var n = adult[kind + '|' + g.name] || 0;
+      return n ? { name: g.name, kind: g.kind, count: g.count - n, topics: g.topics } : g;
+    }).filter(function (g) { return g.count > 0; });
   };
 
   /* Search: normalized substring match on titles, prefix matches ranked first. */

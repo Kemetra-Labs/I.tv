@@ -7,7 +7,7 @@ function stamp(ms) { var d = new Date(ms); return d.getUTCFullYear() + pad(d.get
 
 function generate(count, opts) {
   opts = opts || {};
-  var host = opts.host || 'http://media.invalid';
+  var host = opts.host || 'https://media.invalid';
   var liveN = Math.round(count * 0.3), movieN = Math.round(count * 0.4), epN = count - liveN - movieN;
   var liveGroups = ['News', 'Sports | AR', 'أطفال', 'Music', 'Documentary', 'General', 'أخبار', 'Movies 24/7'];
   var movieGroups = ['Action', 'Drama', 'Comedy', 'أفلام عربية', 'Kids Movies', 'Documentaries'];
@@ -45,8 +45,16 @@ function generate(count, opts) {
   return { m3u: lines.join('\n'), xml: xml.join('\n') };
 }
 
+// Output goes to a folder inside the temp dir or the current folder, nowhere else.
+function outputDir(arg) {
+  var os = require('os'), dir = path.resolve(arg || '.');
+  var ok = [os.tmpdir(), process.cwd()].map(function (p) { return path.resolve(p); }).some(function (p) { return dir === p || dir.indexOf(p + path.sep) === 0; });
+  if (!ok) throw new Error('output folder must be under ' + os.tmpdir() + ' or the current folder');
+  return dir;
+}
+
 if (require.main === module) {
-  var n = parseInt(process.argv[2] || '1000', 10), out = process.argv[3] || '.';
+  var n = Number.parseInt(process.argv[2] || '1000', 10), out = outputDir(process.argv[3]);
   var g = generate(n, { epg: 'guide.xml' });
   fs.writeFileSync(path.join(out, 'playlist.m3u'), g.m3u);
   fs.writeFileSync(path.join(out, 'guide.xml'), g.xml);

@@ -51,15 +51,17 @@
     var self = this;
     if (this.db || this.failed) return cb(this.db);
     var done = false;
-    function finish(db) { if (done) return; done = true; if (!db) self.failed = true; else self.db = db; cb(db); }
-    // Some TV builds never answer the open request; fall back to memory after a few seconds.
-    setTimeout(function () { finish(null); }, 5000);
+    function finish(db) { if (done) return; done = true; if (db) self.db = db; cb(db); }
+    // Some TV builds never answer the open request: this call goes on in memory after 10 s, but a
+    // late success still becomes the cache for everything after it.
+    setTimeout(function () { finish(null); }, 10000);
     try {
       var req = root.indexedDB.open(this.name, 1);
       req.onupgradeneeded = function () { req.result.createObjectStore('kv'); };
-      req.onsuccess = function () { if (done) { try { req.result.close(); } catch (e) {} return; } finish(req.result); };
-      req.onerror = req.onblocked = function () { finish(null); };
-    } catch (e) { finish(null); }
+      req.onsuccess = function () { if (done) { self.db = req.result; return; } finish(req.result); };
+      req.onerror = function () { self.failed = true; finish(null); };
+      req.onblocked = function () { finish(null); };
+    } catch (e) { self.failed = true; finish(null); }
   };
   Cache.prototype.get = function (key, cb) {
     var self = this;

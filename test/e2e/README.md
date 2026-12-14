@@ -11,7 +11,7 @@ ffmpeg -f lavfi -i testsrc=size=320x180:rate=5 -f lavfi -i sine -t 300 -c:v libv
 ffmpeg -f lavfi -i testsrc=size=320x180:rate=5 -t 8 -c:v libvpx -b:v 60k /tmp/fx/short.webm
 cp /tmp/fx/clip.webm /tmp/fx/movie/u/p/1.webm; cp /tmp/fx/short.webm /tmp/fx/series/u/p/11.webm; cp /tmp/fx/clip.webm /tmp/fx/series/u/p/12.webm
 cp test/e2e/play.m3u /tmp/fx/play.m3u
-node test/e2e/serve.js . /tmp/fx &                               # serves the app and /fx/ on 127.0.0.1:8099
+node test/e2e/serve.js /tmp/fx &                                 # serves the app and /fx/ on 127.0.0.1:8099
 SHOTS=/tmp/shots node test/e2e/walkthrough.js en                 # screenshots of every screen (also: ar)
 SHOTS=/tmp/shots node test/e2e/playback.js                       # resume, restart, next episode, errors, preview
 node test/e2e/review-fixes.js                                   # exit confirm, guide<->player, continue watching, RTL seek

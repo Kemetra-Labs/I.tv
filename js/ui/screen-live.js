@@ -21,7 +21,7 @@
     ITV.numberEntry.timer = setTimeout(function () {
       var n = parseInt(box.textContent, 10);
       box.className = 'num-entry';
-      var list = app.catalog.kinds.live, hit = null;
+      var list = app.visibleLive(), hit = null;
       for (var i = 0; i < list.length; i++) if (list[i].num === n) { hit = list[i]; break; }
       if (!hit) { app.toast(t('player.channelNotFound', { n: n })); return; }
       onPick(hit);
@@ -187,7 +187,7 @@
       focus: function () { setZone(zone); },
       blur: function () { catList.setFocused(false); chList.setFocused(false); },
       key: function (k) {
-        if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.play(ch, { context: app.catalog.kinds.live }); }); return true; }
+        if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.play(ch, { context: app.visibleLive() }); }); return true; }
         if (k === 'BLUE' || k === 'GUIDE') { stopPreview(); app.go('guide', { channels: chList.items, index: chList.i }); return true; }
         if (zone === 'cats') {
           if (UI.hdir(k) > 0) { flushFill(); if (chList.items.length) { setZone('channels'); schedulePreview(chList.current()); } return true; }
