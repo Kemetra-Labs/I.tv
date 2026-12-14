@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-14, branch `claude/project-thread-pavv3t`._
+_Last updated: 2026-12-14, branch `claude/project-thread-n5csw4` (council round 1)._
 
 ## Objective
 
@@ -61,7 +61,10 @@ Decisions:
 | TV guide grid | IMPLEMENTED AND VERIFIED in desktop Chromium | screenshots |
 | Catch-up / restart programme (Xtream archive) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | URL format community-documented; server time zone via Intl |
 | M3U catch-up templates (catchup-source) | DEFERRED | parsed and stored, not used |
-| Programme reminders | DEFERRED | |
+| Programme reminders (while the app runs or is suspended) | IMPLEMENTED AND VERIFIED in desktop Chromium | test/library.test.js, test/e2e/council-r1.js |
+| Last channel (Red, Samsung PRE-CH), start on last channel, Live opens on last channel | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/council-r1.js; PRE-CH key DEVICE VALIDATION REQUIRED |
+| Programme details card (Info, guide OK) | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/council-r1.js |
+| Background catalog refresh and guide reload while the app stays open | IMPLEMENTED | app.js upkeep (15 min, on resume; skipped during full-screen playback) |
 | Timeshift / recording | DEFERRED (not simulated) | |
 | Home, Movies, Series, Search, My List, Settings, Sports/Kids, detail pages | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/walkthrough.js screenshots |
 | Remote-only navigation, Back behaviour, exit confirmation | IMPLEMENTED — DEVICE VALIDATION REQUIRED | verified with keyboard keys in Chromium |
@@ -136,6 +139,29 @@ The first analysis failed the gate on Security E and Reliability C. Every flagge
 - **Path traversal in `test/e2e/serve.js` and `test/fixtures/generate.js`.** The server now serves only an allowlist of files it builds at startup, binds to 127.0.0.1, and sends no CORS header. The fixtures folder it serves must be under the temp dir or the repo, and the fixture generator always writes to `<temp dir>/fx` (its only argument is a count).
 - **"Add some tests to this file".** The test files now use Node's built-in `node:test`, which needs Node 18 or later and adds no dependency. `test/run.js` runs each file in its own process.
 - **Unhandled promises in the e2e scripts.** These now end with `.catch`.
+
+## Council round 1 (2026-12-14)
+
+Four read-only reviewers (visual design, TV remote UX, TV performance, product features) produced ranked
+findings; the plan is in the project files (`itv/council-round-1.md`). Shipped:
+
+- Remote: CH+ now goes to the next higher number; number + OK commits at once (no second connection);
+  Back after zapping returns Live TV to the playing channel; Back on Welcome reaches exit; exit, reset
+  and remove dialogs preselect Cancel; the error box no longer blocks zapping; Green opens Search as an
+  overlay that Back closes; seeking keeps physical direction in Arabic; hints follow the focused area.
+- Features: last channel, programme details card, reminders, background refresh, guide jump-to-now and
+  2-hour FF/RW, startup "Play last channel".
+- Polish: solid hint bar (no overlap), LRE/PDF-wrapped time ranges for Arabic, numbered placeholder
+  initials and channel-name tiles, bottom-anchored hero with a channel logo panel, SVG rail icons and a
+  scrim behind the open rail, sticky season pill, brand primary button, 24 px text floor, LIVE pill.
+- Performance: 2D transforms for strips and tracks (Home ~31 → ~2 composited layers in desktop
+  Chromium), VList focus moves without rebuilding rows, cached images shown synchronously, downloads of
+  scrolled-away art cancelled, hero backdrop loaded after focus settles, ring-only focus shadow, hidden
+  browse/search screens skip refresh work, minute-aligned clock.
+
+Deferred to the next round: quick channel list over video, guide as picture-in-picture, M3U catch-up
+templates, sleep timer, parental PIN, guide search, Home customization, Magic Remote hover focus, TMDB
+artwork size rewriting, on-screen keyboard for settings import (window.prompt on TVs).
 
 ## Performance (synthetic data; server CPU, not TV hardware)
 

@@ -14,11 +14,15 @@
     var seasonEl = D.h('div', 'detail-seasons');
     var epEl = D.h('div', 'detail-episodes');
     el.appendChild(bg); el.appendChild(shade); el.appendChild(head); el.appendChild(btnEl); el.appendChild(seasonEl); el.appendChild(epEl);
-    el.appendChild(D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['back', '']]));
+    // Yellow marks an episode watched in the episode list and favorites the title elsewhere: the hint follows.
+    var hintsFav = D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['back', '']]);
+    var hintsEp = D.hints([['ok', t('common.play')], ['yellow', t('hint.watched')], ['blue', t('hint.list')], ['back', '']]);
+    hintsEp.className += ' hidden';
+    el.appendChild(hintsFav); el.appendChild(hintsEp);
 
     var item = null, seasons = [], sIdx = 0, zone = 'buttons', reqId = 0;
     var buttons = new UI.Buttons(btnEl);
-    var seasonBtns = new UI.Buttons(seasonEl);
+    var seasonBtns = new UI.Buttons(seasonEl, { sticky: true });
     var eps = new UI.VList(epEl, {
       rowH: 112, height: 448,
       render: function (ep) {
@@ -28,7 +32,7 @@
         var ttl = ep.title || t('detail.episode', { n: ep.episode });
         txt.appendChild(D.dirAuto(D.h('div', 'ep-title', ttl), ttl));
         var meta = [];
-        if (ep.duration) meta.push(Math.round(ep.duration / 60) + ' min');
+        if (ep.duration) meta.push(t('common.minutes', { n: Math.round(ep.duration / 60) }));
         var p = app.lib.progressOf(ep.id);
         if (p) meta.push(t('common.minLeft', { n: Math.max(1, Math.round((p.dur - p.pos) / 60)) }));
         if (ep.plot) meta.push(ep.plot);
@@ -50,6 +54,7 @@
     function setZone(z) {
       zone = z;
       buttons.setFocused(z === 'buttons'); seasonBtns.setFocused(z === 'seasons'); eps.setFocused(z === 'eps');
+      hintsFav.className = 'hints' + (z === 'eps' ? ' hidden' : ''); hintsEp.className = 'hints' + (z === 'eps' ? '' : ' hidden');
     }
 
     function renderInfo() {
@@ -61,7 +66,7 @@
       var meta = [];
       if (item.year) meta.push(item.year);
       if (item.rating) meta.push('★ ' + (Math.round(item.rating * 10) / 10));
-      if (item.duration) meta.push(Math.round(item.duration / 60) + ' min');
+      if (item.duration) meta.push(t('common.minutes', { n: Math.round(item.duration / 60) }));
       if (item.genre) meta.push(item.genre);
       meta.push(item.group);
       info.appendChild(D.dirAuto(D.h('div', 'detail-meta', meta.join('  ·  ')), meta.join(' ')));
@@ -171,6 +176,8 @@
           renderInfo(); renderButtons(true);
           // A request cancelled when we left (e.g. to search) is started again.
           if (!item._details && (item.kind === 'movie' || epEl.className.indexOf('loading') >= 0)) loadDetails({});
+          // Back from playing: focus the episode to watch next (auto-next may have moved on).
+          else if (item.kind === 'series' && seasons.length) renderSeasons();
           else if (item.kind === 'series') eps.render();
           setZone(zone); return;
         }

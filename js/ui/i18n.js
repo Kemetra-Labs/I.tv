@@ -73,7 +73,14 @@
       'hint.ok': 'OK', 'hint.back': 'Back', 'hint.fav': 'Favorite', 'hint.list': 'My List', 'hint.guide': 'Guide', 'hint.search': 'Search',
       'hint.options': 'Options', 'hint.sort': 'Sort', 'hint.remove': 'Remove', 'hint.hide': 'Hide category',
       'empty.noSource': 'No content yet. Add a source in Settings.', 'empty.row': 'Nothing here yet.',
-      'kind.live': 'Channel', 'kind.movie': 'Movie', 'kind.series': 'Series', 'kind.episode': 'Episode'
+      'kind.live': 'Channel', 'kind.movie': 'Movie', 'kind.series': 'Series', 'kind.episode': 'Episode',
+      'common.minutes': '{n} min', 'common.close': 'Close', 'hint.lastChannel': 'Last channel', 'hint.now': 'Now', 'hint.info': 'Info',
+      'hint.watched': 'Watched', 'hint.delete': 'Delete',
+      'live.noDesc': 'No description for this programme.', 'live.watchNow': 'Watch now', 'live.noPrevious': 'No previous channel yet',
+      'remind.set': 'Remind me', 'remind.cancel': 'Cancel reminder', 'remind.added': 'Reminder set for {t}', 'remind.removed': 'Reminder cancelled',
+      'remind.now': '"{p}" is starting on {c}', 'remind.switch': 'Watch now', 'remind.dismiss': 'Dismiss',
+      'set.startup': 'When I.tv starts', 'set.startHome': 'Open Home', 'set.startLast': 'Play last channel',
+      'set.remindNote': 'Reminders work while I.tv is open or in the background.'
     },
     ar: {
       'nav.home': 'الرئيسية', 'nav.live': 'البث المباشر', 'nav.movies': 'الأفلام', 'nav.series': 'المسلسلات', 'nav.search': 'بحث',
@@ -145,7 +152,14 @@
       'hint.ok': 'موافق', 'hint.back': 'رجوع', 'hint.fav': 'مفضلة', 'hint.list': 'قائمتي', 'hint.guide': 'الدليل', 'hint.search': 'بحث',
       'hint.options': 'خيارات', 'hint.sort': 'ترتيب', 'hint.remove': 'إزالة', 'hint.hide': 'إخفاء الفئة',
       'empty.noSource': 'لا يوجد محتوى بعد. أضف مصدرًا من الإعدادات.', 'empty.row': 'لا شيء هنا بعد.',
-      'kind.live': 'قناة', 'kind.movie': 'فيلم', 'kind.series': 'مسلسل', 'kind.episode': 'حلقة'
+      'kind.live': 'قناة', 'kind.movie': 'فيلم', 'kind.series': 'مسلسل', 'kind.episode': 'حلقة',
+      'common.minutes': '{n} د', 'common.close': 'إغلاق', 'hint.lastChannel': 'القناة السابقة', 'hint.now': 'الآن', 'hint.info': 'معلومات',
+      'hint.watched': 'شوهدت', 'hint.delete': 'حذف',
+      'live.noDesc': 'لا يوجد وصف لهذا البرنامج.', 'live.watchNow': 'شاهد الآن', 'live.noPrevious': 'لا توجد قناة سابقة بعد',
+      'remind.set': 'ذكّرني', 'remind.cancel': 'إلغاء التذكير', 'remind.added': 'تم ضبط تذكير الساعة {t}', 'remind.removed': 'أُلغي التذكير',
+      'remind.now': '"{p}" يبدأ الآن على {c}', 'remind.switch': 'شاهد الآن', 'remind.dismiss': 'تجاهل',
+      'set.startup': 'عند تشغيل I.tv', 'set.startHome': 'فتح الرئيسية', 'set.startLast': 'تشغيل آخر قناة',
+      'set.remindNote': 'تعمل التذكيرات عندما يكون I.tv مفتوحًا أو في الخلفية.'
     }
   };
 

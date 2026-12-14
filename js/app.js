@@ -53,7 +53,26 @@
     if (app.catalog.topics.kids && app.catalog.topics.kids.length) list.push('kids');
     return list.concat(['search', 'mylist', 'settings']);
   }
-  var ICONS = { home: '⌂', live: '◉', movies: '▣', series: '▤', sports: '⚽', kids: '★', search: '⌕', mylist: '♡', settings: '⚙' };
+  // Rail icons as inline SVG (24x24 paths): the same look on every TV, with no missing-glyph boxes in system fonts.
+  var ICONS = {
+    home: 'M12 3l9 7.5V21h-6.5v-6h-5v6H3V10.5z',
+    live: 'M3 7h18v12H3zM5 9v8h14V9zM8 2l4 4 4-4 1.4 1.4L14.8 6H12z',
+    movies: 'M4 4h16v16H4zM6 6v2h2V6zm10 0v2h2V6zM6 11v2h2v-2zm10 0v2h2v-2zM6 16v2h2v-2zm10 0v2h2v-2zM10 6v12h4V6z',
+    series: 'M3 5h14v11H3zM5 7v7h10V7zM19 8h2v11H6v-2h13z',
+    sports: 'M12 2a10 10 0 100 20 10 10 0 000-20zm0 3.2l2.9 2.1-1.1 3.4h-3.6L9.1 7.3zM5 9.4l2.4.7.9 3.6-2 2.4-2-.4A8 8 0 015 9.4zm14 0a8 8 0 01.7 6.3l-2 .4-2-2.4.9-3.6zM9.7 16.3h4.6l1.3 2.5a8 8 0 01-7.2 0z',
+    kids: 'M12 2a6 6 0 016 6c0 4-3.5 7-6 8-2.5-1-6-4-6-8a6 6 0 016-6zm-1 15h2l1 5h-4z',
+    search: 'M10 3a7 7 0 015.6 11.2l5.6 5.6-1.4 1.4-5.6-5.6A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z',
+    mylist: 'M12 21l-1.4-1.3C5.4 15 2 12 2 8.3 2 5.3 4.4 3 7.4 3c1.7 0 3.4.8 4.6 2.1C13.2 3.8 14.9 3 16.6 3 19.6 3 22 5.3 22 8.3c0 3.7-3.4 6.7-8.6 11.4z',
+    settings: 'M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3h-4l-.3 2.9a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1L11 21h4l.3-2.9a7.4 7.4 0 001.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z'
+  };
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  function icon(id) {
+    var svg = document.createElementNS(SVG_NS, 'svg'), path = document.createElementNS(SVG_NS, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '36'); svg.setAttribute('height', '36');
+    path.setAttribute('d', ICONS[id] || ICONS.home); path.setAttribute('fill', 'currentColor');
+    svg.appendChild(path);
+    return svg;
+  }
 
   function renderRail() {
     var rail = $('rail');
@@ -68,7 +87,7 @@
     for (var i = 0; i < items.length; i++) {
       var id = items[i];
       var it = D.h('div', 'rail-item' + (app.zone === 'rail' && i === app.railIdx ? ' focused' : '') + (railId(cur, app.top()) === id ? ' current' : ''));
-      it.appendChild(D.h('span', 'rail-icon', ICONS[id] || '•'));
+      var ic = D.h('span', 'rail-icon'); ic.appendChild(icon(id)); it.appendChild(ic);
       it.appendChild(D.h('span', 'rail-label', t('nav.' + id)));
       it.setAttribute('data-i', i);
       rail.appendChild(it);
@@ -76,6 +95,16 @@
     rail.className = 'rail' + (app.zone === 'rail' ? ' open' : '') + (app.top() && app.top().root ? '' : ' hidden');
     var clock = D.h('div', 'rail-clock', U.formatTime(Date.now()));
     rail.appendChild(clock);
+    // A scrim dims the screen behind the open rail, so its labels never mix with the content.
+    $('railScrim').className = 'rail-scrim' + (app.zone === 'rail' && app.top() && app.top().root ? ' show' : '');
+  }
+  // Moving inside the open rail only moves the focus class; the rail is rebuilt on screen changes only.
+  function moveRailFocus() {
+    var els = $('rail').querySelectorAll('.rail-item');
+    for (var i = 0; i < els.length; i++) {
+      var on = i === app.railIdx, has = / focused/.test(els[i].className);
+      if (on !== has) els[i].className = on ? els[i].className + ' focused' : els[i].className.replace(/ focused/g, '');
+    }
   }
   function railId(name, scr) { return name === 'collection' && scr && scr.params ? scr.params.topic : name; }
 
@@ -103,11 +132,12 @@
     renderRail();
   }
 
-  // go(name, params): push a screen. Root destinations replace the stack (one level, like a TV app).
+  // go(name, params): push a screen. Root destinations replace the stack (one level, like a TV app),
+  // except overlays (Search from the Green key), which Back closes to return where you were.
   app.go = function (name, params) {
     var s = screen(name);
     var prev = app.top();
-    if (s.root) app.stack = [];
+    if (s.root && !(params && params.overlay)) app.stack = [];
     else {
       // Screens are single instances: going to one already in the stack returns to it
       // (player -> guide -> player) instead of stacking a second, stale copy.
@@ -131,7 +161,7 @@
     }
     if (cur && cur.name !== 'home' && app.catalog.count()) { app.go('home'); return; }
     if (app.zone !== 'rail' && cur && cur.root) { focusRail(); return; }
-    UI.confirm(t('exit.confirm'), function () { app.lib.flush(); app.engine.stop(); P.exit(); });
+    UI.confirm(t('exit.confirm'), function () { app.lib.flush(); app.engine.stop(); P.exit(); }, null, { safe: true });
   };
 
   function focusRail() {
@@ -151,8 +181,7 @@
 
   function railKey(k) {
     var items = railItems(), d = UI.hdir(k);
-    if (k === 'UP') app.railIdx = Math.max(0, app.railIdx - 1);
-    else if (k === 'DOWN') app.railIdx = Math.min(items.length - 1, app.railIdx + 1);
+    if (k === 'UP' || k === 'DOWN') { app.railIdx = U.clamp(app.railIdx + (k === 'DOWN' ? 1 : -1), 0, items.length - 1); moveRailFocus(); return true; }
     else if (k === 'OK' || d > 0) {
       var id = items[app.railIdx], cur = app.top();
       if (railId(cur ? cur.name : '', cur) === id) { focusContent(); return true; }
@@ -317,6 +346,7 @@
       app.loading = false;
       app.busy(false);
       app.status = res.status;
+      app.epgUrls = res.epgUrls;
       var now = Date.now();
       app.sources.forEach(function (s) { var st = res.status[s.id]; if (st && st.ok) s.lastRefresh = now; });
       saveSources();
@@ -333,7 +363,7 @@
   function loadGuide(urls, cacheFirst) {
     if (!urls.length) { app.guide = new ITV.xmltv.Guide(null); return; }
     ITV.sources.loadEpg(urls, app.catalog, app.cache, cacheFirst ? 24 * 3600000 : 6 * 3600000, function (err, guide) {
-      if (guide) { app.guide = guide; refreshScreens(true); }
+      if (guide) { app.guide = guide; app.guideAt = Date.now(); refreshScreens(true); }
     });
   }
   app.loadGuide = loadGuide;
@@ -374,7 +404,7 @@
     if ((k === 'LEFT' || k === 'RIGHT') && ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return false;
     if (k === 'BACK') { app.back(); return true; }
     if (cur.root && UI.hdir(k) < 0) { focusRail(); return true; }
-    if (k === 'GREEN' && cur.name !== 'search' && cur.name !== 'source') { app.go('search'); return true; }
+    if (k === 'GREEN' && cur.name !== 'search' && cur.name !== 'source') { app.go('search', { overlay: true }); return true; }
     return k === 'UP' || k === 'DOWN' || k === 'LEFT' || k === 'RIGHT';
   }
   app.dispatch = dispatch;
@@ -396,7 +426,48 @@
     if (cur && cur.click) { if (app.zone === 'rail') focusContent(); cur.click(tgt); }
   }
 
-  function onWheel(e) { dispatch(e.deltaY > 0 ? 'DOWN' : 'UP'); }
+  // One step per 150 ms: a free-spinning wheel must not zap through a dozen channels.
+  var lastWheel = 0;
+  function onWheel(e) { var n = Date.now(); if (n - lastWheel < 150) return; lastWheel = n; dispatch(e.deltaY > 0 ? 'DOWN' : 'UP'); }
+
+  /* ---------------- reminders & background upkeep ---------------- */
+  // Offer to switch when a reminded programme starts (checked every 20 s and on resume).
+  function checkReminders() {
+    if (!app.lib || UI.modalOpen()) return; // one prompt at a time; a queued one shows on the next tick
+    var now = Date.now();
+    app.lib.pruneReminders(now);
+    var due = app.lib.dueReminders(now)[0];
+    if (!due) return;
+    app.lib.removeReminder(due.chId, due.start); // never fires twice
+    var ch = app.catalog.get(due.chId), E = app.engine;
+    if (ch && E.item && E.item.id === ch.id && E.state !== 'idle') return; // already watching it
+    if (!ch || app.isHidden(ch)) { app.toast(t('remind.now', { p: due.title, c: due.chTitle }), 6000); return; }
+    UI.confirm(t('remind.now', { p: due.title, c: due.chTitle }), function () {
+      var top = app.top();
+      app.liveContext = app.visibleLive();
+      if (top && top.name === 'player' && top.switchTo) top.switchTo(ch);
+      else app.play(ch, { context: app.liveContext });
+    }, t('remind.switch'), { noLabel: t('remind.dismiss') });
+  }
+  app.checkReminders = checkReminders;
+
+  // TVs keep apps suspended for days: refresh the catalog on schedule and the guide before it runs out,
+  // but never while something is playing full screen (parsing a big list would stall the video).
+  var GUIDE_MAX_AGE = 12 * 3600000;
+  function upkeep() {
+    if (app.loading || !app.sources.length || !app.catalog.count()) return;
+    var top = app.top();
+    if (top && top.name === 'player') return;
+    if (autoRefreshDue()) { app.refresh({ quiet: true }); return; }
+    if (app.epgUrls && app.epgUrls.length && Date.now() - (app.guideAt || 0) > GUIDE_MAX_AGE) loadGuide(app.epgUrls, false);
+  }
+  app.upkeep = upkeep;
+
+  function tickClock() {
+    var c = document.querySelector('.rail-clock');
+    if (c && !/hidden/.test($('rail').className)) c.textContent = U.formatTime(Date.now());
+    setTimeout(tickClock, 60000 - Date.now() % 60000 + 50);
+  }
 
   /* ---------------- boot ---------------- */
   function boot() {
@@ -419,9 +490,12 @@
       var cur = app.top();
       if (cur && cur.name === 'player') app.engine.restore();
       else if (cur && cur.resumed) cur.resumed();
+      setTimeout(function () { checkReminders(); upkeep(); }, 3000);
     });
     root.addEventListener('beforeunload', function () { app.lib.flush(); });
-    setInterval(function () { var c = document.querySelector('.rail-clock'); if (c) c.textContent = U.formatTime(Date.now()); }, 20000);
+    tickClock();
+    setInterval(checkReminders, 20000);
+    setInterval(upkeep, 15 * 60000);
 
     // Sources (migrating the v1.0 single-source setting).
     app.sources = app.store.get('sources', null);
@@ -439,6 +513,11 @@
       app.go('home');
       if (!anyCache) app.refresh({});
       else if (autoRefreshDue()) app.refresh({ quiet: true });
+      // "Play last channel" at startup: Back from the player lands on Home.
+      if (anyCache && app.lib.pref('startup') === 'last') {
+        var last = app.catalog.get(app.lib.recentLiveIds()[0]);
+        if (last && !app.isHidden(last)) app.play(last, { context: app.visibleLive() });
+      }
     });
   }
 

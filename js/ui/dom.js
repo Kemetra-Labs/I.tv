@@ -19,7 +19,9 @@
 
   function initials(title) {
     var words = String(title || '?').replace(/[^\w؀-ۿ ]+/g, ' ').trim().split(/\s+/);
-    return ((words[0] || '?').charAt(0) + (words[1] ? words[1].charAt(0) : '')).toUpperCase();
+    // A number is kept whole ("Channel 17" -> "C17"), so numbered channels never share a tile.
+    var w2 = words[1] ? (/^\d+$/.test(words[1]) ? words[1].slice(0, 3) : words[1].charAt(0)) : '';
+    return ((words[0] || '?').charAt(0) + w2).toUpperCase();
   }
 
   // Artwork with a graceful placeholder: colored tile with initials until (or unless) the image loads.
@@ -35,8 +37,23 @@
       img.onload = function () { if (img.parentNode !== box) box.appendChild(img); ph.style.display = 'none'; };
       img.onerror = function () { badImg.set(url, 1); };
       img.src = url;
+      // Already decoded (browser cache): show it now instead of flashing the placeholder for a frame.
+      if (img.complete && img.naturalWidth) { box.appendChild(img); ph.style.display = 'none'; }
+      box._img = img;
     }
     return box;
+  }
+
+  // Stop artwork downloads for cards scrolled out of view, so the posters you stop on load first.
+  function release(el) {
+    var arts = el.getElementsByClassName ? el.getElementsByClassName('art') : [];
+    for (var i = 0; i < arts.length; i++) {
+      var img = arts[i]._img;
+      if (!img) continue;
+      arts[i]._img = null;
+      img.onload = img.onerror = null;
+      if (!img.complete) img.src = 'data:,';
+    }
   }
 
   function progressBar(pct) {
@@ -54,7 +71,10 @@
   function card(item, o) {
     o = o || {};
     var el = h('div', 'card ' + (o.wide ? 'card-wide' : 'card-poster') + (item.kind === 'live' ? ' card-live' : ''));
-    el.appendChild(art(item.logo || item._fallbackLogo || item.backdrop, item.title, item.kind === 'live' ? 'art-logo' : ''));
+    var a = art(item.logo || item._fallbackLogo || item.backdrop, item.title, item.kind === 'live' ? 'art-logo' : '');
+    // Wide channel tiles without a logo show the channel's name (the number already has its badge).
+    if (item.kind === 'live' && o.wide && a.firstChild) { a.firstChild.textContent = item.title; a.firstChild.className += ' art-ph-name'; dirAuto(a.firstChild); }
+    el.appendChild(a);
     var lib = o.lib;
     if (lib) {
       var badges = h('div', 'badges');
@@ -85,5 +105,5 @@
     return box;
   }
 
-  ITV.dom = { h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, hints: hints, initials: initials };
+  ITV.dom = { h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, hints: hints, initials: initials, release: release };
 })(this);
