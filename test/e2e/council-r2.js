@@ -148,4 +148,4 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   console.log(JSON.stringify({ lang, r, fail, errors }, null, 1));
   await b.close();
   process.exit(fail.length || errors.length ? 1 : 0);
-})();
+})().catch(function (e) { console.error(e); process.exit(1); });
