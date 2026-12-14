@@ -378,7 +378,8 @@
   var PAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'del'];
   function pin(opts) {
     close();
-    var t = ITV.i18n.t, entered = '', at = 0;
+    // reveal: show the digits (channel numbers); maxLen: up to this many; submit: an OK key on the pad.
+    var t = ITV.i18n.t, entered = '', at = 0, MAX = opts.maxLen || 4, KEYS = opts.submit ? PAD.concat(['ok']) : PAD;
     var layer = D.h('div', 'modal');
     var box = D.h('div', 'modal-box pin-box');
     box.appendChild(D.dirAuto(D.h('div', 'modal-title', opts.title), opts.title));
@@ -388,33 +389,36 @@
     document.body.appendChild(layer);
     function draw() {
       D.clear(dots);
-      for (var i = 0; i < 4; i++) dots.appendChild(D.h('span', 'pin-dot' + (i < entered.length ? ' on' : '')));
+      if (opts.reveal) dots.appendChild(D.h('span', 'pin-digits', entered || '–'));
+      else for (var i = 0; i < MAX; i++) dots.appendChild(D.h('span', 'pin-dot' + (i < entered.length ? ' on' : '')));
       D.clear(pad);
-      for (var j = 0; j < PAD.length; j++) {
-        var k = D.h('div', 'pin-key' + (j === at ? ' focused' : ''), PAD[j] === 'del' ? t('search.del') : PAD[j]);
+      for (var j = 0; j < KEYS.length; j++) {
+        var k = D.h('div', 'pin-key' + (j === at ? ' focused' : ''), KEYS[j] === 'del' ? t('search.del') : KEYS[j] === 'ok' ? t('common.ok') : KEYS[j]);
         k.setAttribute('data-p', j);
         pad.appendChild(k);
       }
     }
     function add(d) {
       if (d === 'del') { entered = entered.slice(0, -1); draw(); return; }
-      if (entered.length >= 4) return;
+      if (d === 'ok') { if (entered) submit(); return; }
+      if (entered.length >= MAX) return;
       entered += d; msg.textContent = ''; draw();
-      if (entered.length === 4) {
-        var code = entered;
-        setTimeout(function () {
-          if (!modal || modal.layer !== layer) return;
-          var res = opts.onEnter(code); // false: wrong, try again; a string: show it and stay
-          if (res === false || typeof res === 'string') { entered = ''; msg.textContent = typeof res === 'string' ? res : opts.wrongText || t('pin.wrong'); D.dirAuto(msg, msg.textContent); draw(); }
-          else close();
-        }, 120);
-      }
+      if (entered.length === MAX) submit();
+    }
+    function submit() {
+      var code = entered;
+      setTimeout(function () {
+        if (!modal || modal.layer !== layer) return;
+        var res = opts.onEnter(code); // false: wrong, try again; a string: show it and stay
+        if (res === false || typeof res === 'string') { entered = ''; msg.textContent = typeof res === 'string' ? res : opts.wrongText || t('pin.wrong'); D.dirAuto(msg, msg.textContent); draw(); }
+        else close();
+      }, 120);
     }
     var self = { layer: layer, opts: { onClose: opts.onCancel }, key: function (k) {
       if (/^D\d$/.test(k)) { add(k.charAt(1)); return true; }
       var d = k === 'RIGHT' ? 1 : k === 'LEFT' ? -1 : 0; // the pad reads 1–0 left to right in every language
-      if (d) { at = U.clamp(at + d, 0, PAD.length - 1); draw(); return true; }
-      if (k === 'OK') { add(PAD[at]); return true; }
+      if (d) { at = U.clamp(at + d, 0, KEYS.length - 1); draw(); return true; }
+      if (k === 'OK') { add(KEYS[at]); return true; }
       if (k === 'RED' || k === 'BLUE') { add('del'); return true; }
       return true;
     } };
@@ -422,7 +426,7 @@
     layer.addEventListener('click', function (e) {
       if (e.target === layer) { close(); if (opts.onCancel) opts.onCancel(); return; }
       var p = e.target.getAttribute && e.target.getAttribute('data-p');
-      if (p != null) { at = +p; add(PAD[at]); }
+      if (p != null) { at = +p; add(KEYS[at]); }
     });
     draw();
   }

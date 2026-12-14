@@ -16,7 +16,8 @@
 
   var DEFAULT_PREFS = {
     lang: '', audioLang: '', subLang: '', subtitles: 'auto', autoNext: true, autoNextSec: 10, preview: true,
-    refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home', pinHash: '', homeHidden: ''
+    refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home', pinHash: '', homeHidden: '',
+    textSize: 'normal', saverMin: 10, stillHours: 4, tipsSeen: false
   };
 
   function Library(store, profileId) {
@@ -31,6 +32,7 @@
       recentLive: store.get(this.ns + 'recentLive', []),
       hidden: store.get(this.ns + 'hidden', {}),
       reminders: store.get(this.ns + 'reminders', {}),
+      chnum: store.get(this.ns + 'chnum', {}),
       prefs: U.extend({}, DEFAULT_PREFS, store.get(this.ns + 'prefs', {}))
     };
     this.dirty = {};
@@ -46,6 +48,7 @@
 
   Library.prototype.flush = function () {
     clearTimeout(this.timer); this.timer = null;
+    if (this.closed) { this.dirty = {}; return; } // the profile was removed: write nothing back
     for (var k in this.dirty) if (this.dirty.hasOwnProperty(k)) this.store.set(this.ns + k, this.data[k]);
     this.dirty = {};
   };
@@ -200,10 +203,59 @@
     if (changed) this.touch('reminders', true);
   };
   /* ---------- parental PIN ---------- */
+  // One PIN for the whole TV (every profile), kept outside the profile's own data. A PIN saved by
+  // an earlier version in the profile's preferences moves there on first use.
   function pinHashOf(pin) { return U.hash('itv-pin|' + pin); }
-  Library.prototype.hasPin = function () { return !!this.data.prefs.pinHash; };
-  Library.prototype.checkPin = function (pin) { return !this.hasPin() || pinHashOf(String(pin)) === this.data.prefs.pinHash; };
-  Library.prototype.setPin = function (pin) { this.setPref('pinHash', pin ? pinHashOf(String(pin)) : ''); };
+  Library.prototype.pinHash = function () {
+    var g = this.store.get('pinHash', null); // '' = removed on purpose; null = never set on this TV
+    if (g === null && this.data.prefs.pinHash) {
+      g = this.data.prefs.pinHash; this.store.set('pinHash', g);
+      delete this.data.prefs.pinHash; this.touch('prefs', true); // moved: removing the PIN later must not bring it back
+    }
+    return g || '';
+  };
+  Library.prototype.hasPin = function () { return !!this.pinHash(); };
+  Library.prototype.checkPin = function (pin) { return !this.hasPin() || pinHashOf(String(pin)) === this.pinHash(); };
+  Library.prototype.setPin = function (pin) {
+    this.store.set('pinHash', pin ? pinHashOf(String(pin)) : '');
+    if (this.data.prefs.pinHash) this.setPref('pinHash', '');
+  };
+
+  /* ---------- profiles ---------- */
+  // [{id, name, kids}] for the whole TV; each profile keeps its own library under 'p.<id>.'.
+  var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum'];
+  var profiles = {
+    MAX: PROFILES_MAX,
+    list: function (store) {
+      var list = store.get('profiles', null);
+      return list && list.length ? list : [{ id: 'default', name: '', kids: false }];
+    },
+    save: function (store, list) { store.set('profiles', list); },
+    get: function (store, id) {
+      var list = profiles.list(store);
+      for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+      return null;
+    },
+    // Adds or updates one profile; returns it (null when the list is full).
+    put: function (store, p) {
+      var list = profiles.list(store), name = String(p.name || '').slice(0, 20);
+      for (var i = 0; i < list.length; i++) if (list[i].id === p.id) { list[i].name = name; list[i].kids = !!p.kids; profiles.save(store, list); return list[i]; }
+      if (list.length >= PROFILES_MAX) return null;
+      var np = { id: p.id || ('u' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36)), name: name, kids: !!p.kids };
+      list.push(np); profiles.save(store, list);
+      return np;
+    },
+    // The first profile stays: there is always one to fall back to.
+    remove: function (store, id) {
+      var list = profiles.list(store);
+      if (!list.length || list[0].id === id) return false;
+      var out = list.filter(function (p) { return p.id !== id; });
+      if (out.length === list.length) return false;
+      profiles.save(store, out);
+      PROFILE_KEYS.forEach(function (k) { store.remove('p.' + id + '.' + k); });
+      return true;
+    }
+  };
 
   /* ---------- Home rows ---------- */
   Library.prototype.isHomeRowHidden = function (id) { return (',' + this.data.prefs.homeHidden + ',').indexOf(',' + id + ',') >= 0; };
@@ -213,6 +265,23 @@
     this.setPref('homeHidden', list.join(','));
     return i < 0; // true when now hidden
   };
+
+  /* ---------- own channel numbers ---------- */
+  // Giving channel `ch` number n swaps numbers with the channel(s) that had n (live = the current list;
+  // providers often number two channels the same).
+  Library.prototype.setChannelNumber = function (ch, n, live) {
+    var map = this.data.chnum, old = ch.num;
+    for (var i = 0; i < live.length; i++) if (live[i] !== ch && live[i].num === n) map[live[i].id] = old;
+    map[ch.id] = n;
+    for (var j = 0; j < live.length; j++) {
+      var c = live[j];
+      if (map.hasOwnProperty(c.id) && map[c.id] === (c._num0 === undefined ? c.num : c._num0)) delete map[c.id];
+    }
+    this.touch('chnum', true);
+    return map;
+  };
+  Library.prototype.resetChannelNumbers = function () { this.data.chnum = {}; this.touch('chnum', true); };
+  Library.prototype.channelNumberCount = function () { var n = 0; for (var k in this.data.chnum) if (this.data.chnum.hasOwnProperty(k)) n++; return n; };
 
   Library.prototype.reminderCount = function () { var n = 0; for (var k in this.data.reminders) if (this.data.reminders.hasOwnProperty(k)) n++; return n; };
 
@@ -271,7 +340,7 @@
     return changed;
   };
 
-  var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS };
+  var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS, profiles: profiles };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.library = api; }
 })(this);

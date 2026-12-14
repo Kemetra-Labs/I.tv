@@ -52,7 +52,7 @@
     }
     function hideOsd() {
       if (mode !== 'osd' && mode !== 'buttons') return;
-      if (!live && E.state === 'paused') return; // keep controls while paused
+      if ((!live && E.state === 'paused') || pausedAt) return; // keep controls while paused (live too)
       osd.className = 'osd'; mode = 'none'; buttons.setFocused(false);
     }
 
@@ -118,17 +118,57 @@
       list.push({ label: t('player.aspect'), action: aspectMenu });
       if (item && item.kind === 'episode' && nextEp()) list.push({ label: t('player.next') + ' ▶▏', action: function () { playNext(); } });
       if (!live && E.seekable()) list.push({ label: t('common.restart'), action: function () { E.seekTo(0); showOsd(false); } });
+      if (item && item.liveOf) list.push({ label: '● ' + t('player.backToLive'), primary: true, action: backToLive });
       if (live) {
         var nowProg = app.guide.nowNext(item).now;
+        if (app.canTimeshift(item)) list.push(pausedAt ? { label: '▶ ' + t('player.resumeLive'), action: function () { timeshift(pausedAt); } } : { label: '❚❚ ' + t('player.pauseLive'), action: pauseLive });
         if (app.canCatchup(item, nowProg)) list.push({ label: '\u21BA ' + t('live.watchFromStart'), action: function () { app.play(app.catchupItem(item, nowProg), { restart: true }); } });
         if (nowProg) list.push({ label: t('hint.info'), action: function () { infoCard(); } });
         if (app.lib.previousLiveId(item.id)) list.push({ label: t('hint.lastChannel'), action: function () { lastChannel(); } });
         list.push({ label: (app.lib.isFavorite(item.id) ? '★ ' : '☆ ') + t('common.favorite'), action: function () { app.toggleFavorite(item); buildButtons(); } });
         list.push({ label: t('live.guide'), action: openGuide });
+        list.push({ label: t('live.number') + (item.num ? ' ' + item.num : ''), action: numberDialog });
       }
       list.push({ label: app.sleepAt ? t('sleep.left', { n: app.sleepLeft() }) : t('sleep.label'), action: sleepMenu });
       buttons.set(list, true);
     }
+    /* ---------- live pause and rewind (archive channels) ---------- */
+    var pausedAt = 0;
+    function pauseLive() {
+      if (!app.canTimeshift(item) || (E.state !== 'playing' && E.state !== 'buffering')) return;
+      E.pause(); pausedAt = Date.now();
+      showOsd(true); clearT('osd'); statusEl.textContent = t('player.paused');
+    }
+    // Play the archive from `at` (where it paused, or a minute back for RW) up to the live edge.
+    function timeshift(at) {
+      var ch = item, ts = app.timeshiftAt(ch, at);
+      pausedAt = 0;
+      app.lib.flush();
+      start({ item: ts.item, startAt: ts.startAt });
+    }
+    // Archive channels pause and rewind through the provider's catch-up; others have no buffer.
+    function liveMediaKey(k) {
+      if (k !== 'PLAY' && k !== 'PAUSE' && k !== 'PLAY_PAUSE' && k !== 'RW') return false;
+      if (!app.canTimeshift(item)) return true;
+      if (pausedAt && (k === 'PLAY' || k === 'PLAY_PAUSE')) timeshift(pausedAt);
+      else if (!pausedAt && (k === 'PAUSE' || k === 'PLAY_PAUSE')) pauseLive();
+      else if (k === 'RW') timeshift(Date.now() - 60000);
+      return true;
+    }
+    function backToLive() { var ch = item && item.liveOf; if (ch) { pausedAt = 0; start({ item: ch }); } }
+
+    // Own channel number: digits on the pad; the channel that had the number takes this one's.
+    function numberDialog() {
+      var ch = item;
+      UI.pin({ title: t('live.numberTitle', { c: ch.title }), reveal: true, maxLen: 4, submit: true, onEnter: function (code) {
+        var n = parseInt(code, 10);
+        if (!n) return t('live.numberBad');
+        app.setChannelNumber(ch, n);
+        setTimeout(function () { app.toast(t('live.numberSet', { n: n })); updateInfo(); if (mode === 'buttons') buildButtons(); }, 0);
+        return true;
+      } });
+    }
+
     function trackMenu(title, tracks, offOption, onPick) {
       var items = tracks.map(function (tr) { return { label: tr.label || tr.lang || '?', value: tr.index, active: tr.active }; });
       if (offOption) items.unshift({ label: t('player.subsOff'), value: -1, active: !tracks.some(function (x) { return x.active; }) });
@@ -153,7 +193,8 @@
 
     /* ---------- channel list over the video (live) ---------- */
     var listEl = D.h('div', 'zap-list hidden'), listHead = D.h('div', 'zap-head', t('live.list')), listBody = D.h('div', 'zap-body');
-    listEl.appendChild(listHead); listEl.appendChild(listBody);
+    var listHint = D.h('div', 'zap-hint'), listFavs = false;
+    listEl.appendChild(listHead); listEl.appendChild(listBody); listEl.appendChild(listHint);
     el.appendChild(listEl);
     var LIST_MS = 8000;
     var chList = new UI.VList(listBody, {
@@ -170,14 +211,22 @@
       },
       onSelect: function (ch) {
         closeList();
+        // Picking from Favorites keeps zapping (CH+/CH-) inside the favorites.
+        if (listFavs) app.liveContext = chList.items;
         if (item && ch.id === item.id) return;
         clearT('zap'); zapItem = null;
         app.lib.addHistory(ch); start({ item: ch });
       }
     });
-    function openList() {
-      var list = app.liveContext || [];
+    function favoriteChannels() { var L = app.lib; return app.visibleLive().filter(function (c) { return L.isFavorite(c.id); }); }
+    function openList(favs) {
+      if (favs == null) favs = listFavs;
+      var list = favs ? favoriteChannels() : app.liveContext || [];
+      if (favs && !list.length) { app.toast(t('live.noFavorites')); favs = false; list = app.liveContext || []; }
       if (!list.length) return;
+      listFavs = favs;
+      listHead.textContent = favs ? t('live.list') + ' · ' + t('row.favorites') : t('live.list');
+      D.clear(listHint); listHint.appendChild(D.hints([['yellow', favs ? t('live.allChannels') : t('row.favorites')]]));
       if (mode === 'buttons' || mode === 'osd') { osd.className = 'osd'; buttons.setFocused(false); }
       mode = 'list';
       var at = -1;
@@ -212,6 +261,8 @@
       errMsg.textContent = msg;
       errBox.className = 'player-error';
       var list = [{ label: t('common.retry'), primary: true, action: function () { hideError(); E.retry(); } }];
+      // The archive failed (or is not there yet): live is always one press away.
+      if (item && item.liveOf) list.push({ label: '\u25CF ' + t('player.backToLive'), action: function () { hideError(); backToLive(); } });
       if (live && app.liveContext && app.liveContext.length > 1) list.push({ label: t('live.next') + ' ▼', action: function () { hideError(); zap(1, true); } });
       list.push({ label: t('common.back'), action: function () { hideError(); app.back(); } });
       errButtons.set(list); errButtons.setFocused(true);
@@ -304,6 +355,7 @@
     /* ---------- lifecycle ---------- */
     function start(p) {
       closeList();
+      pausedAt = 0;
       item = p.item;
       live = item.kind === 'live';
       langApplied = false;
@@ -315,7 +367,13 @@
       setStatus();
     }
 
-    E.on('state', function () { if (active()) { setStatus(); if (mode === 'buttons') buildButtons(); } });
+    E.on('state', function () {
+      if (!active()) return;
+      // A paused live stream that reconnected by itself (the provider dropped the idle connection) is
+      // live again: forget the pause so Play does not jump back into the archive.
+      if (pausedAt && live && E.state === 'playing') { pausedAt = 0; showOsd(false); }
+      setStatus(); if (mode === 'buttons') buildButtons();
+    });
     E.on('time', function () { if (active() && mode !== 'none') updateTime(); });
     E.on('tracks', function () {
       if (!active() || langApplied) return;
@@ -331,6 +389,7 @@
     E.on('error', function (code, it) { if (active() && it === item) showError(code); });
     E.on('ended', function (it) {
       if (!active() || it !== item) return;
+      if (item.liveOf) { backToLive(); return; } // caught up with live
       if (item.kind === 'episode') showNext(); else app.back();
     });
 
@@ -361,16 +420,20 @@
           // A failed channel never traps the viewer: zapping, numbers and last channel still work.
           if (live && app.liveContext && app.liveContext.length > 1 && (k === 'CH_UP' || k === 'CH_DOWN' || k === 'UP' || k === 'DOWN')) { hideError(); zap(k === 'CH_UP' || k === 'DOWN' ? 1 : -1, true); return true; }
           if (live && (k === 'RED' || k === 'PREV_CH')) { hideError(); lastChannel(); return true; }
+          if (item && item.liveOf && (k === 'CH_UP' || k === 'CH_DOWN')) { hideError(); backToLive(); return true; }
           if (live && /^D\d$/.test(k)) { hideError(); mode = 'none'; } else { errButtons.key(k); return true; }
         }
         if (mode === 'next') { if (k === 'BACK') { hideNext(); return false; } nextButtons.key(k); return true; }
         if (mode === 'list') {
           if (k === 'BACK' || UI.hdir(k) > 0) { closeList(); return true; }
           if (k === 'BLUE' || k === 'GUIDE') { openGuide(); return true; }
+          if (k === 'YELLOW') { openList(!listFavs); return true; }
           listTimer();
           if (k === 'CH_UP' || k === 'CH_DOWN') { chList.move((k === 'CH_UP' ? -1 : 1) * chList.visible); return true; }
           chList.key(k); return true;
         }
+        // Remote media keys pause and rewind archive channels whatever is on screen (the OSD buttons too).
+        if (live && mode !== 'list' && liveMediaKey(k)) return true;
         if (mode === 'buttons') {
           if (k === 'UP' || k === 'DOWN' || k === 'BACK') { mode = 'osd'; buttons.setFocused(false); hideOsd(); return true; }
           buttons.key(k); clearT('osd'); timers.osd = setTimeout(hideOsd, OSD_MS * 2); return true;
@@ -389,18 +452,18 @@
           if (k === 'CH_UP' || k === 'DOWN') { zap(1); return true; }
           if (k === 'CH_DOWN' || k === 'UP') { zap(-1); return true; }
           if (k === 'RED' || k === 'PREV_CH') { lastChannel(); return true; }
-          if (k === 'OK') { showOsd(true); return true; }
+          if (k === 'OK') { if (pausedAt) { timeshift(pausedAt); return true; } showOsd(true); return true; }
           // The channel list opens from the start side (left, or right in Arabic), where it appears.
           if (UI.hdir(k) < 0) { openList(); return true; }
           if (k === 'RIGHT' || k === 'LEFT') { showOsd(false); return true; }
           if (k === 'YELLOW') { app.toggleFavorite(item); showOsd(false); return true; }
           if (k === 'BLUE' || k === 'GUIDE') { openGuide(); return true; }
-          if (k === 'PLAY_PAUSE' || k === 'PAUSE' || k === 'PLAY') { return true; } // live: no timeshift buffer here
           return true;
         }
         // Seeking keeps the physical direction in Arabic too (media controls stay left to right).
         var d = k === 'RIGHT' ? 1 : k === 'LEFT' ? -1 : 0;
         if (d) { seekKey(d); return true; }
+        if (item.liveOf && (k === 'CH_UP' || k === 'CH_DOWN')) { backToLive(); return true; }
         if (k === 'FF' || k === 'NEXT') { seekKey(1, true); return true; }
         if (k === 'RW' || k === 'PREV') { seekKey(-1, true); return true; }
         if (k === 'OK' || k === 'PLAY_PAUSE') { E.togglePause(); showOsd(false); return true; }

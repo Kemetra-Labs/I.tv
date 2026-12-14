@@ -200,8 +200,11 @@
 
   /* ---------- network flow ---------- */
 
-  // Loads the complete catalog. Steps that a provider does not support are recorded, not fatal.
-  function loadCatalog(src, getJson, done, progress) {
+  // Loads the complete catalog: channels first, then movies, then series, one list at a time (big
+  // panels send tens of MB per list, too much to hold twice at once on older TVs, and some panels
+  // refuse parallel calls). Steps a provider does not support are recorded, not fatal.
+  // partial(liveItems), when given, gets the channels as soon as they arrive.
+  function loadCatalog(src, getJson, done, progress, partial) {
     var result = { items: [], info: null, unsupported: [] };
     getJson(apiUrl(src), function (err, json) {
       if (err) return done(err);
@@ -213,24 +216,26 @@
         ['movie', 'get_vod_categories', 'get_vod_streams', normalizeVod],
         ['series', 'get_series_categories', 'get_series', normalizeSeries]
       ];
-      var i = 0;
-      (function next() {
-        if (i >= steps.length) return done(null, result);
-        var st = steps[i++];
+      var idx = 0;
+      function next() {
+        if (idx >= steps.length) return done(null, result);
+        var st = steps[idx];
         if (progress) progress(st[0]);
         getJson(apiUrl(src, st[1]), function (e1, cats) {
           var map = e1 ? {} : catMap(cats);
           getJson(apiUrl(src, st[2]), function (e2, list) {
-            if (e2 || !list || typeof list !== 'object') { result.unsupported.push(st[0]); return next(); }
-            var rows = arr(list);
-            for (var r = 0; r < rows.length; r++) {
-              var it = st[3](src, rows[r], map, r);
-              if (it) result.items.push(it);
-            }
+            if (!e2 && list && typeof list === 'object') {
+              var rows = arr(list), out = [];
+              for (var r = 0; r < rows.length; r++) { var it = st[3](src, rows[r], map, r); if (it) out.push(it); }
+              for (var k = 0; k < out.length; k++) result.items.push(out[k]);
+              if (idx === 0 && partial) partial(out);
+            } else result.unsupported.push(st[0]);
+            idx++;
             next();
           });
         });
-      })();
+      }
+      next();
     });
   }
 

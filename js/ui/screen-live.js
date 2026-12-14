@@ -235,6 +235,8 @@
         if (next !== 'player') stopPreview(); else frame.className = 'live-preview';
       },
       resumed: function () { previewing = null; if (zone === 'channels') schedulePreview(chList.current()); },
+      // "Still watching?" went unanswered: stop the preview; focusing a channel starts it again.
+      idleStop: stopPreview,
       dataChanged: function (guideOnly) { if (app.top() !== screen) return; if (guideOnly) { chList.render(); showInfo(chList.current()); } else { var k = chList.current(); buildCats(catList.current() && catList.current().id); fillChannels(0, k && k.id); } },
       focus: function () { setZone(zone); },
       blur: function () { catList.setFocused(false); chList.setFocused(false); },
@@ -368,6 +370,12 @@
     function toNow() { focusTime = Date.now(); winStart = Math.floor(focusTime / SLOT) * SLOT; render(); }
     return {
       el: el, guideAware: true,
+      // "Still watching?" went unanswered: close the corner window and the player under it.
+      idleStop: function () {
+        if (!pip) { app.engine.stop(); return; }
+        app.back();
+        if (app.top().name === 'player') app.back();
+      },
       enter: function (params, isBack) {
         if (!isBack) { channels = params.channels || app.catalog.kinds.live; ci = params.index || 0; focusTime = Date.now(); winStart = Math.floor(focusTime / SLOT) * SLOT; }
         var E = app.engine;

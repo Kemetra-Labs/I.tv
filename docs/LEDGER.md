@@ -247,11 +247,70 @@ lock survives a restart.
 real provider samples to test against; restoring a settings code still uses the TV's own text prompt,
 because typing a long code on an on-screen keyboard is not practical.
 
+## Council round 3 (2026-12-14)
+
+The owner asked for all four directions offered:
+
+- **Profiles and Kids:** a "Who's watching?" picker on start when there is more than one profile (once
+  per session) and from the rail. Up to 6 profiles, each with its own favorites, list, progress,
+  history, reminders, hidden categories, channel numbers and settings. A Kids profile shows only
+  categories marked Kids, implies Hide adult, and needs the PIN to open Settings or to switch away. The
+  PIN moved from per-profile settings to the TV (an old PIN is migrated). Saving a Kids profile with no
+  PIN offers to set one. Switching reloads the app into the chosen profile.
+- **Live TV:** on Xtream channels with catch-up, Pause (button or remote key) pauses live; Play resumes
+  from that moment through the provider's timeshift archive, Rewind plays from a minute back, and "Back
+  to live" (or CH+/CH−) returns to the live stream. The channel list over the video toggles to
+  Favorites only with Yellow; picking a favorite keeps zapping inside favorites. "Channel number" in
+  the player controls gives a channel your own number (swapping with the channel that had it); lists,
+  zapping and number entry follow it. Settings > Playback resets them.
+- **Speed:** the first load opens Home as soon as the Xtream channel list arrives, with a "Movies and
+  series are still loading" note, then fetches movies and series one after another. (A parallel
+  download was tried and dropped after review: big panels send tens of MB per list, too much to hold
+  at once on older TVs, and some panels refuse parallel calls.)
+  Home shows outline rows while the saved catalog is read. Not done: per-category lazy loading of very
+  large panels (it needs a different catalog model and real panels to measure against).
+- **Comfort:** Settings > Display: large text (titles and labels about a quarter bigger), screensaver after
+  0/5/10/20/30 idle minutes (a dark screen with a slowly moving clock; the first key only wakes),
+  "Still watching?" after 0/2/3/4/6 hours without a key during playback (stops after a minute with no
+  answer), and remote tips (4 short pages, shown once per profile, can be shown again). Screens and
+  dialogs fade in.
+
+Independent review (read-only reviewer): 1 high (a Kids profile still got "Suggested for You" from
+non-kids categories, because suggestions used only the categories the user hid), 4 medium ("Who's
+watching?" let anyone pick a grown-up profile with no PIN unless the TV was left in Kids; a paused live
+stream that reconnected by itself stayed "paused", so Play jumped into the archive; "Still watching?"
+could stop playback while someone was using another dialog, and Back meant Stop; the screensaver covered
+the Live TV preview and the guide's corner window) and 7 low (an old per-profile PIN could come back
+after removal, a duplicate provider number was left on a number given to another channel, Pause while
+still connecting, parallel downloads on big panels, the startup picker skipping "play last channel"
+and the due refresh, a removed profile's pending data written back, and resuming a very short pause
+on panels whose archive lags). All but the last were fixed: suggestions use every hidden category and
+the same filter as the other rows; the startup picker asks for the PIN for a grown-up profile when a
+Kids profile and a PIN exist; any reconnect to live clears the pause; a key since the question cancels
+the stop and Back keeps watching; any playing stream keeps the saver off; the PIN migrates once and
+is cleared from the old place; every channel holding the number moves; Pause waits for playback;
+lists download one after another; keeping the profile runs the startup steps; and a removed profile
+writes nothing. The archive lag needs a real panel to measure, so a very short pause may still return
+to live on some providers.
+A second pass confirmed those fixes and found one more high (Back on the startup "Who's watching?"
+skipped the new PIN rule and opened the last grown-up profile) and three lows (Back also skipped the
+startup steps, an unanswered "Still watching?" left the Live TV preview or the guide's corner window
+black but open, and cancelling the PIN after removing the current Kids profile left I.tv in it). Back
+on the startup picker now keeps the last profile through the same PIN rule, the preview and corner
+window close properly, and removing the current profile switches without asking again.
+A third pass confirmed these and found one medium: after startup, the picker opened from the rail kept
+the startup rules (Back asked for the PIN). Keeping the profile at startup now clears them.
+
+`test/e2e/council-r3.js [en|ar]` covers each of these; unit tests cover the profile store, PIN
+migration, channel renumbering (including duplicates) and the channels-first Xtream load.
+
 ## Known limitations
 
 - Desktop browsers cannot play HLS/TS; only WebM/MP4 flows were exercised.
 - `.xml.gz` guides are skipped (no decompression on old engines).
-- Very large Xtream panels download full lists (no per-category paging yet).
+- Very large Xtream panels download full lists (channels first; no per-category paging yet).
+- Live pause resumes through the provider's archive; after a very short pause, panels whose archive lags
+  behind live may not have that moment yet.
 - Arabic shaping and fonts depend on the TV's system fonts.
 
 ## Blockers
@@ -266,4 +325,4 @@ because typing a long code on an on-screen keyboard is not practical.
 2. Version bump to 2.0.0: `appinfo.json`, `tizen/config.xml`, `js/app.js` and the `install-tv`
    script's file name together (the script change needs the owner's OK).
 3. Xtream per-category lazy loading for very large panels.
-4. M3U catch-up templates (needs real provider samples).
+4. M3U catch-up templates (needs real provider samples); live pause on M3U archive channels follows from it.

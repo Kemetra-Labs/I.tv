@@ -12,7 +12,7 @@ const KEYS = { LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', UP: 'ArrowUp', DOWN: 'Arr
   await p.evaluate((lang) => {
     localStorage.clear();
     localStorage.setItem('itv.sources', JSON.stringify([{ id: 'sT', type: 'm3u', name: 'Test', url: 'http://localhost:8099/fx/playlist.m3u', epgUrl: 'http://localhost:8099/fx/guide.xml' }]));
-    localStorage.setItem('itv.p.default.prefs', JSON.stringify({ lang: lang, preview: false }));
+    localStorage.setItem('itv.p.default.prefs', JSON.stringify({ lang: lang, preview: false, tipsSeen: true }));
   }, lang);
   await p.reload();
   await p.waitForTimeout(2500);

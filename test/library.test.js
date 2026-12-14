@@ -145,3 +145,43 @@ test('parental PIN and Home rows', function () {
   assert.strictEqual(lib.toggleHomeRow('movies'), false);
   assert.strictEqual(lib.pref('homeHidden'), 'series');
 });
+
+test('PIN is shared by every profile and migrates from an old profile setting', function () {
+  var store = S.makeStore(S.memoryLs());
+  var a = new L.Library(store, 'default'), b = new L.Library(store, 'kid1');
+  a.setPin('2468');
+  assert(b.hasPin() && b.checkPin('2468') && !b.checkPin('1357'));
+  // A PIN saved by an earlier version inside the profile's prefs still works and moves to the TV-wide slot.
+  var old = S.makeStore(S.memoryLs());
+  var hash = (function () { var l = new L.Library(S.makeStore(S.memoryLs()), 'x'); l.setPin('1111'); return l.store.get('pinHash'); })();
+  old.set('p.default.prefs', { pinHash: hash });
+  var c = new L.Library(old, 'default');
+  assert(c.hasPin() && c.checkPin('1111'));
+  assert.strictEqual(old.get('pinHash'), hash);
+  c.setPin('');
+  assert(!new L.Library(old, 'default').hasPin());
+  // Removing the PIN from another profile than the one that held the old copy must not bring it back.
+  var old2 = S.makeStore(S.memoryLs());
+  old2.set('p.default.prefs', { pinHash: hash });
+  new L.Library(old2, 'kid1').setPin('');
+  assert(!new L.Library(old2, 'default').hasPin());
+});
+
+test('profiles: add, rename, limit and remove with their data', function () {
+  var store = S.makeStore(S.memoryLs()), P = L.profiles;
+  assert.deepStrictEqual(P.list(store).map(function (p) { return p.id; }), ['default']);
+  var kid = P.put(store, { name: 'Sara', kids: true });
+  assert(kid.id && kid.kids && P.get(store, kid.id).name === 'Sara');
+  P.put(store, { id: kid.id, name: 'Sara B', kids: false });
+  assert.strictEqual(P.get(store, kid.id).name, 'Sara B');
+  assert.strictEqual(P.get(store, kid.id).kids, false);
+  var lib = new L.Library(store, kid.id);
+  lib.toggleFavorite('x'); lib.flush();
+  assert(store.get('p.' + kid.id + '.favorites', null));
+  for (var i = 0; i < 10; i++) P.put(store, { name: 'n' + i });
+  assert.strictEqual(P.list(store).length, P.MAX);
+  assert.strictEqual(P.remove(store, 'default'), false); // the first profile stays
+  assert.strictEqual(P.remove(store, kid.id), true);
+  assert.strictEqual(store.get('p.' + kid.id + '.favorites', null), null);
+  assert.strictEqual(P.get(store, kid.id), null);
+});

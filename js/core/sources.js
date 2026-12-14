@@ -85,13 +85,13 @@
   /* ---------- loading ---------- */
 
   // cb(err, {items, epgUrl, info, unsupported, skipped})
-  function loadSource(s, cb, progress) {
+  function loadSource(s, cb, progress, partial) {
     if (s.type === 'xtream') {
       XT.loadCatalog(s, getJson, function (err, res) {
         if (err) return cb(err);
         cb(null, { items: res.items, epgUrl: s.epgUrl || (U.trimSlash(s.server) + '/xmltv.php?username=' + encodeURIComponent(s.user) + '&password=' + encodeURIComponent(s.pass)),
           info: res.info, unsupported: res.unsupported, skipped: 0 });
-      }, progress);
+      }, progress, partial);
       return;
     }
     getText(s.url, { timeout: 60000 }, function (err, text) {
@@ -139,7 +139,9 @@
         if (res.epgUrl) out.epgUrls.push(res.epgUrl);
         out.status[s.id] = { ok: true, count: items.length, info: res.info, unsupported: res.unsupported, skipped: res.skipped };
         cache.set(key, { ts: Date.now(), items: items, epgUrl: res.epgUrl }, function () { next(); });
-      }, function (step) { if (opts.progress) opts.progress(s, step); });
+      }, function (step) { if (opts.progress) opts.progress(s, step); },
+      // A first load can show the channels while movies and series are still downloading.
+      opts.partial ? function (live) { opts.partial(out.items.concat(CAT.serialize(live))); } : null);
     })();
   }
 

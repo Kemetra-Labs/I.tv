@@ -17,7 +17,7 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   await ev(l => {
     localStorage.clear();
     localStorage.setItem('itv.sources', JSON.stringify([{ id: 'sT', type: 'm3u', name: 'Test', url: 'http://localhost:8099/fx/playlist.m3u', epgUrl: 'http://localhost:8099/fx/guide.xml' }]));
-    localStorage.setItem('itv.p.default.prefs', JSON.stringify({ lang: l, preview: false }));
+    localStorage.setItem('itv.p.default.prefs', JSON.stringify({ lang: l, preview: false, tipsSeen: true }));
   }, lang);
   await p.reload(); await p.waitForTimeout(2500);
   const top = () => ev(() => ITV.app.top().name);
