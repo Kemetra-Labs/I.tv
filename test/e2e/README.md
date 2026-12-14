@@ -6,7 +6,7 @@ here proves nothing about TV playback.
 
 ```sh
 mkdir -p /tmp/fx/movie/u/p /tmp/fx/series/u/p /tmp/shots
-node test/fixtures/generate.js 600 /tmp/fx                      # synthetic playlist.m3u + guide.xml
+node test/fixtures/generate.js 600                              # synthetic playlist.m3u + guide.xml in /tmp/fx
 ffmpeg -f lavfi -i testsrc=size=320x180:rate=5 -f lavfi -i sine -t 300 -c:v libvpx -b:v 60k -c:a libvorbis /tmp/fx/clip.webm
 ffmpeg -f lavfi -i testsrc=size=320x180:rate=5 -t 8 -c:v libvpx -b:v 60k /tmp/fx/short.webm
 cp /tmp/fx/clip.webm /tmp/fx/movie/u/p/1.webm; cp /tmp/fx/short.webm /tmp/fx/series/u/p/11.webm; cp /tmp/fx/clip.webm /tmp/fx/series/u/p/12.webm

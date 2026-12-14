@@ -1,4 +1,4 @@
-// Synthetic, credential-free test data. Usage: node test/fixtures/generate.js <count> <outdir>
+// Synthetic, credential-free test data. Usage: node test/fixtures/generate.js <count>  (writes to <temp dir>/fx)
 // Writes playlist.m3u (live + movies + series episodes in Xtream-style paths) and guide.xml.
 var fs = require('fs'), path = require('path');
 
@@ -45,16 +45,11 @@ function generate(count, opts) {
   return { m3u: lines.join('\n'), xml: xml.join('\n') };
 }
 
-// Output goes to a folder inside the temp dir or the current folder, nowhere else.
-function outputDir(arg) {
-  var os = require('os'), dir = path.resolve(arg || '.');
-  var ok = [os.tmpdir(), process.cwd()].map(function (p) { return path.resolve(p); }).some(function (p) { return dir === p || dir.indexOf(p + path.sep) === 0; });
-  if (!ok) throw new Error('output folder must be under ' + os.tmpdir() + ' or the current folder');
-  return dir;
-}
-
+// Output always goes to <temp dir>/fx (the folder test/e2e/serve.js serves); the only argument is a count.
 if (require.main === module) {
-  var n = Number.parseInt(process.argv[2] || '1000', 10), out = outputDir(process.argv[3]);
+  var os = require('os'), out = path.join(os.tmpdir(), 'fx');
+  var n = Number.parseInt(process.argv[2] || '1000', 10);
+  fs.mkdirSync(out, { recursive: true });
   var g = generate(n, { epg: 'guide.xml' });
   fs.writeFileSync(path.join(out, 'playlist.m3u'), g.m3u);
   fs.writeFileSync(path.join(out, 'guide.xml'), g.xml);
