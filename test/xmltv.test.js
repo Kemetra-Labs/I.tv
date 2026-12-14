@@ -30,4 +30,7 @@ assert.strictEqual(guide.nowNext({ title: 'Totally different' }, now).now, null)
 assert.strictEqual(guide.nowNext({ epgId: 'news.ar' }, Date.UTC(2024, 0, 31, 17, 0)).next.title, 'Bulletin');
 assert(Math.abs(X.progress(nn.now, now) - 0.5) < 1e-9);
 assert.strictEqual(X.parse('not xml').count, 0);
+// Astral code points (emoji) decode to a surrogate pair
+assert.strictEqual(X.decode('Goal &#x1F3C6;!'), 'Goal \uD83C\uDFC6!');
+assert.strictEqual(X.decode('&#128250;'), '\uD83D\uDCFA');
 console.log('xmltv tests passed');

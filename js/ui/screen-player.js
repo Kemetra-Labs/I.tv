@@ -85,7 +85,12 @@
       var dur = E.duration(), pos = E.position();
       bar.style.visibility = dur ? '' : 'hidden';
       fill.style.width = dur ? Math.round(100 * pos / dur) + '%' : '0';
-      if (seekTarget != null && dur) { seekMark.style.display = 'block'; seekMark.style.left = Math.round(100 * seekTarget / dur) + '%'; }
+      if (seekTarget != null && dur) {
+        // The fill grows from the start edge, which is the right edge in Arabic.
+        seekMark.style.display = 'block';
+        seekMark.style.left = seekMark.style.right = '';
+        seekMark.style[ITV.i18n.rtl() ? 'right' : 'left'] = Math.round(100 * seekTarget / dur) + '%';
+      }
       else seekMark.style.display = 'none';
       tCur.textContent = U.formatDuration(seekTarget != null ? seekTarget : pos);
       tEnd.textContent = dur ? U.formatDuration(dur) : '';
@@ -249,7 +254,12 @@
 
     return {
       el: el,
-      enter: function (p, isBack) { if (!isBack) start(p); else { E.setRect(null); showOsd(false); } },
+      enter: function (p, isBack) {
+        if (!isBack) return start(p);
+        // Back from the guide: playback was stopped while it was open, so start the channel again.
+        if (E.state === 'idle' && item) return start({ item: item, startAt: live ? 0 : app.lib.resumePosition(item.id) });
+        E.setRect(null); showOsd(false);
+      },
       leave: function (next) {
         for (var k in timers) if (timers.hasOwnProperty(k)) clearT(k);
         hideError(); hideNext();
@@ -268,7 +278,7 @@
         if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.liveContext = app.catalog.kinds.live; start({ item: ch }); app.lib.addHistory(ch); }); return true; }
         if (k === 'BACK') return false; // leave the player (progress is saved on the way out)
         if (k === 'INFO') { if (mode === 'none') showOsd(false); else hideOsd(); return true; }
-        if (k === 'STOP') return false;
+        if (k === 'STOP') { app.back(); return true; }
         if (live) {
           if (k === 'UP' || k === 'CH_UP') { zap(-1); return true; }
           if (k === 'DOWN' || k === 'CH_DOWN') { zap(1); return true; }

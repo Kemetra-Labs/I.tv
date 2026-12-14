@@ -73,7 +73,9 @@
     this.groups = { live: [], movie: [], series: [] };
     this.topics = {};
     this.duplicates = 0;
-    var groupSeen = { live: {}, movie: {}, series: {} };
+    this.byGroup = {};      // 'kind|group' -> items, so category lists don't rescan the catalog
+    this.adultGroups = {};  // 'kind|group' -> 1 when every title in it is flagged adult by the provider
+    var groupSeen = { live: {}, movie: {}, series: {} }, adultCount = {};
     for (var i = 0; i < (items || []).length; i++) {
       var it = items[i];
       if (!it || !it.id || !this.kinds[it.kind]) continue;
@@ -93,11 +95,15 @@
         if (!groupSeen[gk][it.group]) { groupSeen[gk][it.group] = { name: it.group, kind: gk, count: 0, topics: topicsOf(it.group) }; this.groups[gk].push(groupSeen[gk][it.group]); }
         var g = groupSeen[gk][it.group];
         g.count++;
+        var key = gk + '|' + it.group;
+        (this.byGroup[key] || (this.byGroup[key] = [])).push(it);
+        if (it.adult) adultCount[key] = (adultCount[key] || 0) + 1;
         it.topics = g.topics;
         for (var t = 0; t < g.topics.length; t++) (this.topics[g.topics[t]] || (this.topics[g.topics[t]] = [])).push(it);
       }
       if (it.seasons) this.attachSeasons(it, it.seasons);
     }
+    for (var ak in adultCount) if (adultCount.hasOwnProperty(ak) && this.byGroup[ak] && adultCount[ak] === this.byGroup[ak].length) this.adultGroups[ak] = 1;
   }
 
   // Register a series' episodes (from M3U grouping or a lazily loaded Xtream series-info call).
@@ -128,10 +134,15 @@
   Catalog.prototype.get = function (id) { return this.byId[id] || null; };
   Catalog.prototype.count = function (kind) { return kind ? this.kinds[kind].length : this.items.length; };
 
+  // Whether a title is hidden by the user's hidden categories, or (hidden.__adult) by the provider's adult flag.
+  function isHidden(it, hidden) {
+    if (!hidden || !it) return false;
+    return !!(hidden[(it.kind === 'episode' ? 'series' : it.kind) + '|' + it.group] || (hidden.__adult && it.adult));
+  }
+
   Catalog.prototype.inGroup = function (kind, group, hidden) {
-    var list = this.kinds[kind] || [];
-    if (group == null) return hidden ? list.filter(function (it) { return !hidden[kind + '|' + it.group]; }) : list;
-    return list.filter(function (it) { return it.group === group; });
+    var list = group == null ? (this.kinds[kind] || []) : (this.byGroup[kind + '|' + group] || []);
+    return hidden ? list.filter(function (it) { return !isHidden(it, hidden); }) : list.slice();
   };
 
   Catalog.prototype.visibleGroups = function (kind, hidden) {
@@ -150,7 +161,7 @@
     for (var i = 0; i < this.items.length; i++) {
       var it = this.items[i];
       if (!kinds[it.kind]) continue;
-      if (hidden && hidden[it.kind + '|' + it.group]) continue;
+      if (hidden && isHidden(it, hidden)) continue;
       var ok = true;
       for (var w = 0; w < words.length; w++) if (it._n.indexOf(words[w]) < 0) { ok = false; break; }
       if (!ok) continue;
@@ -193,7 +204,7 @@
     });
   }
 
-  var api = { Catalog: Catalog, fromM3u: fromM3u, topicsOf: topicsOf, sort: sort, serialize: serialize, TOPICS: TOPICS.map(function (t) { return t[0]; }) };
+  var api = { Catalog: Catalog, isHidden: isHidden, fromM3u: fromM3u, topicsOf: topicsOf, sort: sort, serialize: serialize, TOPICS: TOPICS.map(function (t) { return t[0]; }) };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.catalog = api; }
 })(this);

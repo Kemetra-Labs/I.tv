@@ -107,6 +107,19 @@ module.exports = (async function () {
   assert(a.loads.length >= 2);
   e.stop();
 
+  // 12. A paused VOD that reports buffering (seek while paused) stays paused: no stall reload.
+  a = new FakeAdapter(); a.dur = 1000; e = new P.Engine(a, fast);
+  e.play({ id: 'P1', kind: 'movie', url: 'p1' }); a.onEvent('playing');
+  e.togglePause(); assert.strictEqual(e.state, 'paused');
+  a.onEvent('waiting'); assert.strictEqual(e.state, 'paused');
+  await wait(90);
+  assert.strictEqual(a.loads.length, 1); assert.strictEqual(a.isPaused, true);
+  // A real stall while playing, then pause: the first Play press resumes instead of pausing again.
+  e.togglePause(); assert.strictEqual(e.state, 'playing');
+  a.onEvent('waiting'); assert.strictEqual(e.state, 'buffering');
+  a.isPaused = true; e.togglePause(); assert.strictEqual(a.isPaused, false);
+  e.stop();
+
   // 11. Language preferences pick matching tracks
   a = new FakeAdapter(); e = new P.Engine(a, fast);
   e.applyLanguagePrefs('ar', 'ar');

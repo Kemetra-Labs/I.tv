@@ -92,7 +92,7 @@
   function byIds(app, ids) { return ids.map(function (id) { return app.catalog.get(id); }).filter(Boolean); }
   function visible(app, list) {
     var h = app.hidden();
-    return list.filter(function (it) { return !h[(it.kind === 'episode' ? 'series' : it.kind) + '|' + it.group]; });
+    return list.filter(function (it) { return !ITV.catalog.isHidden(it, h); });
   }
   function progressFn(app) { return function (it) { return app.lib.percent(it.id); }; }
 
@@ -187,26 +187,39 @@
         r.appendChild(D.h('span', 'cat-count', String(g.count)));
         return r;
       },
-      onFocus: function () { fill(); },
-      onSelect: function () { setZone('grid'); },
+      onFocus: function () { scheduleFill(); },
+      onSelect: function () { flushFill(); setZone('grid'); },
       empty: function () { return t('empty.noSource'); }
     });
     var grid = new UI.Grid(gridWrap, {
       cols: 5, cellW: 254, cellH: 468, lib: app.lib, progress: function (it) { return app.lib.percent(it.id); },
       onSelect: function (it) { app.openItem(it); }
     });
+    // Moving through categories with a held key only fills the grid once the list settles.
+    var fillTimer = null, allCache = null;
+    function scheduleFill() { clearTimeout(fillTimer); fillTimer = setTimeout(fill, 150); }
+    function flushFill() { if (fillTimer) fill(); }
+    function sortedAll() {
+      // The sorted "All" list is reused until the catalog, hidden set or sort order changes.
+      var h = app.hidden(), key = JSON.stringify(h) + '|' + sort;
+      if (!allCache || allCache.catalog !== app.catalog || allCache.key !== key) {
+        allCache = { catalog: app.catalog, key: key, items: ITV.catalog.sort(visibleAll(h), sort) };
+      }
+      return allCache.items;
+    }
     function fill() {
+      clearTimeout(fillTimer); fillTimer = null;
       var g = cats.current();
-      var items = !g ? [] : g.all ? ITV.catalog.sort(visibleAll(), sort) : ITV.catalog.sort(app.catalog.inGroup(kind, g.name), sort);
+      var items = !g ? [] : g.all ? sortedAll() : ITV.catalog.sort(app.catalog.inGroup(kind, g.name, app.hidden()), sort);
       grid.setItems(items);
       sub.textContent = (g ? g.name + '  ·  ' : '') + t('common.items', { n: items.length }) + '  ·  ' + t('common.sort', { s: t('sort.' + sort) });
       D.dirAuto(sub, sub.textContent);
     }
-    function visibleAll() { var h = app.hidden(); return app.catalog.kinds[kind].filter(function (it) { return !h[kind + '|' + it.group]; }); }
+    function visibleAll(h) { h = h || app.hidden(); return app.catalog.kinds[kind].filter(function (it) { return !ITV.catalog.isHidden(it, h); }); }
     function setZone(z) { zone = z; cats.setFocused(z === 'cats'); grid.setFocused(z === 'grid'); }
     function build(keep) {
       var h = app.hidden();
-      groups = [{ name: t('row.all'), all: true, count: visibleAll().length }].concat(app.catalog.visibleGroups(kind, h));
+      groups = [{ name: t('row.all'), all: true, count: visibleAll(h).length }].concat(app.catalog.visibleGroups(kind, h));
       var prev = cats.current();
       var idx = 0;
       if (keep && prev) for (var i = 0; i < groups.length; i++) if (groups[i].name === prev.name) idx = i;
@@ -225,7 +238,7 @@
           return true;
         }
         if (zone === 'cats') {
-          if (UI.hdir(k) > 0) { if (grid.items.length) setZone('grid'); return true; }
+          if (UI.hdir(k) > 0) { flushFill(); if (grid.items.length) setZone('grid'); return true; }
           return cats.key(k);
         }
         var it = grid.current();

@@ -55,8 +55,8 @@
         r.appendChild(D.h('span', 'cat-count', String(c.count)));
         return r;
       },
-      onFocus: function () { fillChannels(0); },
-      onSelect: function () { if (chList.items.length) setZone('channels'); }
+      onFocus: function () { clearTimeout(fillTimer); fillTimer = setTimeout(function () { fillChannels(0); }, 150); },
+      onSelect: function () { flushFill(); if (chList.items.length) setZone('channels'); }
     });
     var chList = new UI.VList(chEl, {
       rowH: 96, height: 864,
@@ -88,7 +88,8 @@
     });
 
     function buildCats(keepId) {
-      var h = app.hidden(), live = app.catalog.kinds.live.filter(function (c) { return !h['live|' + c.group]; });
+      var h = app.hidden(), live = app.catalog.kinds.live.filter(function (c) { return !ITV.catalog.isHidden(c, h); });
+      hiddenNow = h;
       var favs = live.filter(function (c) { return app.lib.isFavorite(c.id); });
       var recent = app.lib.recentLiveIds().map(function (id) { return app.catalog.get(id); }).filter(Boolean);
       cats = [
@@ -100,13 +101,16 @@
       for (var i = 0; i < cats.length; i++) if (cats[i].id === want) idx = i;
       catList.setItems(cats, idx);
     }
-    function channelsOf(c) { return !c ? [] : c.items || app.catalog.inGroup('live', c.group); }
+    var hiddenNow = null, fillTimer = null;
+    // Category moves with a held key fill the channel list once the list settles.
+    function flushFill() { if (fillTimer) fillChannels(0); }
+    function channelsOf(c) { return !c ? [] : c.items || app.catalog.inGroup('live', c.group, hiddenNow); }
     function fillChannels(idx, keepChannelId) {
+      clearTimeout(fillTimer); fillTimer = null;
       var c = catList.current();
       var list = channelsOf(c);
       if (keepChannelId) for (var i = 0; i < list.length; i++) if (list[i].id === keepChannelId) idx = i;
       chList.setItems(list, idx || 0);
-      if (c) app.store.set('liveCat', c.id);
       headSub.textContent = (c ? c.name + '  ·  ' : '') + t('common.channels', { n: list.length });
       D.dirAuto(headSub, headSub.textContent);
       showInfo(chList.current());
@@ -173,7 +177,11 @@
           previewing = cur; app.engine.setRect(ITV.i18n.rtl() ? PREVIEW_RTL : PREVIEW_LTR); frame.className = 'live-preview active';
         } else if (zone === 'channels') schedulePreview(cur);
       },
-      leave: function (next) { clearTimeout(previewTimer); if (next !== 'player') stopPreview(); else frame.className = 'live-preview'; },
+      leave: function (next) {
+        clearTimeout(previewTimer); clearTimeout(fillTimer); fillTimer = null;
+        var c = catList.current(); if (c) app.store.set('liveCat', c.id);
+        if (next !== 'player') stopPreview(); else frame.className = 'live-preview';
+      },
       resumed: function () { previewing = null; if (zone === 'channels') schedulePreview(chList.current()); },
       dataChanged: function (guideOnly) { if (app.top() !== screen) return; if (guideOnly) { chList.render(); showInfo(chList.current()); } else { var k = chList.current(); buildCats(catList.current() && catList.current().id); fillChannels(0, k && k.id); } },
       focus: function () { setZone(zone); },
@@ -182,7 +190,7 @@
         if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.play(ch, { context: app.catalog.kinds.live }); }); return true; }
         if (k === 'BLUE' || k === 'GUIDE') { stopPreview(); app.go('guide', { channels: chList.items, index: chList.i }); return true; }
         if (zone === 'cats') {
-          if (UI.hdir(k) > 0) { if (chList.items.length) { setZone('channels'); schedulePreview(chList.current()); } return true; }
+          if (UI.hdir(k) > 0) { flushFill(); if (chList.items.length) { setZone('channels'); schedulePreview(chList.current()); } return true; }
           return catList.key(k);
         }
         var ch = chList.current();

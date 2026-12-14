@@ -108,7 +108,12 @@
     var s = screen(name);
     var prev = app.top();
     if (s.root) app.stack = [];
-    else if (prev === s) app.stack.pop();
+    else {
+      // Screens are single instances: going to one already in the stack returns to it
+      // (player -> guide -> player) instead of stacking a second, stale copy.
+      var at = app.stack.indexOf(s);
+      if (at >= 0) app.stack.length = at;
+    }
     app.stack.push(s);
     if (prev && prev !== s) { prev.el.className = prev.el.className.replace(/ ?\bhidden\b/g, '') + ' hidden'; if (prev.leave) prev.leave(name); }
     show(s, params, false);
@@ -154,7 +159,14 @@
       if (id === 'sports' || id === 'kids') app.go('collection', { topic: id });
       else app.go(id);
       return true;
-    } else if (k === 'BACK') { focusContent(); return true; }
+    } else if (k === 'BACK') {
+      // Back from the rail of the home screen asks to exit; elsewhere it returns to the content.
+      var top = app.top();
+      if (app.stack.length <= 1 && (!top || top.name === 'home' || !app.catalog.count())) app.back();
+      else if (top && top.root && top.name !== 'home') app.go('home');
+      else focusContent();
+      return true;
+    }
     else return false;
     renderRail();
     return true;
@@ -175,13 +187,16 @@
   // openItem: what OK on a card does.
   app.openItem = function (item, opts) {
     if (!item) return;
-    if (item.unavailable) { app.toast(t('detail.unavailable')); return; }
-    if (item.kind === 'live') return app.play(item, opts);
     if (item.kind === 'episode') {
       var series = app.catalog.get(item.seriesId);
-      if (opts && opts.direct) return app.play(item, opts);
-      return app.go('detail', { item: series || item, episodeId: item.id });
+      if (opts && opts.direct && item.url) return app.play(item, opts);
+      // Xtream episodes only exist once the series info is loaded; the detail page loads it and
+      // (for Continue Watching) then starts the episode.
+      if (series) return app.go('detail', { item: series, episodeId: item.id, autoplay: !!(opts && opts.direct && !item.url) });
     }
+    if (item.unavailable) { app.toast(t('detail.unavailable')); return; }
+    if (item.kind === 'live') return app.play(item, opts);
+    if (item.kind === 'episode') return app.play(item, opts);
     app.go('detail', { item: item });
   };
 
@@ -217,7 +232,9 @@
     return app.lib.continueWatching().map(function (e) {
       var it = app.catalog.get(e.id);
       if (it) return it;
-      return { id: e.id, kind: e.kind, title: e.title, logo: e.logo, unavailable: true, seriesId: e.seriesId };
+      // An episode whose series is still listed is resolvable (its episode list loads on demand).
+      var resolvable = e.kind === 'episode' && e.seriesId && app.catalog.get(e.seriesId);
+      return { id: e.id, kind: e.kind, title: e.title, logo: e.logo, unavailable: !resolvable, seriesId: e.seriesId };
     });
   };
   app.subtitleFor = function (item) {
@@ -233,15 +250,20 @@
     return '';
   };
 
+  // Hidden categories, plus (when "Hide adult" is on) adult-named categories, categories whose
+  // titles the provider all flags as adult, and the __adult marker that hides single flagged titles.
   app.hidden = function () {
     var h = app.lib.data.hidden;
     if (!app.lib.pref('hideAdult')) return h;
     var out = U.extend({}, h);
     ['live', 'movie', 'series'].forEach(function (k) {
-      app.catalog.groups[k].forEach(function (g) { if (/\b(adult|xxx|18\+|porn)/i.test(g.name)) out[k + '|' + g.name] = 1; });
+      app.catalog.groups[k].forEach(function (g) { if (/(\b(adult|xxx|porn)|18\+|\u0644\u0644\u0643\u0628\u0627\u0631)/i.test(g.name)) out[k + '|' + g.name] = 1; });
     });
+    U.extend(out, app.catalog.adultGroups);
+    out.__adult = 1;
     return out;
   };
+  app.isHidden = function (it, h) { return ITV.catalog.isHidden(it, h || app.hidden()); };
 
   /* ---------------- data loading ---------------- */
 
@@ -249,8 +271,17 @@
   app.saveSources = saveSources;
 
   function buildCatalog(items) {
-    var t0 = Date.now();
+    var t0 = Date.now(), old = app.catalog, loaded = [];
+    // Keep series episode lists that were loaded on demand (Xtream) across a refresh.
+    if (old && old.kinds) old.kinds.series.forEach(function (sr) { if (sr._details && sr.seasons) loaded.push(sr); });
     app.catalog = new ITV.catalog.Catalog(items);
+    loaded.forEach(function (sr) {
+      var cur = app.catalog.get(sr.id);
+      if (!cur || cur.seasons) return;
+      ['plot', 'genre', 'cast', 'director', 'backdrop', 'year'].forEach(function (k) { if (sr[k] && !cur[k]) cur[k] = sr[k]; });
+      app.catalog.attachSeasons(cur, sr.seasons);
+      cur._details = true;
+    });
     app.perf = { catalogMs: Date.now() - t0, items: app.catalog.count() };
     migrateV1();
   }
@@ -270,7 +301,8 @@
   // refresh({cacheOnly, quiet}, done)
   app.refresh = function (opts, done) {
     opts = opts || {};
-    if (app.loading) return;
+    // A request made while another load runs is done right after it (the latest request wins).
+    if (app.loading) { app.pendingRefresh = { opts: opts, done: done }; if (!opts.quiet) app.busy(true, t('setup.loading')); return; }
     app.loading = true;
     if (!opts.quiet) app.busy(true, t('setup.loading'));
     ITV.sources.loadAll(app.sources, app.cache, {
@@ -288,6 +320,8 @@
       if (!opts.quiet && !opts.cacheOnly) app.toast(t('toast.loaded', { n: app.catalog.count() }));
       if (done) done(res);
       refreshScreens();
+      var next = app.pendingRefresh;
+      if (next) { app.pendingRefresh = null; app.refresh(next.opts, next.done); }
     });
   };
 
@@ -330,6 +364,9 @@
     if (cur.name === 'player') { if (!cur.key(k)) { if (k === 'BACK') app.back(); } return true; }
     if (app.zone === 'rail') return railKey(k);
     if (cur.key(k)) return true;
+    // While a text field has focus, unhandled LEFT/RIGHT move its cursor.
+    var ae = document.activeElement;
+    if ((k === 'LEFT' || k === 'RIGHT') && ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return false;
     if (k === 'BACK') { app.back(); return true; }
     if (cur.root && UI.hdir(k) < 0) { focusRail(); return true; }
     if (k === 'GREEN' && cur.name !== 'search' && cur.name !== 'source') { app.go('search'); return true; }

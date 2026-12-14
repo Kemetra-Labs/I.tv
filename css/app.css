@@ -276,6 +276,7 @@ html[dir=rtl] [dir=auto] { text-align: right; }
 .osd-bar { position: relative; height: 8px; background: rgba(255,255,255,.25); border-radius: 4px; }
 .osd-bar-fill { height: 100%; background: #ff3d6e; border-radius: 4px; }
 .osd-bar-seek { position: absolute; top: -10px; width: 6px; height: 28px; margin-left: -3px; background: #fff; border-radius: 3px; display: none; }
+[dir=rtl] .osd-bar-seek { margin-left: 0; margin-right: -3px; }
 .osd-times { margin-top: 12px; font-size: 26px; color: #c6ccd8; height: 36px; }
 .osd-tend { float: right; }
 .osd-buttons { margin-top: 22px; white-space: nowrap; }

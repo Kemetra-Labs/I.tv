@@ -68,4 +68,20 @@ assert.strictEqual(again.get(bein.id).title, 'beIN 1');
 
 // Recently added only with real timestamps
 assert.strictEqual(cat.recentlyAdded('movie').length, 0);
+// Group index, user-hidden categories and the provider's adult flag
+var ad = new CAT.Catalog([
+  { id: 'x:m:1', kind: 'movie', title: 'Family Film', group: 'Movies', url: 'http://h/1.mp4' },
+  { id: 'x:m:2', kind: 'movie', title: 'Late Night', group: 'Movies', url: 'http://h/2.mp4', adult: true },
+  { id: 'x:m:3', kind: 'movie', title: 'Night Two', group: 'Private', url: 'http://h/3.mp4', adult: true }
+]);
+assert.strictEqual(ad.inGroup('movie', 'Movies').length, 2);
+assert.deepStrictEqual(ad.adultGroups, { 'movie|Private': 1 });
+var hid = { __adult: 1 };
+assert.deepStrictEqual(ad.inGroup('movie', 'Movies', hid).map(function (i) { return i.id; }), ['x:m:1']);
+assert.strictEqual(ad.search('night', { hidden: hid }).length, 0);
+assert.strictEqual(ad.search('night').length, 2);
+assert.strictEqual(CAT.isHidden(ad.get('x:m:1'), { 'movie|Movies': 1 }), true);
+ad.inGroup('movie', 'Movies').pop(); // callers get a copy, never the index itself
+assert.strictEqual(ad.inGroup('movie', 'Movies').length, 2);
+
 console.log('catalog tests passed');

@@ -176,6 +176,10 @@
       for (var id in channels) if (channels.hasOwnProperty(id) && names[U.normalize(channels[id].name)]) wanted[id] = true;
       return wanted;
     }
+    // Keep past programmes as far back as the longest catch-up archive (max 7 days), else 6 hours.
+    var cuDays = 0;
+    catalog.kinds.live.forEach(function (it) { if (it.catchupDays > cuDays) cuDays = it.catchupDays; });
+    var from = Date.now() - (cuDays ? Math.min(7, cuDays) * 86400000 : 6 * 3600000);
     cache.get('epg', function (e, snap) {
       if (snap && snap.updated && Date.now() - snap.updated < maxAgeMs && snap.key === urls.join('|')) return cb(null, new XMLTV.Guide(snap), true);
       var merged = { channels: {}, programmes: {}, updated: Date.now(), key: urls.join('|') };
@@ -190,7 +194,7 @@
         if (/\.gz($|\?)/i.test(url)) return next(); // compressed guides are not supported by older TV engines
         getText(url, { timeout: 90000 }, function (err, text) {
           if (!err && text) {
-            var g = XMLTV.parse(text, { select: select });
+            var g = XMLTV.parse(text, { select: select, from: from });
             for (var c in g.channels) if (g.channels.hasOwnProperty(c) && !merged.channels[c]) merged.channels[c] = g.channels[c];
             for (var p in g.programmes) if (g.programmes.hasOwnProperty(p) && !merged.programmes[p]) merged.programmes[p] = g.programmes[p];
             got = got || g.count > 0;

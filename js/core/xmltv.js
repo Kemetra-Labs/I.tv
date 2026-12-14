@@ -11,7 +11,10 @@
     return String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&(#x?[0-9a-f]+|\w+);/gi, function (m, e) {
       if (e.charAt(0) === '#') {
         var c = e.charAt(1).toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-        return isFinite(c) && c > 0 && c < 0x110000 ? String.fromCharCode(c) : '';
+        if (!isFinite(c) || c <= 0 || c >= 0x110000) return '';
+        if (c < 0x10000) return String.fromCharCode(c);
+        c -= 0x10000; // astral code point (e.g. emoji): ES5 needs the surrogate pair
+        return String.fromCharCode(0xD800 + (c >> 10), 0xDC00 + (c & 0x3FF));
       }
       return ENT.hasOwnProperty(e) ? ENT[e] : m;
     }).trim();

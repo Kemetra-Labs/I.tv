@@ -120,11 +120,20 @@
       eps.setItems(list, idx);
     }
 
+    // Continue Watching on an episode that was not yet loaded: start it once the list is in.
+    function autoplay(params) {
+      if (!params.autoplay) return;
+      params.autoplay = false;
+      var ep = app.catalog.get(params.episodeId);
+      if (ep && ep.url) app.play(ep);
+      else app.toast(t('detail.unavailable'));
+    }
+
     // Xtream details load on demand; M3U items already carry everything they have.
     function loadDetails(params) {
       var src = null;
       for (var i = 0; i < app.sources.length; i++) if (app.sources[i].id === item.sourceId) src = app.sources[i];
-      if (!src || src.type !== 'xtream' || !item.pid) { if (item.kind === 'series') renderSeasons(params.episodeId); return; }
+      if (!src || src.type !== 'xtream' || !item.pid) { if (item.kind === 'series') { renderSeasons(params.episodeId); autoplay(params); } return; }
       var my = ++reqId, XT = ITV.xtream;
       if (item.kind === 'movie' && !item._details) {
         ITV.sources.getJson(XT.apiUrl(src, 'get_vod_info', { vod_id: item.pid }), function (err, json) {
@@ -135,7 +144,7 @@
         });
       }
       if (item.kind === 'series') {
-        if (item.seasons && item._details) { renderSeasons(params.episodeId); return; }
+        if (item.seasons && item._details) { renderSeasons(params.episodeId); autoplay(params); return; }
         epEl.className = 'detail-episodes loading';
         ITV.sources.getJson(XT.apiUrl(src, 'get_series_info', { series_id: item.pid }), function (err, json) {
           if (my !== reqId) return;
@@ -149,6 +158,7 @@
           }
           renderSeasons(params.episodeId);
           renderButtons(true);
+          autoplay(params);
         });
       }
     }
@@ -156,10 +166,17 @@
     return {
       el: el,
       enter: function (params, isBack) {
-        if (isBack) { renderInfo(); renderButtons(true); if (item.kind === 'series') { eps.render(); } setZone(zone); return; }
+        if (isBack) {
+          renderInfo(); renderButtons(true);
+          // A request cancelled when we left (e.g. to search) is started again.
+          if (!item._details && (item.kind === 'movie' || epEl.className.indexOf('loading') >= 0)) loadDetails({});
+          else if (item.kind === 'series') eps.render();
+          setZone(zone); return;
+        }
         item = params.item;
         el.className = el.className.replace(/ ?is-\w+/g, '') + ' is-' + item.kind;
         seasonEl.style.display = epEl.style.display = item.kind === 'series' ? '' : 'none';
+        seasons = []; sIdx = 0; seasonBtns.set([]); epEl.className = 'detail-episodes';
         D.clear(seasonEl); eps.setItems([]);
         renderInfo();
         renderButtons(false);

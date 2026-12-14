@@ -50,12 +50,16 @@
   Cache.prototype._open = function (cb) {
     var self = this;
     if (this.db || this.failed) return cb(this.db);
+    var done = false;
+    function finish(db) { if (done) return; done = true; if (!db) self.failed = true; else self.db = db; cb(db); }
+    // Some TV builds never answer the open request; fall back to memory after a few seconds.
+    setTimeout(function () { finish(null); }, 5000);
     try {
       var req = root.indexedDB.open(this.name, 1);
       req.onupgradeneeded = function () { req.result.createObjectStore('kv'); };
-      req.onsuccess = function () { self.db = req.result; cb(self.db); };
-      req.onerror = function () { self.failed = true; cb(null); };
-    } catch (e) { self.failed = true; cb(null); }
+      req.onsuccess = function () { if (done) { try { req.result.close(); } catch (e) {} return; } finish(req.result); };
+      req.onerror = req.onblocked = function () { finish(null); };
+    } catch (e) { finish(null); }
   };
   Cache.prototype.get = function (key, cb) {
     var self = this;
@@ -63,15 +67,20 @@
     this._open(function (db) {
       if (!db) return cb(null, null);
       try {
-        var r = db.transaction('kv', 'readonly').objectStore('kv').get(key);
-        r.onsuccess = function () { cb(null, r.result || null); };
-        r.onerror = function () { cb(r.error || new Error('cache read')); };
+        var once1 = false, tx = db.transaction('kv', 'readonly'), r = tx.objectStore('kv').get(key);
+        var reply = function (err, v) { if (once1) return; once1 = true; cb(err, v); };
+        r.onsuccess = function () { reply(null, r.result || null); };
+        r.onerror = function () { reply(r.error || new Error('cache read')); };
+        tx.onabort = function () { reply(tx.error || new Error('cache read')); };
       } catch (e) { cb(e); }
     });
     return self;
   };
+  // Callers wait on these callbacks, so each one fires exactly once, including when a transaction
+  // aborts (a quota failure at commit fires only 'abort').
+  function once(cb) { var done = false; return function (err) { if (done) return; done = true; cb(err || null); }; }
   Cache.prototype.set = function (key, value, cb) {
-    cb = cb || function () {};
+    cb = once(cb || function () {});
     var self = this;
     this._open(function (db) {
       if (!db) { self.mem[key] = value; return cb(null); }
@@ -79,24 +88,28 @@
         var tx = db.transaction('kv', 'readwrite');
         tx.objectStore('kv').put(value, key);
         tx.oncomplete = function () { cb(null); };
-        tx.onerror = function () { self.mem[key] = value; cb(tx.error || new Error('cache write')); };
+        tx.onerror = tx.onabort = function () { self.mem[key] = value; cb(tx.error || new Error('cache write')); };
       } catch (e) { self.mem[key] = value; cb(e); }
     });
   };
   Cache.prototype.remove = function (key, cb) {
-    cb = cb || function () {};
+    cb = once(cb || function () {});
     delete this.mem[key];
     this._open(function (db) {
       if (!db) return cb(null);
-      try { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv')['delete'](key); tx.oncomplete = function () { cb(null); }; } catch (e) { cb(e); }
+      try {
+        var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv')['delete'](key);
+        tx.oncomplete = function () { cb(null); };
+        tx.onerror = tx.onabort = function () { cb(tx.error || new Error('cache remove')); };
+      } catch (e) { cb(e); }
     });
   };
   Cache.prototype.clear = function (cb) {
-    cb = cb || function () {};
+    cb = once(cb || function () {});
     this.mem = {};
     this._open(function (db) {
       if (!db) return cb(null);
-      try { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').clear(); tx.oncomplete = function () { cb(null); }; } catch (e) { cb(e); }
+      try { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').clear(); tx.oncomplete = function () { cb(null); }; tx.onerror = tx.onabort = function () { cb(tx.error || new Error('cache clear')); }; } catch (e) { cb(e); }
     });
   };
 

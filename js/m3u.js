@@ -8,15 +8,16 @@
     return m ? m[1].trim() : '';
   }
 
-  // Name is the text after the last comma that sits outside quotes.
+  // Name is the text after the first comma that sits outside quoted attributes, so titles may
+  // contain commas ("Crouching Tiger, Hidden Dragon").
   function titleOf(line) {
-    var inQuote = false, idx = -1;
+    var inQuote = false;
     for (var i = 0; i < line.length; i++) {
       var c = line.charAt(i);
       if (c === '"') inQuote = !inQuote;
-      else if (c === ',' && !inQuote) idx = i;
+      else if (c === ',' && !inQuote) return line.substring(i + 1).trim();
     }
-    return idx >= 0 ? line.substring(idx + 1).trim() : '';
+    return '';
   }
 
   // An HLS media/master manifest is a single stream, not a channel list.

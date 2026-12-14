@@ -28,8 +28,11 @@
     video.addEventListener('error', function () {
       if (!video.getAttribute('src') || video.getAttribute('src') !== self.url) return; // our own reset or an old source
       var c = video.error ? video.error.code : 0;
-      // 2 network, 3 decode, 4 source not supported (IPTV servers also cause 4 with 403/404 responses)
-      self.onEvent('error', c === 3 ? 'unsupported' : c === 4 ? 'unsupported' : 'network');
+      // 2 network, 3 decode, 4 source not supported. Chromium also reports refused connections and
+      // 403/5xx answers as 4 (common while an IPTV server still holds the previous connection), so
+      // a 4 before any metadata arrived is retried as a network error; only a decode error (3) or a
+      // 4 after metadata is treated as a format the TV cannot play.
+      self.onEvent('error', c === 3 || (c === 4 && video.readyState > 0) ? 'unsupported' : 'network');
     });
     if (video.audioTracks && video.audioTracks.addEventListener) {
       video.audioTracks.addEventListener('addtrack', fwd('tracks'));

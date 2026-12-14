@@ -118,7 +118,9 @@
         this._set('playing');
         break;
       case 'waiting':
-        if (this.state === 'playing' || this.state === 'paused') {
+        // A seek while paused also reports buffering (AVPlay); only a player that is really
+        // trying to play can stall.
+        if ((this.state === 'playing' || this.state === 'paused') && !this.a.paused()) {
           this._set('buffering');
           this._timer('stall', this.o.stallTimeoutMs, function () { self._handleError(ERR.TIMEOUT); });
         }
@@ -197,8 +199,9 @@
   };
 
   Engine.prototype.togglePause = function () {
-    if (this.state === 'playing' || this.state === 'buffering') { this.a.pause(); if (!this.live) this.emit('progress', this.position(), this.duration()); }
-    else if (this.state === 'paused') this.a.play();
+    var held = this.a.paused();
+    if ((this.state === 'playing' || this.state === 'buffering') && !held) { this.a.pause(); if (!this.live) this.emit('progress', this.position(), this.duration()); }
+    else if (this.state === 'paused' || (this.state === 'buffering' && held)) this.a.play();
     else if (this.state === 'ended' && this.item) { this.lastPos = 0; this._start(); }
   };
   Engine.prototype.pause = function () { if (this.state === 'playing' || this.state === 'buffering') this.togglePause(); };
