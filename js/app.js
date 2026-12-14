@@ -368,7 +368,8 @@
     app.guideLoading = true; app.guideTried = Date.now();
     ITV.sources.loadEpg(urls, app.catalog, app.cache, cacheFirst ? 24 * 3600000 : 6 * 3600000, function (err, guide) {
       app.guideLoading = false;
-      if (guide) { app.guide = guide; app.guideAt = Date.now(); refreshScreens(true); }
+      // A failed fetch still returns the cached or an empty guide: only a real load counts as fresh.
+      if (guide) { app.guide = guide; if (!err) app.guideAt = Date.now(); refreshScreens(true); }
     });
   }
   app.loadGuide = loadGuide;
