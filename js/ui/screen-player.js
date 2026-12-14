@@ -1,0 +1,313 @@
+/* Full-screen player: OSD, seeking, track menus, live zapping, errors, next-episode countdown. */
+(function (root) {
+  'use strict';
+  var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t;
+  var OSD_MS = 5000, ZAP_DELAY = 350, SEEK_APPLY = 650;
+  var ASPECTS = ['contain', 'cover', 'fill'];
+
+  ITV.screens.player = function (app) {
+    var E = app.engine;
+    var el = D.h('div', 'scr scr-player');
+    var osd = D.h('div', 'osd');
+    var osdTop = D.h('div', 'osd-top');
+    var osdBottom = D.h('div', 'osd-bottom');
+    var titleEl = D.h('div', 'osd-title'), subEl = D.h('div', 'osd-sub'), statusEl = D.h('div', 'osd-status');
+    var logoEl = D.h('div', 'osd-logo');
+    var topText = D.h('div', 'osd-toptext');
+    topText.appendChild(titleEl); topText.appendChild(subEl);
+    osdTop.appendChild(logoEl); osdTop.appendChild(topText); osdTop.appendChild(statusEl);
+    var bar = D.h('div', 'osd-bar'), fill = D.h('div', 'osd-bar-fill'), seekMark = D.h('div', 'osd-bar-seek');
+    bar.appendChild(fill); bar.appendChild(seekMark);
+    var times = D.h('div', 'osd-times'), tCur = D.h('span', 'osd-tcur'), tEnd = D.h('span', 'osd-tend');
+    times.appendChild(tCur); times.appendChild(tEnd);
+    var btnEl = D.h('div', 'osd-buttons');
+    osdBottom.appendChild(bar); osdBottom.appendChild(times); osdBottom.appendChild(btnEl);
+    osd.appendChild(osdTop); osd.appendChild(osdBottom);
+    var spinner = D.h('div', 'player-spinner');
+    var subs = D.h('div', 'player-subs');
+    var errBox = D.h('div', 'player-error hidden');
+    var errMsg = D.h('div', 'player-error-msg'), errBtns = D.h('div', 'player-error-btns');
+    errBox.appendChild(errMsg); errBox.appendChild(errBtns);
+    var nextBox = D.h('div', 'next-box hidden');
+    var nextTitle = D.h('div', 'next-title'), nextCount = D.h('div', 'next-count'), nextBtns = D.h('div', 'next-btns');
+    nextBox.appendChild(nextCount); nextBox.appendChild(nextTitle); nextBox.appendChild(nextBtns);
+    el.appendChild(spinner); el.appendChild(subs); el.appendChild(osd); el.appendChild(errBox); el.appendChild(nextBox);
+
+    var item = null, live = false, mode = 'none'; // mode: none | osd | buttons | error | next
+    var timers = {}, seekTarget = null, seekStreak = 0, lastSeekKey = 0, zapItem = null, langApplied = false, countdown = 0;
+    var buttons = new UI.Buttons(btnEl), errButtons = new UI.Buttons(errBtns), nextButtons = new UI.Buttons(nextBtns);
+
+    function active() { return app.top() && app.top().name === 'player'; }
+    function clearT(n) { clearTimeout(timers[n]); clearInterval(timers[n]); }
+
+    /* ---------- OSD ---------- */
+    function showOsd(withButtons) {
+      if (mode === 'error' || mode === 'next') return;
+      mode = withButtons ? 'buttons' : 'osd';
+      osd.className = 'osd show';
+      if (withButtons) { buildButtons(); buttons.setFocused(true); } else buttons.setFocused(false);
+      updateInfo(); updateTime();
+      clearT('osd');
+      timers.osd = setTimeout(hideOsd, withButtons ? OSD_MS * 2 : OSD_MS);
+    }
+    function hideOsd() {
+      if (mode !== 'osd' && mode !== 'buttons') return;
+      if (!live && E.state === 'paused') return; // keep controls while paused
+      osd.className = 'osd'; mode = 'none'; buttons.setFocused(false);
+    }
+
+    function updateInfo() {
+      var it = zapItem || item;
+      if (!it) return;
+      titleEl.textContent = (it.kind === 'live' && it.num ? it.num + '  ' : '') + it.title;
+      D.dirAuto(titleEl, it.title);
+      D.clear(logoEl);
+      if (it.kind === 'live') logoEl.appendChild(D.art(it.logo, it.title, 'art-logo'));
+      var sub = '';
+      if (it.kind === 'episode') sub = app.subtitleFor(it);
+      else if (it.kind === 'live') {
+        var nn = app.guide.nowNext(it);
+        sub = nn.now ? nn.now.title + '  ' + U.formatTime(nn.now.start) + '–' + U.formatTime(nn.now.stop) + (nn.next ? '   ·   ' + t('live.next') + ': ' + nn.next.title : '') : (it.group || '');
+      } else sub = [it.year || '', it.group || ''].filter(Boolean).join(' · ');
+      subEl.textContent = sub; D.dirAuto(subEl, sub);
+    }
+
+    function updateTime() {
+      var it = zapItem || item;
+      if (live) {
+        var nn = it ? app.guide.nowNext(it) : {};
+        bar.style.visibility = nn.now ? '' : 'hidden';
+        if (nn.now) fill.style.width = Math.round(ITV.xmltv.progress(nn.now, Date.now()) * 100) + '%';
+        tCur.textContent = t('player.live'); tEnd.textContent = U.formatTime(Date.now());
+        seekMark.style.display = 'none';
+        return;
+      }
+      var dur = E.duration(), pos = E.position();
+      bar.style.visibility = dur ? '' : 'hidden';
+      fill.style.width = dur ? Math.round(100 * pos / dur) + '%' : '0';
+      if (seekTarget != null && dur) {
+        // The fill grows from the start edge, which is the right edge in Arabic.
+        seekMark.style.display = 'block';
+        seekMark.style.left = seekMark.style.right = '';
+        seekMark.style[ITV.i18n.rtl() ? 'right' : 'left'] = Math.round(100 * seekTarget / dur) + '%';
+      }
+      else seekMark.style.display = 'none';
+      tCur.textContent = U.formatDuration(seekTarget != null ? seekTarget : pos);
+      tEnd.textContent = dur ? U.formatDuration(dur) : '';
+    }
+
+    function setStatus() {
+      var s = E.state, txt = '';
+      if (s === 'loading') txt = E.attempt ? t('player.reconnecting', { n: E.attempt, m: live ? E.o.liveRetries : E.o.vodRetries }) : t('player.connecting');
+      else if (s === 'retrying') txt = t('player.reconnecting', { n: E.attempt, m: live ? E.o.liveRetries : E.o.vodRetries });
+      else if (s === 'buffering') txt = t('player.buffering');
+      else if (s === 'paused') txt = t('player.paused');
+      statusEl.textContent = txt;
+      spinner.className = 'player-spinner' + (s === 'loading' || s === 'retrying' || s === 'buffering' ? ' show' : '');
+      if (txt && mode === 'none') showOsd(false);
+    }
+
+    /* ---------- buttons & menus ---------- */
+    function buildButtons() {
+      var list = [];
+      if (!live) list.push({ label: E.state === 'paused' ? '▶ ' + t('common.play') : '❚❚', action: function () { E.togglePause(); buildButtons(); } });
+      list.push({ label: t('player.audio'), action: audioMenu });
+      list.push({ label: t('player.subtitles'), action: subsMenu });
+      list.push({ label: t('player.aspect'), action: aspectMenu });
+      if (item && item.kind === 'episode' && nextEp()) list.push({ label: t('player.next') + ' ▶▏', action: function () { playNext(); } });
+      if (!live && E.seekable()) list.push({ label: t('common.restart'), action: function () { E.seekTo(0); showOsd(false); } });
+      if (live) {
+        var nowProg = app.guide.nowNext(item).now;
+        if (app.canCatchup(item, nowProg)) list.push({ label: '\u21BA ' + t('live.watchFromStart'), action: function () { app.play(app.catchupItem(item, nowProg), { restart: true }); } });
+        list.push({ label: (app.lib.isFavorite(item.id) ? '★ ' : '☆ ') + t('common.favorite'), action: function () { app.toggleFavorite(item); buildButtons(); } });
+        list.push({ label: t('live.guide'), action: function () { app.go('guide', { channels: app.liveContext, index: Math.max(0, (app.liveContext || []).indexOf(item)) }); } });
+      }
+      buttons.set(list, true);
+    }
+    function trackMenu(title, tracks, offOption, onPick) {
+      var items = tracks.map(function (tr) { return { label: tr.label || tr.lang || '?', value: tr.index, active: tr.active }; });
+      if (offOption) items.unshift({ label: t('player.subsOff'), value: -1, active: !tracks.some(function (x) { return x.active; }) });
+      if (!tracks.length) { app.toast(t('player.noTracks')); return; }
+      UI.menu({ title: title, items: items, onPick: function (it) { onPick(it.value); } });
+    }
+    function audioMenu() { trackMenu(t('player.audio'), E.audioTracks(), false, function (i) { E.selectAudio(i); }); }
+    function subsMenu() { trackMenu(t('player.subtitles'), E.textTracks(), true, function (i) { E.selectText(i); if (i < 0) subs.textContent = ''; }); }
+    function aspectMenu() {
+      var cur = app.lib.pref('aspect');
+      UI.menu({ title: t('player.aspect'), items: ASPECTS.map(function (a) { return { label: t('aspect.' + a), value: a, active: a === cur }; }),
+        onPick: function (it) { app.lib.setPref('aspect', it.value); E.setAspect(it.value); } });
+    }
+
+    /* ---------- errors ---------- */
+    function showError(code) {
+      if (!active()) return;
+      mode = 'error';
+      osd.className = 'osd show'; buttons.setFocused(false);
+      var msg = !ITV.platform.online() ? t('err.offline') : t('err.' + code);
+      errMsg.textContent = msg;
+      errBox.className = 'player-error';
+      var list = [{ label: t('common.retry'), primary: true, action: function () { hideError(); E.retry(); } }];
+      if (live && app.liveContext && app.liveContext.length > 1) list.push({ label: t('live.next') + ' ▼', action: function () { hideError(); zap(1, true); } });
+      list.push({ label: t('common.back'), action: function () { hideError(); app.back(); } });
+      errButtons.set(list); errButtons.setFocused(true);
+    }
+    function hideError() { errBox.className = 'player-error hidden'; mode = 'none'; osd.className = 'osd'; }
+
+    /* ---------- next episode ---------- */
+    function nextEp() {
+      if (!item || item.kind !== 'episode') return null;
+      var series = app.catalog.get(item.seriesId);
+      return series ? ITV.library.nextEpisode(app.catalog.episodesOf(series), item.id) : null;
+    }
+    function playNext() {
+      var n = nextEp();
+      hideNext();
+      if (!n) { app.back(); return; }
+      app.lib.addHistory(n);
+      start({ item: n, startAt: app.lib.resumePosition(n.id) });
+    }
+    function showNext() {
+      var n = nextEp();
+      if (!n) { app.back(); return; }
+      mode = 'next';
+      osd.className = 'osd';
+      nextBox.className = 'next-box';
+      var ttl = t('detail.epShort', { s: n.season, e: n.episode }) + (n.title ? '  ·  ' + n.title : '');
+      nextTitle.textContent = ttl; D.dirAuto(nextTitle, ttl);
+      nextButtons.set([{ label: t('player.playNow'), primary: true, action: playNext }, { label: t('common.cancel'), action: function () { hideNext(); app.back(); } }]);
+      nextButtons.setFocused(true);
+      clearT('next');
+      if (app.lib.pref('autoNext')) {
+        countdown = app.lib.pref('autoNextSec') || 10;
+        nextCount.textContent = t('player.upNext', { n: countdown });
+        timers.next = setInterval(function () {
+          countdown--;
+          nextCount.textContent = t('player.upNext', { n: countdown });
+          if (countdown <= 0) { clearT('next'); playNext(); }
+        }, 1000);
+      } else nextCount.textContent = t('player.next');
+    }
+    function hideNext() { clearT('next'); nextBox.className = 'next-box hidden'; if (mode === 'next') mode = 'none'; }
+
+    /* ---------- seeking (VOD) ---------- */
+    function seekKey(dir, big) {
+      if (!E.seekable()) return;
+      var now = Date.now();
+      seekStreak = now - lastSeekKey < 900 ? seekStreak + 1 : 0;
+      lastSeekKey = now;
+      var step = big ? 60 : seekStreak > 8 ? 60 : seekStreak > 3 ? 30 : 10;
+      var base = seekTarget != null ? seekTarget : E.position();
+      seekTarget = U.clamp(base + dir * step, 0, Math.max(0, E.duration() - 3));
+      showOsd(false); updateTime();
+      clearT('seek');
+      timers.seek = setTimeout(function () { E.seekTo(seekTarget); seekTarget = null; updateTime(); }, SEEK_APPLY);
+    }
+
+    /* ---------- live zapping ---------- */
+    function zap(dir, immediate) {
+      var list = app.liveContext || [];
+      if (list.length < 2) return;
+      var cur = zapItem || item, idx = list.indexOf(cur);
+      if (idx < 0) for (var i = 0; i < list.length; i++) if (list[i].id === cur.id) idx = i;
+      zapItem = list[(idx + dir + list.length) % list.length];
+      showOsd(false);
+      clearT('zap');
+      // Wait for the viewer to stop pressing, so we do not open a provider connection per keypress.
+      timers.zap = setTimeout(function () {
+        var target = zapItem; zapItem = null;
+        app.lib.addHistory(target);
+        start({ item: target });
+      }, immediate ? 0 : ZAP_DELAY);
+    }
+
+    /* ---------- lifecycle ---------- */
+    function start(p) {
+      item = p.item;
+      live = item.kind === 'live';
+      langApplied = false;
+      subs.textContent = '';
+      hideError(); hideNext();
+      E.setRect(null);
+      E.play(item, { startAt: live ? 0 : (p.startAt || 0), urls: p.urls, force: !(E.item && E.item.id === item.id && E.state !== 'error' && E.state !== 'idle') });
+      showOsd(false);
+      setStatus();
+    }
+
+    E.on('state', function () { if (active()) { setStatus(); if (mode === 'buttons') buildButtons(); } });
+    E.on('time', function () { if (active() && mode !== 'none') updateTime(); });
+    E.on('tracks', function () {
+      if (!active() || langApplied) return;
+      langApplied = true;
+      E.applyLanguagePrefs(app.lib.pref('audioLang'), app.lib.pref('subLang'));
+    });
+    E.on('subtitle', function (s) {
+      if (!active()) return;
+      subs.textContent = s && s.text ? String(s.text).replace(/<[^>]*>/g, '') : '';
+      clearT('subs');
+      if (s && s.ms) timers.subs = setTimeout(function () { subs.textContent = ''; }, s.ms);
+    });
+    E.on('error', function (code, it) { if (active() && it === item) showError(code); });
+    E.on('ended', function (it) {
+      if (!active() || it !== item) return;
+      if (item.kind === 'episode') showNext(); else app.back();
+    });
+
+    return {
+      el: el,
+      enter: function (p, isBack) {
+        if (!isBack) return start(p);
+        // Back from the guide: playback was stopped while it was open, so start the channel again.
+        if (E.state === 'idle' && item) return start({ item: item, startAt: live ? 0 : app.lib.resumePosition(item.id) });
+        E.setRect(null); showOsd(false);
+      },
+      leave: function (next) {
+        for (var k in timers) if (timers.hasOwnProperty(k)) clearT(k);
+        hideError(); hideNext();
+        osd.className = 'osd'; mode = 'none'; seekTarget = null; zapItem = null;
+        if (next === 'guide') { E.stop(); }
+        else if (!(next === 'live' && live && app.lib.pref('preview'))) E.stop();
+        app.lib.flush();
+      },
+      key: function (k) {
+        if (mode === 'error') { if (k === 'BACK') { hideError(); return false; } errButtons.key(k); return true; }
+        if (mode === 'next') { if (k === 'BACK') { hideNext(); return false; } nextButtons.key(k); return true; }
+        if (mode === 'buttons') {
+          if (k === 'UP' || k === 'DOWN' || k === 'BACK') { mode = 'osd'; buttons.setFocused(false); hideOsd(); return true; }
+          buttons.key(k); clearT('osd'); timers.osd = setTimeout(hideOsd, OSD_MS * 2); return true;
+        }
+        if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.liveContext = app.visibleLive(); start({ item: ch }); app.lib.addHistory(ch); }); return true; }
+        if (k === 'BACK') return false; // leave the player (progress is saved on the way out)
+        if (k === 'INFO') { if (mode === 'none') showOsd(false); else hideOsd(); return true; }
+        if (k === 'STOP') { app.back(); return true; }
+        if (live) {
+          if (k === 'UP' || k === 'CH_UP') { zap(-1); return true; }
+          if (k === 'DOWN' || k === 'CH_DOWN') { zap(1); return true; }
+          if (k === 'OK') { showOsd(true); return true; }
+          if (k === 'LEFT' || k === 'RIGHT') { showOsd(false); return true; }
+          if (k === 'YELLOW') { app.toggleFavorite(item); showOsd(false); return true; }
+          if (k === 'BLUE' || k === 'GUIDE') { app.go('guide', { channels: app.liveContext, index: Math.max(0, (app.liveContext || []).indexOf(item)) }); return true; }
+          if (k === 'PLAY_PAUSE' || k === 'PAUSE' || k === 'PLAY') { return true; } // live: no timeshift buffer here
+          return true;
+        }
+        var d = UI.hdir(k);
+        if (d) { seekKey(d); return true; }
+        if (k === 'FF' || k === 'NEXT') { seekKey(1, true); return true; }
+        if (k === 'RW' || k === 'PREV') { seekKey(-1, true); return true; }
+        if (k === 'OK' || k === 'PLAY_PAUSE') { E.togglePause(); showOsd(false); return true; }
+        if (k === 'PLAY') { E.resume(); showOsd(false); return true; }
+        if (k === 'PAUSE') { E.pause(); showOsd(false); return true; }
+        if (k === 'UP' || k === 'DOWN') { showOsd(true); return true; }
+        return true;
+      },
+      click: function (tg) {
+        var n = tg; while (n && n !== el) {
+          if (n === btnEl) return buttons.click(tg);
+          if (n === errBtns) return errButtons.click(tg);
+          if (n === nextBtns) return nextButtons.click(tg);
+          n = n.parentNode;
+        }
+        if (mode === 'none') showOsd(true); else hideOsd();
+      }
+    };
+  };
+})(this);

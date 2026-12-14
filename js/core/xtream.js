@@ -1,0 +1,245 @@
+/*
+ * Xtream Codes compatible API client (player_api.php).
+ * Providers differ: every field is treated as optional and every list may be missing or malformed.
+ * Pure normalizers are exported for tests; network goes through an injected getJson(url, cb).
+ */
+(function (root) {
+  'use strict';
+  var U = (typeof module !== 'undefined' && module.exports) ? require('./util.js') : root.ITV.util;
+
+  function base(src) { return U.trimSlash(src.server); }
+  function cred(src) { return 'username=' + encodeURIComponent(src.user) + '&password=' + encodeURIComponent(src.pass); }
+
+  function apiUrl(src, action, params) {
+    var url = base(src) + '/player_api.php?' + cred(src);
+    if (action) url += '&action=' + action;
+    if (params) for (var k in params) if (params.hasOwnProperty(k)) url += '&' + k + '=' + encodeURIComponent(params[k]);
+    return url;
+  }
+
+  var EXT_OK = /^(ts|m3u8|mp4|mkv|avi|mov|webm|m4v|mpg|mpeg|flv|wmv|3gp)$/i;
+  function ext(e, fallback) { e = String(e || '').replace(/^\./, ''); return EXT_OK.test(e) ? e.toLowerCase() : fallback; }
+
+  // Stream URLs contain credentials: never log or display them, never use them as ids.
+  function streamUrl(src, kind, id, extension) {
+    var folder = kind === 'movie' ? 'movie' : kind === 'episode' ? 'series' : 'live';
+    var e = kind === 'live' ? (src.liveFormat === 'm3u8' ? 'm3u8' : 'ts') : ext(extension, 'mp4');
+    return base(src) + '/' + folder + '/' + encodeURIComponent(src.user) + '/' + encodeURIComponent(src.pass) + '/' +
+      encodeURIComponent(id) + '.' + e;
+  }
+
+  // Catch-up URL. start is a Date already shifted into the server's wall-clock time.
+  function timeshiftUrl(src, streamId, startServerWall, durationMin) {
+    var d = startServerWall;
+    var stamp = d.getUTCFullYear() + '-' + U.pad2(d.getUTCMonth() + 1) + '-' + U.pad2(d.getUTCDate()) + ':' +
+      U.pad2(d.getUTCHours()) + '-' + U.pad2(d.getUTCMinutes());
+    return base(src) + '/timeshift/' + encodeURIComponent(src.user) + '/' + encodeURIComponent(src.pass) + '/' +
+      Math.max(1, Math.round(durationMin)) + '/' + stamp + '/' + encodeURIComponent(streamId) + '.ts';
+  }
+
+  // Wall-clock time of an instant in the provider's time zone, as a Date whose UTC fields hold that wall time.
+  // Uses Intl when the engine knows the zone; otherwise assumes the server runs on UTC.
+  function serverWall(ms, tz) {
+    if (tz) {
+      try {
+        var s = new Date(ms).toLocaleString('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        var m = s.match(/(\d+)\/(\d+)\/(\d+),?\s+(\d+):(\d+):(\d+)/);
+        if (m) return new Date(Date.UTC(+m[3], +m[1] - 1, +m[2], +m[4] % 24, +m[5], +m[6]));
+      } catch (e) { /* unknown zone on this engine */ }
+    }
+    return new Date(ms);
+  }
+
+  function num(v) { var n = parseFloat(v); return isFinite(n) ? n : 0; }
+  function str(v) { return v == null ? '' : String(v).trim(); }
+  function secs(v) { var n = parseInt(v, 10); return isFinite(n) && n > 0 ? n * 1000 : 0; } // unix seconds -> ms
+  function arr(v) {
+    if (Object.prototype.toString.call(v) === '[object Array]') return v;
+    if (v && typeof v === 'object') { var out = []; for (var k in v) if (v.hasOwnProperty(k)) out.push(v[k]); return out; }
+    return [];
+  }
+
+  function decodeB64(s) {
+    s = str(s);
+    if (!s) return '';
+    try {
+      if (typeof atob === 'function') return decodeURIComponent(escape(atob(s)));
+      return Buffer.from(s, 'base64').toString('utf8');
+    } catch (e) { return s; }
+  }
+
+  /* ---------- auth ---------- */
+
+  function normalizeAuth(json) {
+    if (!json || typeof json !== 'object') return { ok: false, error: 'bad_response' };
+    var u = json.user_info || {}, s = json.server_info || {};
+    var auth = u.auth === 1 || u.auth === '1' || u.auth === true;
+    var status = str(u.status) || (auth ? 'Active' : '');
+    var info = {
+      status: status,
+      expDate: secs(u.exp_date),
+      maxConnections: num(u.max_connections),
+      activeConnections: num(u.active_cons),
+      formats: arr(u.allowed_output_formats).map(str),
+      serverTz: str(s.timezone),
+      serverNow: secs(s.timestamp_now),
+      https: str(s.server_protocol) === 'https'
+    };
+    if (!auth) return { ok: false, error: 'auth_failed', info: info };
+    if (status && !/^active$/i.test(status)) return { ok: false, error: 'account_' + status.toLowerCase(), info: info };
+    if (info.expDate && info.expDate < Date.now()) return { ok: false, error: 'account_expired', info: info };
+    return { ok: true, info: info };
+  }
+
+  /* ---------- catalog normalizers ---------- */
+
+  function catMap(list) {
+    var m = {};
+    arr(list).forEach(function (c) { if (c && c.category_id != null) m[String(c.category_id)] = str(c.category_name) || String(c.category_id); });
+    return m;
+  }
+
+  function idFor(sourceId, kind, pid) { return sourceId + ':' + kind.charAt(0) + ':' + pid; }
+
+  function normalizeLive(src, s, cats, idx) {
+    if (!s || s.stream_id == null) return null;
+    var pid = String(s.stream_id);
+    return {
+      id: idFor(src.id, 'live', pid), sourceId: src.id, pid: pid, kind: 'live',
+      title: str(s.name) || ('#' + pid), group: cats[String(s.category_id)] || 'Uncategorized', groupId: str(s.category_id),
+      logo: U.safeUrl(s.stream_icon), epgId: str(s.epg_channel_id), num: num(s.num) || idx + 1,
+      added: secs(s.added), catchupDays: (s.tv_archive == 1 || s.tv_archive === '1') ? num(s.tv_archive_duration) : 0,
+      adult: s.is_adult == 1 || s.is_adult === '1',
+      url: streamUrl(src, 'live', pid)
+    };
+  }
+
+  function normalizeVod(src, s, cats) {
+    if (!s || s.stream_id == null) return null;
+    var pid = String(s.stream_id);
+    return {
+      id: idFor(src.id, 'movie', pid), sourceId: src.id, pid: pid, kind: 'movie',
+      title: str(s.name) || ('#' + pid), group: cats[String(s.category_id)] || 'Uncategorized', groupId: str(s.category_id),
+      logo: U.safeUrl(s.stream_icon), added: secs(s.added), rating: num(s.rating_5based) ? num(s.rating_5based) * 2 : num(s.rating),
+      ext: ext(s.container_extension, 'mp4'), year: yearOf(s.year || s.releaseDate || s.name),
+      adult: s.is_adult == 1 || s.is_adult === '1',
+      url: streamUrl(src, 'movie', pid, s.container_extension)
+    };
+  }
+
+  function normalizeSeries(src, s, cats) {
+    if (!s || s.series_id == null) return null;
+    var pid = String(s.series_id);
+    return {
+      id: idFor(src.id, 'series', pid), sourceId: src.id, pid: pid, kind: 'series',
+      title: str(s.name) || ('#' + pid), group: cats[String(s.category_id)] || 'Uncategorized', groupId: str(s.category_id),
+      logo: U.safeUrl(s.cover), backdrop: U.safeUrl(arr(s.backdrop_path)[0]), plot: str(s.plot), genre: str(s.genre),
+      cast: str(s.cast), director: str(s.director), rating: num(s.rating_5based) ? num(s.rating_5based) * 2 : num(s.rating),
+      year: yearOf(s.releaseDate || s.release_date || s.year), added: secs(s.last_modified)
+    };
+  }
+
+  function yearOf(v) { var m = String(v || '').match(/\b(19|20)\d{2}\b/); return m ? parseInt(m[0], 10) : 0; }
+
+  // get_vod_info -> extra details for a movie (never invents fields).
+  function normalizeVodInfo(json) {
+    var i = (json && json.info) || {};
+    return {
+      plot: str(i.plot || i.description), genre: str(i.genre), cast: str(i.cast || i.actors), director: str(i.director),
+      year: yearOf(i.releasedate || i.release_date), duration: num(i.duration_secs) || 0,
+      backdrop: U.safeUrl(arr(i.backdrop_path)[0]), poster: U.safeUrl(i.movie_image || i.cover_big),
+      rating: num(i.rating), trailer: ''
+    };
+  }
+
+  // get_series_info -> seasons with ordered episodes. Season/episode numbers come from the provider only.
+  function normalizeSeriesInfo(src, seriesId, json) {
+    json = json || {};
+    var eps = json.episodes || {};
+    var seasonMeta = {};
+    arr(json.seasons).forEach(function (s) {
+      if (s && s.season_number != null) seasonMeta[String(s.season_number)] = { name: str(s.name), cover: U.safeUrl(s.cover) };
+    });
+    var seasons = [];
+    var keys = [];
+    for (var k in eps) if (eps.hasOwnProperty(k)) keys.push(k);
+    keys.sort(function (a, b) { return num(a) - num(b); });
+    keys.forEach(function (k) {
+      var list = arr(eps[k]).map(function (e) {
+        if (!e || e.id == null) return null;
+        var info = e.info || {};
+        var sn = e.season != null ? num(e.season) : num(k);
+        return {
+          id: idFor(src.id, 'episode', String(e.id)), sourceId: src.id, pid: String(e.id), kind: 'episode',
+          seriesId: idFor(src.id, 'series', String(seriesId)), season: sn, episode: num(e.episode_num),
+          title: str(e.title), plot: str(info.plot), duration: num(info.duration_secs) || 0,
+          logo: U.safeUrl(info.movie_image), added: secs(e.added), ext: ext(e.container_extension, 'mp4'),
+          url: streamUrl(src, 'episode', String(e.id), e.container_extension)
+        };
+      }).filter(Boolean);
+      list.sort(function (a, b) { return (a.episode || 0) - (b.episode || 0); });
+      var meta = seasonMeta[k] || {};
+      seasons.push({ season: num(k), name: meta.name || '', cover: meta.cover || '', episodes: list });
+    });
+    var info = json.info || {};
+    return {
+      seasons: seasons,
+      info: { plot: str(info.plot), genre: str(info.genre), cast: str(info.cast), director: str(info.director),
+        backdrop: U.safeUrl(arr(info.backdrop_path)[0]), year: yearOf(info.releaseDate) }
+    };
+  }
+
+  // get_short_epg / get_simple_data_table -> programmes (titles are base64 on most panels).
+  function normalizeShortEpg(json) {
+    return arr(json && json.epg_listings).map(function (p) {
+      var start = secs(p.start_timestamp), stop = secs(p.stop_timestamp);
+      if (!start || !stop) return null;
+      return { start: start, stop: stop, title: decodeB64(p.title), desc: decodeB64(p.description), hasArchive: p.has_archive == 1 };
+    }).filter(Boolean).sort(function (a, b) { return a.start - b.start; });
+  }
+
+  /* ---------- network flow ---------- */
+
+  // Loads the complete catalog. Steps that a provider does not support are recorded, not fatal.
+  function loadCatalog(src, getJson, done, progress) {
+    var result = { items: [], info: null, unsupported: [] };
+    getJson(apiUrl(src), function (err, json) {
+      if (err) return done(err);
+      var auth = normalizeAuth(json);
+      if (!auth.ok) { var e = new Error(auth.error); e.code = auth.error; return done(e); }
+      result.info = auth.info;
+      var steps = [
+        ['live', 'get_live_categories', 'get_live_streams', normalizeLive],
+        ['movie', 'get_vod_categories', 'get_vod_streams', normalizeVod],
+        ['series', 'get_series_categories', 'get_series', normalizeSeries]
+      ];
+      var i = 0;
+      (function next() {
+        if (i >= steps.length) return done(null, result);
+        var st = steps[i++];
+        if (progress) progress(st[0]);
+        getJson(apiUrl(src, st[1]), function (e1, cats) {
+          var map = e1 ? {} : catMap(cats);
+          getJson(apiUrl(src, st[2]), function (e2, list) {
+            if (e2 || !list || typeof list !== 'object') { result.unsupported.push(st[0]); return next(); }
+            var rows = arr(list);
+            for (var r = 0; r < rows.length; r++) {
+              var it = st[3](src, rows[r], map, r);
+              if (it) result.items.push(it);
+            }
+            next();
+          });
+        });
+      })();
+    });
+  }
+
+  var api = {
+    apiUrl: apiUrl, streamUrl: streamUrl, timeshiftUrl: timeshiftUrl, serverWall: serverWall, normalizeAuth: normalizeAuth, catMap: catMap,
+    normalizeLive: normalizeLive, normalizeVod: normalizeVod, normalizeSeries: normalizeSeries,
+    normalizeVodInfo: normalizeVodInfo, normalizeSeriesInfo: normalizeSeriesInfo, normalizeShortEpg: normalizeShortEpg,
+    decodeB64: decodeB64, loadCatalog: loadCatalog
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else { root.ITV = root.ITV || {}; root.ITV.xtream = api; }
+})(this);

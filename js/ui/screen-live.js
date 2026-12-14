@@ -1,0 +1,322 @@
+/* Live TV (categories, channels with now/next, single-connection preview) and the TV guide grid. */
+(function (root) {
+  'use strict';
+  var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t;
+  var PREVIEW_LTR = { x: 1236, y: 132, w: 612, h: 344 }, PREVIEW_RTL = { x: 72, y: 132, w: 612, h: 344 };
+  var PREVIEW_DELAY = 900;
+
+  function nowNextText(app, ch) {
+    var nn = app.guide.nowNext(ch);
+    return nn;
+  }
+
+  // Number entry shared by Live TV and the player.
+  ITV.numberEntry = function (app, digit, onPick) {
+    var box = document.getElementById('numEntry');
+    var cur = box.className.indexOf('show') >= 0 ? box.textContent : '';
+    if (cur.length >= 5) cur = '';
+    box.textContent = cur + digit;
+    box.className = 'num-entry show';
+    clearTimeout(ITV.numberEntry.timer);
+    ITV.numberEntry.timer = setTimeout(function () {
+      var n = parseInt(box.textContent, 10);
+      box.className = 'num-entry';
+      var list = app.visibleLive(), hit = null;
+      for (var i = 0; i < list.length; i++) if (list[i].num === n) { hit = list[i]; break; }
+      if (!hit) { app.toast(t('player.channelNotFound', { n: n })); return; }
+      onPick(hit);
+    }, 1400);
+  };
+
+  ITV.screens.live = function (app) {
+    var el = D.h('div', 'scr scr-live');
+    var catEl = D.h('div', 'live-cats');
+    var chEl = D.h('div', 'live-channels');
+    var side = D.h('div', 'live-side');
+    var frame = D.h('div', 'live-preview');
+    var frameMsg = D.h('div', 'live-preview-msg');
+    frame.appendChild(frameMsg);
+    var infoEl = D.h('div', 'live-info');
+    side.appendChild(frame); side.appendChild(infoEl);
+    side.appendChild(D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.guide')], ['green', t('hint.search')]]));
+    var head = D.h('div', 'live-head');
+    var headTitle = D.h('div', 'browse-title', t('nav.live'));
+    var headSub = D.h('div', 'browse-sub');
+    head.appendChild(headTitle); head.appendChild(headSub);
+    el.appendChild(head); el.appendChild(catEl); el.appendChild(chEl); el.appendChild(side);
+
+    var zone = 'channels', previewTimer = null, previewing = null, cats = [];
+
+    var catList = new UI.VList(catEl, {
+      rowH: 72, height: 864,
+      render: function (c) {
+        var r = D.h('div', 'cat');
+        r.appendChild(D.dirAuto(D.h('span', 'cat-name', c.name), c.name));
+        r.appendChild(D.h('span', 'cat-count', String(c.count)));
+        return r;
+      },
+      onFocus: function () { clearTimeout(fillTimer); fillTimer = setTimeout(function () { fillChannels(0); }, 150); },
+      onSelect: function () { flushFill(); if (chList.items.length) setZone('channels'); }
+    });
+    var chList = new UI.VList(chEl, {
+      rowH: 96, height: 864,
+      render: function (ch, i, focused) {
+        var r = D.h('div', 'chan');
+        r.appendChild(D.h('span', 'chan-num', String(ch.num || '')));
+        var logo = D.h('span', 'chan-logo');
+        logo.appendChild(D.art(ch.logo, ch.title, 'art-logo'));
+        r.appendChild(logo);
+        var txt = D.h('span', 'chan-text');
+        txt.appendChild(D.dirAuto(D.h('span', 'chan-name', ch.title), ch.title));
+        var nn = nowNextText(app, ch);
+        if (nn.now) {
+          var now = D.h('span', 'chan-now', nn.now.title);
+          D.dirAuto(now, nn.now.title);
+          txt.appendChild(now);
+          var bar = D.progressBar(ITV.xmltv.progress(nn.now, Date.now()));
+          bar.className += ' chan-bar';
+          txt.appendChild(bar);
+        }
+        r.appendChild(txt);
+        if (app.lib.isFavorite(ch.id)) r.appendChild(D.h('span', 'chan-fav', '★'));
+        if (ch.catchupDays) r.appendChild(D.h('span', 'chan-cu', '↺'));
+        return r;
+      },
+      onFocus: function (ch) { showInfo(ch); schedulePreview(ch); },
+      onSelect: function (ch) { watch(ch); },
+      empty: function () { var c = catList.current(); return c && c.id === 'fav' ? t('live.noFavorites') : t('live.noChannels'); }
+    });
+
+    function buildCats(keepId) {
+      var h = app.hidden(), live = app.catalog.kinds.live.filter(function (c) { return !ITV.catalog.isHidden(c, h); });
+      hiddenNow = h;
+      var favs = live.filter(function (c) { return app.lib.isFavorite(c.id); });
+      var recent = app.lib.recentLiveIds().map(function (id) { return app.catalog.get(id); }).filter(Boolean);
+      cats = [
+        { id: 'all', name: t('live.all'), items: live, count: live.length },
+        { id: 'fav', name: t('live.favorites'), items: favs, count: favs.length },
+        { id: 'recent', name: t('live.recent'), items: recent, count: recent.length }
+      ].concat(app.catalog.visibleGroups('live', h).map(function (g) { return { id: 'g:' + g.name, name: g.name, group: g.name, count: g.count }; }));
+      var want = keepId || app.store.get('liveCat', 'all'), idx = 0;
+      for (var i = 0; i < cats.length; i++) if (cats[i].id === want) idx = i;
+      catList.setItems(cats, idx);
+    }
+    var hiddenNow = null, fillTimer = null;
+    // Category moves with a held key fill the channel list once the list settles.
+    function flushFill() { if (fillTimer) fillChannels(0); }
+    function channelsOf(c) { return !c ? [] : c.items || app.catalog.inGroup('live', c.group, hiddenNow); }
+    function fillChannels(idx, keepChannelId) {
+      clearTimeout(fillTimer); fillTimer = null;
+      var c = catList.current();
+      var list = channelsOf(c);
+      if (keepChannelId) for (var i = 0; i < list.length; i++) if (list[i].id === keepChannelId) idx = i;
+      chList.setItems(list, idx || 0);
+      headSub.textContent = (c ? c.name + '  ·  ' : '') + t('common.channels', { n: list.length });
+      D.dirAuto(headSub, headSub.textContent);
+      showInfo(chList.current());
+    }
+
+    function showInfo(ch) {
+      D.clear(infoEl);
+      if (!ch) return;
+      infoEl.appendChild(D.dirAuto(D.h('div', 'li-name', (ch.num ? ch.num + '  ' : '') + ch.title), ch.title));
+      var nn = app.guide.nowNext(ch);
+      if (!nn.now && !nn.next) infoEl.appendChild(D.h('div', 'li-none', t('live.noGuide')));
+      [['now', nn.now], ['next', nn.next]].forEach(function (p) {
+        if (!p[1]) return;
+        var b = D.h('div', 'li-prog');
+        b.appendChild(D.h('span', 'li-time', t('live.' + p[0]) + '  ' + U.formatTime(p[1].start) + '–' + U.formatTime(p[1].stop)));
+        b.appendChild(D.dirAuto(D.h('div', 'li-title', p[1].title), p[1].title));
+        if (p[0] === 'now' && p[1].desc) b.appendChild(D.dirAuto(D.h('div', 'li-desc', p[1].desc), p[1].desc));
+        infoEl.appendChild(b);
+      });
+      if (ch.catchupDays) infoEl.appendChild(D.h('div', 'li-cu', t('live.catchup', { n: ch.catchupDays })));
+      infoEl.appendChild(D.dirAuto(D.h('div', 'li-group', ch.group), ch.group));
+    }
+
+    // Preview uses the one shared player, moved into the preview box: no second provider connection.
+    function schedulePreview(ch) {
+      clearTimeout(previewTimer);
+      if (!app.lib.pref('preview')) { frameMsg.textContent = t('live.previewOff'); return; }
+      if (previewing && ch && previewing.id === ch.id) return;
+      frameMsg.textContent = '';
+      previewTimer = setTimeout(function () {
+        if (app.top() !== screen || !ch) return;
+        previewing = ch;
+        app.engine.setRect(ITV.i18n.rtl() ? PREVIEW_RTL : PREVIEW_LTR);
+        app.engine.play(ch, { force: true });
+        frame.className = 'live-preview active';
+      }, PREVIEW_DELAY);
+    }
+    function stopPreview() {
+      clearTimeout(previewTimer);
+      if (previewing) { app.engine.stop(); previewing = null; }
+      frame.className = 'live-preview';
+    }
+
+    function watch(ch) {
+      clearTimeout(previewTimer);
+      app.play(ch, { context: chList.items }); // same item keeps playing: the player just goes full screen
+    }
+
+    function setZone(z) { zone = z; catList.setFocused(z === 'cats'); chList.setFocused(z === 'channels'); }
+
+    app.engine.on('error', function (code, item) {
+      if (previewing && item === previewing && app.top() === screen) { frameMsg.textContent = t('err.' + code); frame.className = 'live-preview'; }
+    });
+
+    var screen = {
+      el: el, guideAware: true,
+      enter: function (p, isBack) {
+        if (!isBack || !cats.length) { buildCats(); fillChannels(0, p.channelId); setZone(chList.items.length ? 'channels' : 'cats'); }
+        else { var keep = chList.current(); buildCats(catList.current() && catList.current().id); fillChannels(chList.i, keep && keep.id); setZone(zone); }
+        previewing = null;
+        var cur = chList.current();
+        if (isBack && app.engine.item && cur && app.engine.item.id === cur.id && app.lib.pref('preview')) {
+          // Came back from full screen on this channel: keep it playing in the preview box.
+          previewing = cur; app.engine.setRect(ITV.i18n.rtl() ? PREVIEW_RTL : PREVIEW_LTR); frame.className = 'live-preview active';
+        } else if (zone === 'channels') schedulePreview(cur);
+      },
+      leave: function (next) {
+        clearTimeout(previewTimer); clearTimeout(fillTimer); fillTimer = null;
+        var c = catList.current(); if (c) app.store.set('liveCat', c.id);
+        if (next !== 'player') stopPreview(); else frame.className = 'live-preview';
+      },
+      resumed: function () { previewing = null; if (zone === 'channels') schedulePreview(chList.current()); },
+      dataChanged: function (guideOnly) { if (app.top() !== screen) return; if (guideOnly) { chList.render(); showInfo(chList.current()); } else { var k = chList.current(); buildCats(catList.current() && catList.current().id); fillChannels(0, k && k.id); } },
+      focus: function () { setZone(zone); },
+      blur: function () { catList.setFocused(false); chList.setFocused(false); },
+      key: function (k) {
+        if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.play(ch, { context: app.visibleLive() }); }); return true; }
+        if (k === 'BLUE' || k === 'GUIDE') { stopPreview(); app.go('guide', { channels: chList.items, index: chList.i }); return true; }
+        if (zone === 'cats') {
+          if (UI.hdir(k) > 0) { flushFill(); if (chList.items.length) { setZone('channels'); schedulePreview(chList.current()); } return true; }
+          return catList.key(k);
+        }
+        var ch = chList.current();
+        if (k === 'YELLOW' && ch) { app.toggleFavorite(ch); var c = catList.current(); if (c.id === 'fav') { buildCats('fav'); fillChannels(chList.i); } else chList.render(); return true; }
+        if (chList.key(k)) return true;
+        if (UI.hdir(k) < 0) { setZone('cats'); return true; }
+        if (k === 'BACK') { stopPreview(); setZone('cats'); return true; }
+        return false;
+      },
+      click: function (tg) {
+        var n = tg; while (n && n !== el) { if (n === catEl) { setZone('cats'); return catList.click(tg); } if (n === chEl) { setZone('channels'); return chList.click(tg); } n = n.parentNode; }
+      }
+    };
+    return screen;
+  };
+
+  /* ---------------- TV guide grid ---------------- */
+  var PX_PER_MIN = 11, SPAN_MIN = 120, ROWS = 8, ROW_H = 92, SLOT = 30 * 60000;
+
+  ITV.screens.guide = function (app) {
+    var el = D.h('div', 'scr scr-guide');
+    var top = D.h('div', 'guide-top');
+    var grid = D.h('div', 'guide-grid');
+    el.appendChild(top); el.appendChild(grid);
+    el.appendChild(D.hints([['ok', t('common.play')], ['back', '']]));
+    var channels = [], ci = 0, focusTime = 0, winStart = 0;
+
+    function progs(ch) { return app.guide.list(ch); }
+    function progAt(ch, time) {
+      var list = progs(ch);
+      for (var i = 0; i < list.length; i++) if (list[i].start <= time && list[i].stop > time) return list[i];
+      return null;
+    }
+    function render() {
+      D.clear(grid);
+      var winEnd = winStart + SPAN_MIN * 60000;
+      var axis = D.h('div', 'guide-axis');
+      for (var s = winStart; s < winEnd; s += SLOT) {
+        var tk = D.h('div', 'guide-tick', U.formatTime(s));
+        tk.style[ITV.i18n.rtl() ? 'right' : 'left'] = (300 + (s - winStart) / 60000 * PX_PER_MIN) + 'px';
+        axis.appendChild(tk);
+      }
+      grid.appendChild(axis);
+      var now = Date.now();
+      if (now >= winStart && now < winEnd) {
+        var line = D.h('div', 'guide-now');
+        line.style[ITV.i18n.rtl() ? 'right' : 'left'] = (300 + (now - winStart) / 60000 * PX_PER_MIN) + 'px';
+        grid.appendChild(line);
+      }
+      var first = U.clamp(ci - 3, 0, Math.max(0, channels.length - ROWS));
+      for (var r = first; r < Math.min(first + ROWS, channels.length); r++) {
+        var ch = channels[r];
+        var row = D.h('div', 'guide-row' + (r === ci ? ' current' : ''));
+        row.style.top = (60 + (r - first) * ROW_H) + 'px';
+        var name = D.h('div', 'guide-ch');
+        name.appendChild(D.h('span', 'chan-num', String(ch.num || '')));
+        name.appendChild(D.dirAuto(D.h('span', 'guide-ch-name', ch.title), ch.title));
+        row.appendChild(name);
+        var list = progs(ch), any = false;
+        for (var i = 0; i < list.length; i++) {
+          var p = list[i];
+          if (p.stop <= winStart || p.start >= winEnd) continue;
+          any = true;
+          var a = Math.max(p.start, winStart), b = Math.min(p.stop, winEnd);
+          var cell = D.h('div', 'guide-prog' + (r === ci && p.start <= focusTime && p.stop > focusTime ? ' focused' : '') + (p.stop < now ? ' past' : ''));
+          cell.style[ITV.i18n.rtl() ? 'right' : 'left'] = (300 + (a - winStart) / 60000 * PX_PER_MIN) + 'px';
+          cell.style.width = Math.max(4, (b - a) / 60000 * PX_PER_MIN - 4) + 'px';
+          cell.appendChild(D.dirAuto(D.h('span', '', p.title), p.title));
+          row.appendChild(cell);
+        }
+        if (!any) {
+          var none = D.h('div', 'guide-prog none' + (r === ci ? ' focused' : ''), t('live.noGuide'));
+          none.style[ITV.i18n.rtl() ? 'right' : 'left'] = '300px'; none.style.width = (SPAN_MIN * PX_PER_MIN - 4) + 'px';
+          row.appendChild(none);
+        }
+        grid.appendChild(row);
+      }
+      renderTop();
+    }
+    function renderTop() {
+      D.clear(top);
+      var ch = channels[ci];
+      if (!ch) return;
+      var p = progAt(ch, focusTime);
+      top.appendChild(D.dirAuto(D.h('div', 'guide-title', p ? p.title : ch.title), p ? p.title : ch.title));
+      var meta = (ch.num ? ch.num + ' · ' : '') + ch.title + (p ? '  ·  ' + U.formatTime(p.start) + '–' + U.formatTime(p.stop) : '');
+      top.appendChild(D.dirAuto(D.h('div', 'guide-meta', meta), meta));
+      if (p && p.desc) top.appendChild(D.dirAuto(D.h('div', 'guide-desc', p.desc), p.desc));
+      if (p && p.stop < Date.now() && canCatchup(ch, p)) top.appendChild(D.h('div', 'li-cu', '↺ ' + t('live.watchFromStart')));
+    }
+    function canCatchup(ch, p) { return app.canCatchup(ch, p); }
+    function moveTime(dir) {
+      var ch = channels[ci], p = progAt(ch, focusTime);
+      if (dir > 0) focusTime = p ? p.stop : focusTime + SLOT;
+      else focusTime = p ? p.start - 1 : focusTime - SLOT;
+      var limLo = Date.now() - Math.max(ch.catchupDays || 0, 0.25) * 86400000, limHi = Date.now() + 36 * 3600000;
+      focusTime = U.clamp(focusTime, limLo, limHi);
+      if (focusTime < winStart) winStart = Math.floor(focusTime / SLOT) * SLOT;
+      if (focusTime >= winStart + SPAN_MIN * 60000) winStart = Math.floor(focusTime / SLOT) * SLOT - SLOT;
+      render();
+    }
+    function select() {
+      var ch = channels[ci]; if (!ch) return;
+      var p = progAt(ch, focusTime), now = Date.now();
+      if (p && p.stop < now && canCatchup(ch, p)) { app.play(app.catchupItem(ch, p), { restart: true }); return; }
+      if (p && p.start > now) { app.toast(U.formatTime(p.start) + '  ' + p.title); return; }
+      app.play(ch, { context: channels });
+    }
+    return {
+      el: el, guideAware: true,
+      enter: function (params, isBack) {
+        if (!isBack) { channels = params.channels || app.catalog.kinds.live; ci = params.index || 0; focusTime = Date.now(); winStart = Math.floor(focusTime / SLOT) * SLOT; }
+        render();
+      },
+      dataChanged: function () { if (app.top() && app.top().name === 'guide') render(); },
+      key: function (k) {
+        var d = UI.hdir(k);
+        if (k === 'UP') { if (ci > 0) { ci--; render(); } return true; }
+        if (k === 'DOWN') { if (ci < channels.length - 1) { ci++; render(); } return true; }
+        if (k === 'CH_UP') { ci = Math.max(0, ci - ROWS); render(); return true; }
+        if (k === 'CH_DOWN') { ci = Math.min(channels.length - 1, ci + ROWS); render(); return true; }
+        if (d) { moveTime(d); return true; }
+        if (k === 'OK') { select(); return true; }
+        if (k === 'BLUE' || k === 'GUIDE') { app.back(); return true; }
+        return false;
+      }
+    };
+  };
+})(this);

@@ -1,0 +1,215 @@
+/*
+ * Personal library: favorites, watchlist, progress (continue watching), watched status, history,
+ * recent channels, hidden categories and preferences. Everything keyed by stable content ids.
+ * Writes are batched: call touch() freely, the store is written at most every FLUSH_MS or on flush().
+ */
+(function (root) {
+  'use strict';
+  var isNode = typeof module !== 'undefined' && module.exports;
+  var U = isNode ? require('./util.js') : root.ITV.util;
+
+  var FLUSH_MS = 10000;
+  var MIN_RESUME_SEC = 15;       // below this we start from the beginning
+  var DONE_RATIO = 0.92;         // watched when 92% played...
+  var DONE_REMAINING_SEC = 90;   // ...or less than 90 s left (credits)
+  var HISTORY_MAX = 300, RECENT_LIVE_MAX = 30, PROGRESS_MAX = 200;
+
+  var DEFAULT_PREFS = {
+    lang: '', audioLang: '', subLang: '', subtitles: 'auto', autoNext: true, autoNextSec: 10, preview: true,
+    refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true
+  };
+
+  function Library(store, profileId) {
+    this.store = store;
+    this.ns = 'p.' + (profileId || 'default') + '.';
+    this.data = {
+      favorites: store.get(this.ns + 'favorites', {}),
+      watchlist: store.get(this.ns + 'watchlist', {}),
+      progress: store.get(this.ns + 'progress', {}),
+      watched: store.get(this.ns + 'watched', {}),
+      history: store.get(this.ns + 'history', []),
+      recentLive: store.get(this.ns + 'recentLive', []),
+      hidden: store.get(this.ns + 'hidden', {}),
+      prefs: U.extend({}, DEFAULT_PREFS, store.get(this.ns + 'prefs', {}))
+    };
+    this.dirty = {};
+    this.timer = null;
+  }
+
+  Library.prototype.touch = function (key, immediate) {
+    this.dirty[key] = true;
+    if (immediate) return this.flush();
+    var self = this;
+    if (!this.timer) this.timer = setTimeout(function () { self.flush(); }, FLUSH_MS);
+  };
+
+  Library.prototype.flush = function () {
+    clearTimeout(this.timer); this.timer = null;
+    for (var k in this.dirty) if (this.dirty.hasOwnProperty(k)) this.store.set(this.ns + k, this.data[k]);
+    this.dirty = {};
+  };
+
+  /* ---------- sets ---------- */
+  function toggle(self, key, id) {
+    var set = self.data[key];
+    if (set[id]) delete set[id]; else set[id] = stamp();
+    self.touch(key, true);
+    return !!set[id];
+  }
+  Library.prototype.isFavorite = function (id) { return !!this.data.favorites[id]; };
+  Library.prototype.toggleFavorite = function (id) { return toggle(this, 'favorites', id); };
+  Library.prototype.inWatchlist = function (id) { return !!this.data.watchlist[id]; };
+  Library.prototype.toggleWatchlist = function (id) { return toggle(this, 'watchlist', id); };
+
+  function idsByTime(set) {
+    var ids = [];
+    for (var k in set) if (set.hasOwnProperty(k)) ids.push(k);
+    return ids.sort(function (a, b) { return set[b] - set[a]; });
+  }
+  Library.prototype.favoriteIds = function () { return idsByTime(this.data.favorites); };
+  Library.prototype.watchlistIds = function () { return idsByTime(this.data.watchlist); };
+
+  /* ---------- hidden categories ---------- */
+  Library.prototype.isHidden = function (kind, group) { return !!this.data.hidden[kind + '|' + group]; };
+  Library.prototype.toggleHidden = function (kind, group) {
+    var k = kind + '|' + group;
+    if (this.data.hidden[k]) delete this.data.hidden[k]; else this.data.hidden[k] = 1;
+    this.touch('hidden', true);
+  };
+
+  /* ---------- playback progress ---------- */
+
+  var lastStamp = 0;
+  function stamp() { lastStamp = Math.max(Date.now(), lastStamp + 1); return lastStamp; } // strictly increasing
+
+  function isDone(pos, dur) { return dur > 0 && (pos / dur >= DONE_RATIO || dur - pos <= DONE_REMAINING_SEC); }
+
+  // item: catalog item (movie or episode). Live items are ignored: they have no resumable position.
+  Library.prototype.saveProgress = function (item, posSec, durSec, immediate) {
+    if (!item || (item.kind !== 'movie' && item.kind !== 'episode')) return;
+    if (!(durSec > 0) || !isFinite(durSec)) return; // non-seekable / unknown length
+    if (isDone(posSec, durSec)) { this.markWatched(item, true); return; }
+    if (posSec < MIN_RESUME_SEC) return;
+    this.data.progress[item.id] = {
+      pos: Math.floor(posSec), dur: Math.floor(durSec), ts: stamp(), kind: item.kind,
+      seriesId: item.seriesId || '', title: item.title, logo: item.logo || item._fallbackLogo || '',
+      season: item.season || 0, episode: item.episode || 0
+    };
+    pruneProgress(this.data.progress);
+    this.touch('progress', immediate);
+  };
+
+  function pruneProgress(p) {
+    var ids = [];
+    for (var k in p) if (p.hasOwnProperty(k)) ids.push(k);
+    if (ids.length <= PROGRESS_MAX) return;
+    ids.sort(function (a, b) { return p[a].ts - p[b].ts; });
+    for (var i = 0; i < ids.length - PROGRESS_MAX; i++) delete p[ids[i]];
+  }
+
+  Library.prototype.progressOf = function (id) { return this.data.progress[id] || null; };
+  Library.prototype.resumePosition = function (id) { var p = this.data.progress[id]; return p ? p.pos : 0; };
+  Library.prototype.percent = function (id) {
+    var p = this.data.progress[id];
+    return p && p.dur ? U.clamp(p.pos / p.dur, 0, 1) : (this.data.watched[id] ? 1 : 0);
+  };
+  Library.prototype.clearProgress = function (id) { delete this.data.progress[id]; this.touch('progress', true); };
+
+  Library.prototype.markWatched = function (item, watched) {
+    var id = typeof item === 'string' ? item : item.id;
+    if (watched) { this.data.watched[id] = stamp(); delete this.data.progress[id]; }
+    else delete this.data.watched[id];
+    this.touch('watched', true); this.touch('progress', true);
+  };
+  Library.prototype.isWatched = function (id) { return !!this.data.watched[id]; };
+
+  // Continue watching: newest first, one entry per series (its most recent episode).
+  Library.prototype.continueWatching = function () {
+    var p = this.data.progress, ids = [];
+    for (var k in p) if (p.hasOwnProperty(k)) ids.push(k);
+    ids.sort(function (a, b) { return p[b].ts - p[a].ts; });
+    var seenSeries = {}, out = [];
+    for (var i = 0; i < ids.length; i++) {
+      var e = p[ids[i]];
+      if (e.seriesId) { if (seenSeries[e.seriesId]) continue; seenSeries[e.seriesId] = 1; }
+      out.push(U.extend({ id: ids[i] }, e));
+    }
+    return out;
+  };
+
+  /* ---------- history ---------- */
+  Library.prototype.addHistory = function (item) {
+    if (!item) return;
+    var h = this.data.history.filter(function (x) { return x.id !== item.id; });
+    h.unshift({ id: item.id, kind: item.kind, ts: Date.now(), group: item.group || '', seriesId: item.seriesId || '' });
+    this.data.history = h.slice(0, HISTORY_MAX);
+    this.touch('history');
+    if (item.kind === 'live') {
+      this.data.recentLive = [item.id].concat(this.data.recentLive.filter(function (x) { return x !== item.id; })).slice(0, RECENT_LIVE_MAX);
+      this.touch('recentLive', true);
+    }
+  };
+  Library.prototype.recentLiveIds = function () { return this.data.recentLive.slice(); };
+  Library.prototype.history = function () { return this.data.history.slice(); };
+  Library.prototype.clearHistory = function () {
+    this.data.history = []; this.data.recentLive = [];
+    this.touch('history', true); this.touch('recentLive', true);
+  };
+
+  /* ---------- prefs ---------- */
+  Library.prototype.pref = function (k) { return this.data.prefs[k]; };
+  Library.prototype.setPref = function (k, v) { this.data.prefs[k] = v; this.touch('prefs', true); };
+  Library.prototype.exportPrefs = function () {
+    // Non-sensitive only: preferences and hidden categories. No sources, no credentials.
+    return JSON.stringify({ v: 1, prefs: this.data.prefs, hidden: this.data.hidden });
+  };
+  Library.prototype.importPrefs = function (text) {
+    var o = JSON.parse(text);
+    if (!o || o.v !== 1) throw new Error('bad_format');
+    var p = o.prefs || {};
+    for (var k in DEFAULT_PREFS) if (DEFAULT_PREFS.hasOwnProperty(k) && p.hasOwnProperty(k) && typeof p[k] === typeof DEFAULT_PREFS[k]) this.data.prefs[k] = p[k];
+    if (o.hidden && typeof o.hidden === 'object') { this.data.hidden = {}; for (var h in o.hidden) if (o.hidden.hasOwnProperty(h)) this.data.hidden[String(h)] = 1; }
+    this.touch('prefs', true); this.touch('hidden', true);
+  };
+
+  /* ---------- series progression ---------- */
+
+  // Next episode after `ep` in a flat ordered list, or null.
+  function nextEpisode(episodes, epId) {
+    for (var i = 0; i < episodes.length - 1; i++) if (episodes[i].id === epId) return episodes[i + 1];
+    return null;
+  }
+
+  // Which episode "Play/Resume" should open: in-progress one, else the one after the last watched, else the first.
+  Library.prototype.seriesTarget = function (episodes) {
+    if (!episodes.length) return null;
+    var best = null, bestTs = 0, lastWatchedIdx = -1, lastWatchedTs = 0;
+    for (var i = 0; i < episodes.length; i++) {
+      var id = episodes[i].id, p = this.data.progress[id], w = this.data.watched[id];
+      if (p && p.ts > bestTs) { best = episodes[i]; bestTs = p.ts; }
+      if (w && w >= lastWatchedTs) { lastWatchedIdx = i; lastWatchedTs = w; }
+    }
+    if (best && bestTs >= lastWatchedTs) return { episode: best, resume: true };
+    if (lastWatchedIdx >= 0 && lastWatchedIdx < episodes.length - 1) return { episode: episodes[lastWatchedIdx + 1], resume: false };
+    if (best) return { episode: best, resume: true };
+    return { episode: episodes[0], resume: false, restart: lastWatchedIdx === episodes.length - 1 };
+  };
+
+  // Rewrite ids from an old scheme (e.g. favorites saved as URLs by v1.0). mapFn(oldKey) -> newId|null.
+  Library.prototype.migrate = function (mapFn) {
+    var self = this, changed = false;
+    ['favorites', 'watchlist', 'watched'].forEach(function (key) {
+      var set = self.data[key], out = {};
+      for (var k in set) if (set.hasOwnProperty(k)) { var n = mapFn(k) || k; if (n !== k) changed = true; out[n] = set[k]; }
+      self.data[key] = out; self.touch(key);
+    });
+    this.data.recentLive = this.data.recentLive.map(function (k) { var n = mapFn(k) || k; if (n !== k) changed = true; return n; });
+    this.touch('recentLive');
+    this.flush();
+    return changed;
+  };
+
+  var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS };
+  if (isNode) module.exports = api;
+  else { root.ITV = root.ITV || {}; root.ITV.library = api; }
+})(this);

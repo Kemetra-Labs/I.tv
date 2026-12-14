@@ -8,7 +8,11 @@
     "serve": "python3 -m http.server 8080",
     "package": "ares-package . -o dist -e test -e dist -e node_modules -e README.md -e package.json",
     "install-tv": "ares-install --device tv dist/com.kemetralabs.itv_1.0.0_all.ipk",
-    "launch": "ares-launch --device tv com.kemetralabs.itv"
+    "launch": "ares-launch --device tv com.kemetralabs.itv",
+    "test:all": "node test/run.js",
+    "package:webos": "sh scripts/package-webos.sh",
+    "package:tizen": "sh scripts/package-tizen.sh",
+    "bench": "node test/perf.js"
   },
   "license": "Apache-2.0"
 }
