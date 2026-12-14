@@ -292,6 +292,12 @@ is cleared from the old place; every channel holding the number moves; Pause wai
 lists download one after another; keeping the profile runs the startup steps; and a removed profile
 writes nothing. The archive lag needs a real panel to measure, so a very short pause may still return
 to live on some providers.
+A second pass confirmed those fixes and found one more high (Back on the startup "Who's watching?"
+skipped the new PIN rule and opened the last grown-up profile) and three lows (Back also skipped the
+startup steps, an unanswered "Still watching?" left the Live TV preview or the guide's corner window
+black but open, and cancelling the PIN after removing the current Kids profile left I.tv in it). Back
+on the startup picker now keeps the last profile through the same PIN rule, the preview and corner
+window close properly, and removing the current profile switches without asking again.
 
 `test/e2e/council-r3.js [en|ar]` covers each of these; unit tests cover the profile store, PIN
 migration, channel renumbering (including duplicates) and the channels-first Xtream load.

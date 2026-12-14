@@ -58,13 +58,18 @@
         }
         render();
       },
-      leave: function () { el.setAttribute('data-startup', '0'); },
+      leave: function (next) { if (next !== 'profileEdit') el.setAttribute('data-startup', '0'); }, // editing keeps the startup rules
       key: function (k) {
         var d = UI.hdir(k);
         if (d) { focusTo(U.clamp(i + d, 0, count() - 1)); return true; }
         if (k === 'OK') { choose(); return true; }
         if (k === 'YELLOW') { edit(); return true; }
-        if (k === 'BACK') return false;
+        // At startup Back keeps the profile used last, with the same PIN rule as choosing it.
+        if (k === 'BACK') {
+          if (el.getAttribute('data-startup') !== '1' || !app.profile) return false;
+          app.switchProfile(app.profile.id, app.startupKept, true);
+          return true;
+        }
         return true;
       },
       click: function (tg) {
@@ -116,7 +121,7 @@
         var wasCurrent = app.profile && editing.id === app.profile.id;
         if (wasCurrent) app.lib.closed = true; // nothing of the removed profile is saved on the way out
         PROF.remove(app.store, editing.id);
-        if (wasCurrent) { app.switchProfile(PROF.list(app.store)[0].id); return; }
+        if (wasCurrent) { app.switchProfile(PROF.list(app.store)[0].id, null, false, true); return; }
         app.back();
       }, t('common.remove'), { safe: true });
     }

@@ -368,7 +368,8 @@
   // Leaving a Kids profile needs the PIN.
   // From the startup picker, entering a grown-up profile also needs the PIN when a Kids profile
   // exists: otherwise the Kids lock would hold only if every adult switched back before closing.
-  app.switchProfile = function (id, then, startup) {
+  // trusted: no PIN (removing the current profile, which already needed it).
+  app.switchProfile = function (id, then, startup, trusted) {
     var target = PROF.get(app.store, id), list = PROF.list(app.store), anyKids = false;
     for (var i = 0; i < list.length; i++) if (list[i].kids) anyKids = true;
     var adultTarget = !(target && target.kids);
@@ -380,7 +381,7 @@
       root.location.reload();
     };
     var leavingKids = app.isKids() && app.profile && id !== app.profile.id;
-    if (app.lib.hasPin() && adultTarget && (leavingKids || (startup && anyKids))) app.requirePin(go); else go();
+    if (!trusted && app.lib.hasPin() && adultTarget && (leavingKids || (startup && anyKids))) app.requirePin(go); else go();
   };
 
   // Live channels the user can see: zapping and number entry never reach hidden or adult ones.
@@ -674,8 +675,9 @@
     stillAsked = 0;
     if (UI.modalOpen()) UI.closeModal();
     var top = app.top();
-    if (top && top.name === 'player') app.back();
-    else if (app.engine) app.engine.stop(); // a preview or the guide's corner window
+    if (top && top.idleStop) top.idleStop(); // a preview or the guide's corner window
+    else if (top && top.name === 'player') app.back();
+    else if (app.engine) app.engine.stop();
   }
   app.checkIdle = checkIdle;
 

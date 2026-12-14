@@ -187,6 +187,20 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   await ev(() => { ITV.app.engine.state = 'playing'; ITV.app.lastInput = Date.now() - 5 * 3600000; ITV.app.checkIdle(); });
   await press('BACK');
   check('stillBackKeeps', await ev(() => !document.querySelector('.modal') && ITV.app.top().name === 'player'));
+  // Unanswered while the Live TV preview plays: the preview stops and comes back when a channel is focused.
+  await ev(() => ITV.app.back()); await p.waitForTimeout(300);
+  await ev(() => { ITV.app.lib.setPref('preview', true); ITV.app.go('live'); }); await p.waitForTimeout(300);
+  r.prevBefore = await ev(k => { var s = ITV.app.top(); s.key(k); return s.name; }, KEYS[END] === 'ArrowLeft' ? 'LEFT' : 'RIGHT'); // into the channel list
+  await p.waitForTimeout(1500);
+  r.prevState = await ev(() => ITV.app.engine.state);
+  await ev(() => { ITV.app.lastInput = Date.now() - 5 * 3600000; ITV.app.checkIdle(); });
+  await ev(() => { ITV.ui.modalKey('DOWN'); ITV.ui.modalKey('OK'); }); // Stop
+  await p.waitForTimeout(200);
+  r.prevStopped = await ev(() => [ITV.app.engine.state, document.querySelector('.live-preview').className]);
+  await press('DOWN'); await press('UP'); await p.waitForTimeout(1500);
+  r.prevAgain = await ev(() => [ITV.app.engine.state, document.querySelector('.live-preview').className]);
+  check('previewStopsAndReturns', r.prevState === 'playing' && r.prevStopped[0] === 'idle' && !/active/.test(r.prevStopped[1]) && /active/.test(r.prevAgain[1]));
+  await ev(() => ITV.app.lib.setPref('preview', false));
   await ev(() => ITV.app.back()); await p.waitForTimeout(300);
 
   /* Remote tips once per profile */
@@ -201,6 +215,10 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   await ev(() => { ITV.app.lib.setPin('1234'); sessionStorage.removeItem('itv.picked'); ITV.app.lib.flush(); });
   await p.reload(); await p.waitForTimeout(1500);
   check('pickerOnStart', (await top()) === 'profiles');
+  await press('BACK'); await p.waitForTimeout(200); // Back keeps the last profile, with the same PIN rule
+  check('startBackNeedsPin', await ev(() => !!document.querySelector('.pin-box') && ITV.app.top().name === 'profiles'));
+  await press('BACK'); await p.waitForTimeout(200); // cancel the PIN: still choosing
+  check('startPinCancelStays', (await top()) === 'profiles' && !(await ev(() => !!document.querySelector('.pin-box'))));
   await press('OK'); await p.waitForTimeout(200); // focus starts on the profile used last (Main)
   check('startAdultNeedsPin', await ev(() => !!document.querySelector('.pin-box') && ITV.app.top().name === 'profiles'));
   await press('1'); await press('2'); await press('3'); await press('4'); await p.waitForTimeout(500);
