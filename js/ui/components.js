@@ -1,0 +1,397 @@
+/*
+ * Remote-friendly building blocks. Each keeps its own focus index and renders only what is visible,
+ * so a 50,000-item category costs the same DOM as a 20-item one.
+ * key(k) returns true when handled; false lets the parent move focus elsewhere (e.g. to the nav rail).
+ */
+(function (root) {
+  'use strict';
+  var ITV = root.ITV, U = ITV.util, D = ITV.dom;
+  function rtl() { return ITV.i18n.rtl(); }
+  // +1 / -1 for the horizontal direction a key means, respecting RTL layouts.
+  function hdir(k) { if (k !== 'LEFT' && k !== 'RIGHT') return 0; var d = k === 'RIGHT' ? 1 : -1; return rtl() ? -d : d; }
+
+  /* ---------------- Rows: vertical stack of horizontal card strips ---------------- */
+  var ROW_H = { poster: 540, wide: 400 };
+  var PITCH = { poster: 272, wide: 420 };
+  var WIN_BEFORE = 4, WIN_AFTER = 9;
+
+  function Rows(el, opts) {
+    this.el = el;
+    this.o = opts || {};
+    this.rows = [];
+    this.r = 0;
+    this.focused = false;
+    this.track = D.h('div', 'rows-track');
+    el.appendChild(this.track);
+    this.rowEls = {};
+  }
+
+  // rows: [{id, title, items, type:'poster'|'wide', sub(item), progress(item), onSelect(item, i), onKey(k, item, i)}]
+  Rows.prototype.setRows = function (rows, keepFocus) {
+    var prevId = this.rows[this.r] && this.rows[this.r].id, prevC = {};
+    this.rows.forEach(function (r) { prevC[r.id] = r.c; });
+    this.rows = rows.filter(function (r) { return r.items && r.items.length; });
+    this.r = 0;
+    for (var i = 0; i < this.rows.length; i++) {
+      var row = this.rows[i];
+      row.c = keepFocus && prevC[row.id] != null ? U.clamp(prevC[row.id], 0, row.items.length - 1) : 0;
+      if (keepFocus && row.id === prevId) this.r = i;
+    }
+    var top = 0;
+    for (var j = 0; j < this.rows.length; j++) { this.rows[j].top = top; top += ROW_H[this.rows[j].type || 'poster']; }
+    D.clear(this.track);
+    this.rowEls = {};
+    this.render();
+  };
+
+  Rows.prototype.isEmpty = function () { return !this.rows.length; };
+  Rows.prototype.current = function () { var row = this.rows[this.r]; return row ? row.items[row.c] : null; };
+
+  Rows.prototype.render = function () {
+    var lo = Math.max(0, this.r - 1), hi = Math.min(this.rows.length - 1, this.r + 3);
+    for (var key in this.rowEls) if (this.rowEls.hasOwnProperty(key)) {
+      var idx = +key;
+      if (idx < lo || idx > hi) { this.track.removeChild(this.rowEls[key].el); delete this.rowEls[key]; }
+    }
+    for (var i = lo; i <= hi; i++) this.renderRow(i);
+    var row = this.rows[this.r];
+    this.track.style.transform = 'translate3d(0,' + (row ? -row.top : 0) + 'px,0)';
+    this.track.style.webkitTransform = this.track.style.transform;
+  };
+
+  Rows.prototype.renderRow = function (i) {
+    var row = this.rows[i], type = row.type || 'poster', pitch = PITCH[type];
+    var re = this.rowEls[i];
+    if (!re) {
+      var el = D.h('div', 'row row-' + type);
+      el.style.top = row.top + 'px';
+      el.appendChild(D.dirAuto(D.h('div', 'row-title', row.title), row.title));
+      var strip = D.h('div', 'strip');
+      el.appendChild(strip);
+      this.track.appendChild(el);
+      re = this.rowEls[i] = { el: el, strip: strip, cards: {} };
+    }
+    var lo = Math.max(0, row.c - WIN_BEFORE), hi = Math.min(row.items.length - 1, row.c + WIN_AFTER);
+    for (var k in re.cards) if (re.cards.hasOwnProperty(k) && (+k < lo || +k > hi)) { re.strip.removeChild(re.cards[k]); delete re.cards[k]; }
+    var side = rtl() ? 'right' : 'left';
+    for (var c = lo; c <= hi; c++) {
+      if (!re.cards[c]) {
+        var item = row.items[c];
+        var card = row.render ? row.render(item, c) : D.card(item, { wide: type === 'wide', lib: this.o.lib, subtitle: row.sub ? row.sub(item) : '', progress: row.progress ? row.progress(item) : 0 });
+        card.style[side] = (c * pitch) + 'px';
+        card.setAttribute('data-c', c);
+        re.cards[c] = card;
+        re.strip.appendChild(card);
+      }
+      re.cards[c].className = re.cards[c].className.replace(/ focused/g, '') + (this.focused && i === this.r && c === row.c ? ' focused' : '');
+    }
+    var shift = Math.max(0, row.c - 1) * pitch * (rtl() ? 1 : -1);
+    re.strip.style.transform = 'translate3d(' + shift + 'px,0,0)';
+    re.strip.style.webkitTransform = re.strip.style.transform;
+    re.el.className = 'row row-' + type + (i === this.r && this.focused ? ' row-active' : '');
+  };
+
+  Rows.prototype.setFocused = function (f) { this.focused = f; if (this.rows.length) this.render(); };
+
+  Rows.prototype.key = function (k) {
+    var row = this.rows[this.r];
+    if (!row) return false;
+    var d = hdir(k);
+    if (d) {
+      var c = row.c + d;
+      if (c < 0 || c >= row.items.length) return d < 0 ? false : true;
+      row.c = c; this.renderRow(this.r); this.notify();
+      return true;
+    }
+    if (k === 'UP' || k === 'DOWN') {
+      var r = this.r + (k === 'DOWN' ? 1 : -1);
+      if (r < 0 || r >= this.rows.length) return k === 'DOWN';
+      this.r = r; this.render(); this.notify();
+      return true;
+    }
+    var item = row.items[row.c];
+    if (row.onKey && row.onKey(k, item, row.c)) return true;
+    if (k === 'OK' && row.onSelect) { row.onSelect(item, row.c); return true; }
+    if (k === 'OK' && this.o.onSelect) { this.o.onSelect(item, row); return true; }
+    return false;
+  };
+
+  Rows.prototype.notify = function () { if (this.o.onFocus) this.o.onFocus(this.current(), this.rows[this.r]); };
+  Rows.prototype.refreshCards = function () { this.track.innerHTML = ''; this.rowEls = {}; this.render(); };
+
+  // Pointer (Magic Remote / mouse): click a card to focus it, click again to select.
+  Rows.prototype.click = function (target) {
+    while (target && target !== this.el && !target.getAttribute('data-c')) target = target.parentNode;
+    if (!target || target === this.el) return false;
+    var c = +target.getAttribute('data-c');
+    for (var i in this.rowEls) if (this.rowEls.hasOwnProperty(i) && this.rowEls[i].cards[c] === target) {
+      var row = this.rows[+i];
+      if (+i === this.r && row.c === c) return this.key('OK');
+      this.r = +i; row.c = c; this.render(); this.notify();
+      return true;
+    }
+    return false;
+  };
+
+  /* ---------------- Grid: virtualized poster grid ---------------- */
+  function Grid(el, opts) {
+    this.el = el;
+    this.o = opts || {};
+    this.cols = this.o.cols || 6;
+    this.cellW = this.o.cellW || 262; this.cellH = this.o.cellH || 470;
+    this.items = [];
+    this.i = 0;
+    this.focused = false;
+    this.track = D.h('div', 'grid-track');
+    el.appendChild(this.track);
+    this.cells = {};
+    this.visibleRows = this.o.visibleRows || 2;
+  }
+  Grid.prototype.setItems = function (items, keep) {
+    this.items = items || [];
+    this.i = keep ? U.clamp(this.i, 0, Math.max(0, this.items.length - 1)) : 0;
+    D.clear(this.track); this.cells = {};
+    this.render();
+  };
+  Grid.prototype.current = function () { return this.items[this.i] || null; };
+  Grid.prototype.render = function () {
+    var row = Math.floor(this.i / this.cols);
+    var firstRow = Math.max(0, row - 1);
+    var lo = Math.max(0, (firstRow - 1) * this.cols), hi = Math.min(this.items.length - 1, (row + this.visibleRows + 1) * this.cols - 1);
+    for (var k in this.cells) if (this.cells.hasOwnProperty(k) && (+k < lo || +k > hi)) { this.track.removeChild(this.cells[k]); delete this.cells[k]; }
+    var side = rtl() ? 'right' : 'left';
+    for (var i = lo; i <= hi; i++) {
+      if (!this.cells[i]) {
+        var it = this.items[i];
+        var c = this.o.render ? this.o.render(it, i) : D.card(it, { lib: this.o.lib, wide: this.o.wide, progress: this.o.progress ? this.o.progress(it) : 0, subtitle: this.o.sub ? this.o.sub(it) : '' });
+        c.style[side] = ((i % this.cols) * this.cellW) + 'px';
+        c.style.top = (Math.floor(i / this.cols) * this.cellH) + 'px';
+        c.setAttribute('data-i', i);
+        this.cells[i] = c; this.track.appendChild(c);
+      }
+      this.cells[i].className = this.cells[i].className.replace(/ focused/g, '') + (this.focused && i === this.i ? ' focused' : '');
+    }
+    var y = Math.max(0, row - 1) * this.cellH;
+    this.track.style.transform = 'translate3d(0,' + (-y) + 'px,0)';
+    this.track.style.webkitTransform = this.track.style.transform;
+  };
+  Grid.prototype.setFocused = function (f) { this.focused = f; this.render(); };
+  Grid.prototype.key = function (k) {
+    var n = this.items.length;
+    if (!n) return false;
+    var d = hdir(k), col = this.i % this.cols;
+    if (d) {
+      if ((d < 0 && col === 0) || (d > 0 && (col === this.cols - 1 || this.i === n - 1))) return d > 0;
+      this.i += d; this.render(); this.notify(); return true;
+    }
+    if (k === 'UP') { if (this.i < this.cols) return false; this.i -= this.cols; this.render(); this.notify(); return true; }
+    if (k === 'DOWN') {
+      if (Math.floor(this.i / this.cols) === Math.floor((n - 1) / this.cols)) return true;
+      this.i = Math.min(n - 1, this.i + this.cols); this.render(); this.notify(); return true;
+    }
+    if (k === 'CH_DOWN' || k === 'CH_UP') {
+      this.i = U.clamp(this.i + (k === 'CH_DOWN' ? 3 : -3) * this.cols, 0, n - 1); this.render(); this.notify(); return true;
+    }
+    if (this.o.onKey && this.o.onKey(k, this.items[this.i], this.i)) return true;
+    if (k === 'OK' && this.o.onSelect) { this.o.onSelect(this.items[this.i], this.i); return true; }
+    return false;
+  };
+  Grid.prototype.notify = function () { if (this.o.onFocus) this.o.onFocus(this.current()); };
+  Grid.prototype.click = function (t) {
+    while (t && t !== this.el && !t.getAttribute('data-i')) t = t.parentNode;
+    if (!t || t === this.el) return false;
+    var i = +t.getAttribute('data-i');
+    if (i === this.i) return this.key('OK');
+    this.i = i; this.render(); this.notify(); return true;
+  };
+
+  /* ---------------- VList: windowed vertical list ---------------- */
+  function VList(el, opts) {
+    this.el = el;
+    this.o = opts || {};
+    this.rowH = this.o.rowH || 84;
+    this.visible = this.o.visible || Math.floor((this.o.height || 800) / this.rowH);
+    this.items = [];
+    this.i = 0;
+    this.focused = false;
+    this.el.className += ' vlist';
+  }
+  VList.prototype.setItems = function (items, idx) {
+    this.items = items || [];
+    this.i = U.clamp(idx || 0, 0, Math.max(0, this.items.length - 1));
+    this.render();
+  };
+  VList.prototype.current = function () { return this.items[this.i] || null; };
+  VList.prototype.render = function () {
+    D.clear(this.el);
+    if (!this.items.length) { if (this.o.empty) this.el.appendChild(D.h('div', 'empty', this.o.empty())); return; }
+    var start = U.clamp(this.i - Math.floor(this.visible / 2), 0, Math.max(0, this.items.length - this.visible));
+    var end = Math.min(start + this.visible, this.items.length);
+    for (var i = start; i < end; i++) {
+      var row = this.o.render(this.items[i], i, i === this.i);
+      row.className += ' vrow' + (i === this.i ? (this.focused ? ' focused' : ' selected') : '');
+      row.setAttribute('data-i', i);
+      this.el.appendChild(row);
+    }
+    if (this.items.length > this.visible) {
+      var sb = D.h('div', 'scrollbar'), th = D.h('div', 'scrollbar-thumb');
+      th.style.height = Math.max(4, Math.round(100 * this.visible / this.items.length)) + '%';
+      th.style.top = Math.round(100 * start / this.items.length) + '%';
+      sb.appendChild(th); this.el.appendChild(sb);
+    }
+  };
+  VList.prototype.setFocused = function (f) { this.focused = f; this.render(); };
+  VList.prototype.move = function (d) {
+    if (!this.items.length) return;
+    var i = U.clamp(this.i + d, 0, this.items.length - 1);
+    if (i === this.i) return;
+    this.i = i; this.render(); if (this.o.onFocus) this.o.onFocus(this.current(), this.i);
+  };
+  VList.prototype.key = function (k) {
+    if (k === 'UP') { if (this.i === 0) return this.o.wrapUp ? false : !!this.o.stopAtTop; this.move(-1); return true; }
+    if (k === 'DOWN') { if (this.i >= this.items.length - 1) return true; this.move(1); return true; }
+    if (k === 'CH_UP') { this.move(-this.visible); return true; }
+    if (k === 'CH_DOWN') { this.move(this.visible); return true; }
+    var it = this.items[this.i];
+    if (this.o.onKey && this.o.onKey(k, it, this.i)) return true;
+    if (k === 'OK' && it && this.o.onSelect) { this.o.onSelect(it, this.i); return true; }
+    return false;
+  };
+  VList.prototype.click = function (t) {
+    while (t && t !== this.el && !t.getAttribute('data-i')) t = t.parentNode;
+    if (!t || t === this.el) return false;
+    var i = +t.getAttribute('data-i');
+    if (i === this.i) return this.key('OK');
+    this.i = i; this.render(); if (this.o.onFocus) this.o.onFocus(this.current(), this.i); return true;
+  };
+
+  /* ---------------- Buttons: horizontal row of actions ---------------- */
+  function Buttons(el, opts) { this.el = el; this.o = opts || {}; this.list = []; this.i = 0; this.focused = false; }
+  // list: [{label, action, icon}]
+  Buttons.prototype.set = function (list, keep) {
+    this.list = list; if (!keep) this.i = 0; this.i = U.clamp(this.i, 0, Math.max(0, list.length - 1)); this.render();
+  };
+  Buttons.prototype.render = function () {
+    D.clear(this.el);
+    for (var i = 0; i < this.list.length; i++) {
+      var b = D.h('div', 'btn' + (this.list[i].primary ? ' btn-primary' : '') + (this.focused && i === this.i ? ' focused' : ''), this.list[i].label);
+      b.setAttribute('data-i', i);
+      this.el.appendChild(b);
+    }
+  };
+  Buttons.prototype.setFocused = function (f) { this.focused = f; this.render(); };
+  Buttons.prototype.key = function (k) {
+    var d = hdir(k);
+    if (d) { var i = this.i + d; if (i < 0 || i >= this.list.length) return false; this.i = i; this.render(); return true; }
+    if (k === 'OK' && this.list[this.i]) { this.list[this.i].action(); return true; }
+    return false;
+  };
+  Buttons.prototype.click = function (t) {
+    var i = t && t.getAttribute && t.getAttribute('data-i');
+    if (i == null) return false;
+    this.i = +i; this.render(); return this.key('OK');
+  };
+
+  /* ---------------- Modal menu / confirm dialog ---------------- */
+  // ITV.ui.menu({title, items:[{label, value, active}], onPick(item), onClose()})
+  var modal = null;
+  function menu(opts) {
+    close();
+    var layer = D.h('div', 'modal');
+    var box = D.h('div', 'modal-box');
+    if (opts.title) box.appendChild(D.dirAuto(D.h('div', 'modal-title', opts.title), opts.title));
+    if (opts.text) box.appendChild(D.dirAuto(D.h('div', 'modal-text', opts.text), opts.text));
+    var listEl = D.h('div', 'modal-list');
+    box.appendChild(listEl);
+    layer.appendChild(box);
+    document.body.appendChild(layer);
+    var startIdx = 0;
+    for (var i = 0; i < opts.items.length; i++) if (opts.items[i].active) startIdx = i;
+    var list = new VList(listEl, {
+      rowH: 80, visible: Math.min(8, opts.items.length || 1),
+      render: function (it) {
+        var r = D.h('div', 'mitem');
+        r.appendChild(D.dirAuto(D.h('span', 'mitem-label', it.label), it.label));
+        if (it.active) r.appendChild(D.h('span', 'mitem-check', '✓'));
+        return r;
+      },
+      onSelect: function (it) { close(); if (opts.onPick) opts.onPick(it); },
+      empty: function () { return opts.emptyText || ''; }
+    });
+    list.focused = true;
+    list.setItems(opts.items, startIdx);
+    modal = { layer: layer, list: list, opts: opts };
+    layer.addEventListener('click', function (e) { if (e.target === layer) { close(); if (opts.onClose) opts.onClose(); } else list.click(e.target); });
+  }
+  function confirm(text, onYes, yesLabel) {
+    var t = ITV.i18n.t;
+    menu({ title: text, items: [{ label: yesLabel || t('common.yes'), value: 1 }, { label: t('common.cancel'), value: 0 }],
+      onPick: function (it) { if (it.value) onYes(); } });
+  }
+  function close() { if (modal) { document.body.removeChild(modal.layer); modal = null; } }
+  function modalKey(k) {
+    if (!modal) return false;
+    if (k === 'BACK') { var o = modal.opts; close(); if (o.onClose) o.onClose(); return true; }
+    modal.list.key(k);
+    return true; // modal swallows every key
+  }
+  function isOpen() { return !!modal; }
+
+  /* ---------------- On-screen keyboard ---------------- */
+  var LAYOUTS = {
+    en: ['abcdefg', 'hijklmn', 'opqrstu', 'vwxyz12', '3456789', '0.-\'&:'],
+    ar: ['ابتثجحخ', 'دذرزسشص', 'ضطظعغفق', 'كلمنهوي', 'ءةىأإآ1', '234567890']
+  };
+  function Keyboard(el, opts) {
+    this.el = el; this.o = opts || {}; this.layout = this.o.layout || 'en'; this.r = 0; this.c = 0; this.text = ''; this.focused = false;
+  }
+  Keyboard.prototype.rows = function () {
+    var t = ITV.i18n.t;
+    var rows = LAYOUTS[this.layout].map(function (s) { return s.split(''); });
+    rows.push([{ k: 'space', l: t('search.space') }, { k: 'del', l: t('search.del') }, { k: 'clear', l: t('search.clear') }, { k: 'lang', l: t('search.lang') }]);
+    return rows;
+  };
+  Keyboard.prototype.render = function () {
+    D.clear(this.el);
+    var rows = this.rows();
+    this.r = U.clamp(this.r, 0, rows.length - 1); this.c = U.clamp(this.c, 0, rows[this.r].length - 1);
+    for (var r = 0; r < rows.length; r++) {
+      var re = D.h('div', 'kb-row');
+      for (var c = 0; c < rows[r].length; c++) {
+        var key = rows[r][c];
+        var ke = D.h('div', 'kb-key' + (typeof key === 'object' ? ' kb-wide' : '') + (this.focused && r === this.r && c === this.c ? ' focused' : ''), typeof key === 'object' ? key.l : key);
+        ke.setAttribute('data-r', r); ke.setAttribute('data-c', c);
+        re.appendChild(ke);
+      }
+      this.el.appendChild(re);
+    }
+  };
+  Keyboard.prototype.setFocused = function (f) { this.focused = f; this.render(); };
+  Keyboard.prototype.press = function () {
+    var key = this.rows()[this.r][this.c];
+    if (typeof key === 'object') {
+      if (key.k === 'space') this.text += ' ';
+      else if (key.k === 'del') this.text = this.text.slice(0, -1);
+      else if (key.k === 'clear') this.text = '';
+      else if (key.k === 'lang') { this.layout = this.layout === 'en' ? 'ar' : 'en'; this.render(); return; }
+    } else this.text += key;
+    if (this.o.onChange) this.o.onChange(this.text);
+  };
+  Keyboard.prototype.key = function (k) {
+    var rows = this.rows(), d = hdir(k);
+    if (d) { var c = this.c + d; if (c < 0 || c >= rows[this.r].length) return false; this.c = c; this.render(); return true; }
+    if (k === 'UP') { if (this.r === 0) return false; this.r--; this.c = Math.min(this.c, rows[this.r].length - 1); this.render(); return true; }
+    if (k === 'DOWN') { if (this.r === rows.length - 1) return false; this.r++; this.c = Math.min(this.c, rows[this.r].length - 1); this.render(); return true; }
+    if (k === 'OK') { this.press(); return true; }
+    if (k === 'BLUE' || k === 'RED') { this.text = this.text.slice(0, -1); if (this.o.onChange) this.o.onChange(this.text); return true; }
+    return false;
+  };
+  Keyboard.prototype.click = function (t) {
+    if (!t.getAttribute || t.getAttribute('data-r') == null) return false;
+    this.r = +t.getAttribute('data-r'); this.c = +t.getAttribute('data-c'); this.press(); this.render(); return true;
+  };
+  Keyboard.prototype.setText = function (s) { this.text = s; };
+
+  ITV.ui = { Rows: Rows, Grid: Grid, VList: VList, Buttons: Buttons, Keyboard: Keyboard, menu: menu, confirm: confirm,
+    closeModal: close, modalKey: modalKey, modalOpen: isOpen, hdir: hdir };
+})(this);

@@ -37,6 +37,19 @@
       Math.max(1, Math.round(durationMin)) + '/' + stamp + '/' + encodeURIComponent(streamId) + '.ts';
   }
 
+  // Wall-clock time of an instant in the provider's time zone, as a Date whose UTC fields hold that wall time.
+  // Uses Intl when the engine knows the zone; otherwise assumes the server runs on UTC.
+  function serverWall(ms, tz) {
+    if (tz) {
+      try {
+        var s = new Date(ms).toLocaleString('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        var m = s.match(/(\d+)\/(\d+)\/(\d+),?\s+(\d+):(\d+):(\d+)/);
+        if (m) return new Date(Date.UTC(+m[3], +m[1] - 1, +m[2], +m[4] % 24, +m[5], +m[6]));
+      } catch (e) { /* unknown zone on this engine */ }
+    }
+    return new Date(ms);
+  }
+
   function num(v) { var n = parseFloat(v); return isFinite(n) ? n : 0; }
   function str(v) { return v == null ? '' : String(v).trim(); }
   function secs(v) { var n = parseInt(v, 10); return isFinite(n) && n > 0 ? n * 1000 : 0; } // unix seconds -> ms
@@ -222,7 +235,7 @@
   }
 
   var api = {
-    apiUrl: apiUrl, streamUrl: streamUrl, timeshiftUrl: timeshiftUrl, normalizeAuth: normalizeAuth, catMap: catMap,
+    apiUrl: apiUrl, streamUrl: streamUrl, timeshiftUrl: timeshiftUrl, serverWall: serverWall, normalizeAuth: normalizeAuth, catMap: catMap,
     normalizeLive: normalizeLive, normalizeVod: normalizeVod, normalizeSeries: normalizeSeries,
     normalizeVodInfo: normalizeVodInfo, normalizeSeriesInfo: normalizeSeriesInfo, normalizeShortEpg: normalizeShortEpg,
     decodeB64: decodeB64, loadCatalog: loadCatalog

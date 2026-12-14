@@ -1,0 +1,310 @@
+/* Welcome (first run), source form, and Settings. */
+(function (root) {
+  'use strict';
+  var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, I18N = ITV.i18n, t = I18N.t;
+
+  function setLanguage(app, lang) {
+    app.lib.setPref('lang', lang);
+    // Strings are built when screens are created, so reload to apply everywhere.
+    app.lib.flush();
+    root.location.reload();
+  }
+
+  /* ---------------- Welcome ---------------- */
+  ITV.screens.welcome = function (app) {
+    var el = D.h('div', 'scr scr-welcome');
+    var box = D.h('div', 'welcome-box');
+    var brand = D.h('div', 'welcome-brand'); brand.appendChild(document.createTextNode('I')); brand.appendChild(D.h('span', '', '.')); brand.appendChild(document.createTextNode('tv'));
+    box.appendChild(brand);
+    box.appendChild(D.h('div', 'welcome-title', t('setup.welcome')));
+    box.appendChild(D.h('div', 'welcome-intro', t('setup.intro')));
+    var actions = D.h('div', 'welcome-actions');
+    box.appendChild(actions);
+    var langEl = D.h('div', 'welcome-lang');
+    box.appendChild(langEl);
+    el.appendChild(box);
+    var list = new UI.VList(actions, {
+      rowH: 96, visible: 3,
+      render: function (it) { return D.h('div', 'welcome-action', it.label); },
+      onSelect: function (it) { it.action(); }
+    });
+    var langs = new UI.Buttons(langEl);
+    var zone = 'list';
+    function setZone(z) { zone = z; list.setFocused(z === 'list'); langs.setFocused(z === 'lang'); }
+    return {
+      el: el,
+      enter: function () {
+        list.setItems([
+          { label: t('setup.addM3u'), action: function () { app.go('source', { type: 'm3u' }); } },
+          { label: t('setup.addXtream'), action: function () { app.go('source', { type: 'xtream' }); } },
+          { label: t('setup.demo'), action: function () {
+            var v = ITV.sources.validate({ type: 'demo' });
+            app.sources.push(v.source); app.saveSources();
+            app.refresh({}, function () { app.go('home'); });
+          } }
+        ]);
+        langs.set([{ label: 'English', action: function () { setLanguage(app, 'en'); } }, { label: 'العربية', action: function () { setLanguage(app, 'ar'); } }]);
+        langs.i = I18N.current() === 'ar' ? 1 : 0;
+        setZone('list');
+      },
+      key: function (k) {
+        if (zone === 'list') { if (k === 'DOWN' && list.i === list.items.length - 1) { setZone('lang'); return true; } return list.key(k) || true; }
+        if (k === 'UP') { setZone('list'); return true; }
+        if (k === 'BACK') return false;
+        return langs.key(k) || true;
+      },
+      click: function (tg) { var n = tg; while (n && n !== el) { if (n === actions) { setZone('list'); return list.click(tg); } if (n === langEl) { setZone('lang'); return langs.click(tg); } n = n.parentNode; } }
+    };
+  };
+
+  /* ---------------- Source form (native inputs open the TV's on-screen keyboard) ---------------- */
+  ITV.screens.source = function (app) {
+    var el = D.h('div', 'scr scr-form');
+    var panel = D.h('div', 'form-panel');
+    el.appendChild(panel);
+    var fields = [], focus = 0, editing = null, typing = false, busy = false;
+
+    function field(label, id, type, value) {
+      var wrap = D.h('div', 'form-field');
+      wrap.appendChild(D.h('label', 'form-label', label));
+      var inp = document.createElement('input');
+      inp.type = type || 'text';
+      inp.className = 'form-input';
+      inp.id = 'f_' + id;
+      inp.value = value || '';
+      inp.setAttribute('autocomplete', 'off'); inp.setAttribute('autocapitalize', 'off'); inp.setAttribute('spellcheck', 'false');
+      inp.addEventListener('blur', function () { typing = false; });
+      inp.addEventListener('focus', function () { typing = true; });
+      wrap.appendChild(inp);
+      panel.appendChild(wrap);
+      fields.push({ el: inp, wrap: wrap, input: true, id: id });
+      return inp;
+    }
+    function button(label, action, primary) {
+      var b = D.h('div', 'btn' + (primary ? ' btn-primary' : ''), label);
+      fields.push({ el: b, wrap: b, action: action });
+      return b;
+    }
+    function render() {
+      for (var i = 0; i < fields.length; i++) fields[i].wrap.className = fields[i].wrap.className.replace(/ focused/g, '') + (i === focus ? ' focused' : '');
+    }
+    function values() {
+      var v = { id: editing && editing.id, type: editing ? editing.type : el.getAttribute('data-type') };
+      fields.forEach(function (f) { if (f.input) v[f.id] = f.el.value; });
+      if (v.type === 'xtream') v.liveFormat = el.getAttribute('data-live') || 'ts';
+      return v;
+    }
+    var msgEl;
+    function msg(text, ok) { msgEl.textContent = text || ''; msgEl.className = 'form-msg' + (ok ? ' ok' : ''); D.dirAuto(msgEl, text || ''); }
+
+    function test(then) {
+      if (busy) return;
+      var v = ITV.sources.validate(values());
+      if (!v.ok) { msg(t('src.' + v.error)); return; }
+      busy = true; msg(t('form.testing'), true);
+      ITV.sources.test(v.source, function (r) {
+        busy = false;
+        if (!r.ok) { msg(t('src.' + (r.error || 'network'))); return; }
+        var extra = ITV.sources.insecure(v.source) ? '  ' + t('src.insecure') : '';
+        msg((r.detail && r.detail.channels ? t('src.okChannels', { n: r.detail.channels }) : t('src.ok')) + extra, true);
+        if (then) then(v.source);
+      });
+    }
+    function save() {
+      test(function (s) {
+        var replaced = false;
+        for (var i = 0; i < app.sources.length; i++) if (app.sources[i].id === s.id) { s.lastRefresh = 0; app.sources[i] = s; replaced = true; }
+        if (!replaced) app.sources.push(s);
+        app.saveSources();
+        app.cache.remove('epg');
+        app.refresh({}, function () { app.go('home'); });
+      });
+    }
+
+    return {
+      el: el,
+      enter: function (p, isBack) {
+        if (isBack) return;
+        D.clear(panel); fields = []; focus = 0; editing = p.source || null;
+        var type = editing ? editing.type : p.type;
+        el.setAttribute('data-type', type);
+        el.setAttribute('data-live', (editing && editing.liveFormat) || 'ts');
+        panel.appendChild(D.h('div', 'form-title', t(type === 'xtream' ? 'form.titleXtream' : 'form.titleM3u')));
+        var s = editing || {};
+        field(t('form.name'), 'name', 'text', s.name);
+        if (type === 'xtream') {
+          field(t('form.server'), 'server', 'url', s.server);
+          field(t('form.user'), 'user', 'text', s.user);
+          field(t('form.pass'), 'pass', 'password', s.pass);
+        } else field(t('form.url'), 'url', 'url', s.url);
+        field(t('form.epg'), 'epgUrl', 'url', s.epgUrl);
+        var row = D.h('div', 'form-actions');
+        row.appendChild(button(t('form.saveLoad'), save, true));
+        row.appendChild(button(t('form.test'), function () { test(); }));
+        if (type === 'xtream') {
+          var fmt = button(t('form.liveFormat') + ': ' + (el.getAttribute('data-live') === 'm3u8' ? 'HLS (m3u8)' : 'MPEG-TS'), function () {
+            var nv = el.getAttribute('data-live') === 'm3u8' ? 'ts' : 'm3u8';
+            el.setAttribute('data-live', nv);
+            fmt.textContent = t('form.liveFormat') + ': ' + (nv === 'm3u8' ? 'HLS (m3u8)' : 'MPEG-TS');
+          });
+          row.appendChild(fmt);
+        }
+        row.appendChild(button(t('common.cancel'), function () { app.back(); }));
+        panel.appendChild(row);
+        msgEl = D.h('div', 'form-msg');
+        panel.appendChild(msgEl);
+        panel.appendChild(D.h('div', 'form-note', t('form.storageNote')));
+        render();
+      },
+      leave: function () { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); },
+      key: function (k) {
+        var cur = fields[focus];
+        if (typing) {
+          if (k === 'OK' || k === 'BACK') { cur.el.blur(); if (k === 'OK') { focus = Math.min(fields.length - 1, focus + 1); render(); } return true; }
+          if (k === 'UP' || k === 'DOWN') { cur.el.blur(); } else return false; // let the input handle editing keys
+        }
+        var d = UI.hdir(k);
+        if (k === 'UP' || (d < 0 && !cur.input)) { focus = Math.max(0, focus - 1); render(); return true; }
+        if (k === 'DOWN' || (d > 0 && !cur.input)) { focus = Math.min(fields.length - 1, focus + 1); render(); return true; }
+        if (k === 'OK') { if (cur.input) cur.el.focus(); else cur.action(); return true; }
+        return k === 'LEFT' || k === 'RIGHT';
+      },
+      click: function (tg) {
+        for (var i = 0; i < fields.length; i++) if (fields[i].el === tg || fields[i].wrap === tg) { focus = i; render(); if (!fields[i].input) fields[i].action(); return; }
+      }
+    };
+  };
+
+  /* ---------------- Settings ---------------- */
+  var AUDIO_LANGS = ['', 'ar', 'en', 'fr', 'de', 'es', 'tr'];
+  var SUB_LANGS = ['', 'off', 'ar', 'en', 'fr', 'de', 'es', 'tr'];
+  var REFRESH = [0, 6, 12, 24, 48];
+  function langName(c) { return { '': t('set.langAuto'), off: t('common.off'), ar: 'العربية', en: 'English', fr: 'Français', de: 'Deutsch', es: 'Español', tr: 'Türkçe' }[c] || c; }
+  function cycle(list, v) { var i = list.indexOf(v); return list[(i + 1) % list.length]; }
+  function fmtDate(ms) { if (!ms) return ''; var d = new Date(ms); return d.getFullYear() + '-' + U.pad2(d.getMonth() + 1) + '-' + U.pad2(d.getDate()) + ' ' + U.formatTime(ms); }
+
+  ITV.screens.settings = function (app) {
+    var el = D.h('div', 'scr scr-settings');
+    var head = D.h('div', 'browse-title', t('nav.settings'));
+    var secEl = D.h('div', 'set-sections'), rowsEl = D.h('div', 'set-rows');
+    el.appendChild(head); el.appendChild(secEl); el.appendChild(rowsEl);
+    var zone = 'sec';
+    var SECTIONS = ['sources', 'playback', 'language', 'categories', 'personal', 'about'];
+    var sections = new UI.VList(secEl, {
+      rowH: 84, height: 840,
+      render: function (s) { return D.h('div', 'set-sec', t('set.' + s)); },
+      onFocus: function () { fill(0); },
+      onSelect: function () { setZone('rows'); }
+    });
+    var rows = new UI.VList(rowsEl, {
+      rowH: 96, height: 860,
+      render: function (r) {
+        var e = D.h('div', 'set-row' + (r.info ? ' info' : ''));
+        e.appendChild(D.dirAuto(D.h('span', 'set-label', r.label), r.label));
+        if (r.value != null) e.appendChild(D.dirAuto(D.h('span', 'set-value', String(r.value)), String(r.value)));
+        if (r.note) e.appendChild(D.dirAuto(D.h('div', 'set-note', r.note), r.note));
+        return e;
+      },
+      onSelect: function (r) { if (r.action) r.action(); }
+    });
+    function setZone(z) { zone = z; sections.setFocused(z === 'sec'); rows.setFocused(z === 'rows'); }
+    function fill(keepIdx) { rows.setItems(build(sections.current()), keepIdx); }
+    function refill() { fill(rows.i); }
+    function pref(k) { return app.lib.pref(k); }
+    function setPref(k, v) { app.lib.setPref(k, v); refill(); }
+
+    function build(sec) {
+      var L = app.lib, out = [];
+      if (sec === 'sources') {
+        app.sources.forEach(function (s) {
+          var st = app.status[s.id] || {};
+          var stateTxt = st.ok ? t('common.items', { n: st.count }) : st.fromCache ? t('src.cached', { d: fmtDate(st.cachedAt) }) : st.error && st.error !== 'none' ? t('src.' + st.error) : '';
+          var notes = [s.lastRefresh ? t('set.lastRefresh', { d: fmtDate(s.lastRefresh) }) : t('set.never')];
+          if (st.unsupported && st.unsupported.length) notes.push(t('src.partial', { k: st.unsupported.map(function (k) { return t('nav.' + (k === 'live' ? 'live' : k === 'movie' ? 'movies' : 'series')); }).join(', ') }));
+          if (st.info && st.info.expDate) notes.push('⏳ ' + fmtDate(st.info.expDate));
+          if (ITV.sources.insecure(s) && s.type !== 'demo') notes.push(t('src.insecure'));
+          out.push({ label: s.name + '  ·  ' + (s.type === 'xtream' ? 'Xtream' : s.type === 'demo' ? 'Demo' : 'M3U'), value: stateTxt, note: notes.join('   '), action: function () { sourceMenu(s); } });
+        });
+        out.push({ label: '+ ' + t('set.addSource'), action: function () {
+          UI.menu({ title: t('set.addSource'), items: [{ label: t('setup.addM3u'), value: 'm3u' }, { label: t('setup.addXtream'), value: 'xtream' }],
+            onPick: function (it) { app.go('source', { type: it.value }); } });
+        } });
+        if (app.sources.length) out.push({ label: '↻ ' + t('set.refreshAll'), action: function () { app.cache.remove('epg'); app.refresh({}, function () { refill(); }); } });
+      } else if (sec === 'playback') {
+        out.push({ label: t('set.autoNext'), value: pref('autoNext') ? t('common.on') : t('common.off'), action: function () { setPref('autoNext', !pref('autoNext')); } });
+        out.push({ label: t('set.preview'), value: pref('preview') ? t('common.on') : t('common.off'), action: function () { setPref('preview', !pref('preview')); } });
+        out.push({ label: t('set.audioLang'), value: langName(pref('audioLang')), action: function () { setPref('audioLang', cycle(AUDIO_LANGS, pref('audioLang'))); } });
+        out.push({ label: t('set.subLang'), value: langName(pref('subLang')), action: function () { setPref('subLang', cycle(SUB_LANGS, pref('subLang'))); } });
+        out.push({ label: t('set.aspect'), value: t('aspect.' + pref('aspect')), action: function () { var a = cycle(['contain', 'cover', 'fill'], pref('aspect')); app.engine.setAspect(a); setPref('aspect', a); } });
+        out.push({ label: t('set.refreshEvery'), value: pref('refreshHours') ? t('set.hours', { n: pref('refreshHours') }) : t('set.manualOnly'), action: function () { setPref('refreshHours', cycle(REFRESH, pref('refreshHours'))); } });
+      } else if (sec === 'language') {
+        [['', t('set.langAuto')], ['en', 'English'], ['ar', 'العربية']].forEach(function (l) {
+          out.push({ label: l[1], value: (pref('lang') || '') === l[0] ? '✓' : '', action: function () { setLanguage(app, l[0]); } });
+        });
+      } else if (sec === 'categories') {
+        out.push({ label: t('set.hideAdult'), value: pref('hideAdult') ? t('common.on') : t('common.off'), note: t('set.hiddenHint'), action: function () { setPref('hideAdult', !pref('hideAdult')); app.refreshScreens(); } });
+        ['live', 'movie', 'series'].forEach(function (kind) {
+          app.catalog.groups[kind].forEach(function (g) {
+            out.push({ label: t('nav.' + (kind === 'live' ? 'live' : kind === 'movie' ? 'movies' : 'series')) + '  ›  ' + g.name, value: L.isHidden(kind, g.name) ? t('set.hidden') : t('set.visible'),
+              action: function () { L.toggleHidden(kind, g.name); refill(); app.refreshScreens(); } });
+          });
+        });
+      } else if (sec === 'personal') {
+        out.push({ label: t('set.clearHistory'), action: function () { UI.confirm(t('set.historyConfirm'), function () { L.clearHistory(); L.data.progress = {}; L.touch('progress', true); app.refreshScreens(); }); } });
+        out.push({ label: t('set.export'), note: t('set.exportHint'), action: function () {
+          UI.menu({ title: t('set.export'), text: L.exportPrefs(), items: [{ label: t('common.ok'), value: 1 }] });
+        } });
+        out.push({ label: t('set.import'), action: function () {
+          var code = root.prompt ? root.prompt(t('set.importPrompt'), '') : null;
+          if (!code) return;
+          try { L.importPrefs(code); app.toast(t('set.importOk')); refill(); } catch (e) { app.toast(t('set.importBad')); }
+        } });
+        out.push({ label: t('set.reset'), action: function () {
+          UI.confirm(t('set.resetConfirm'), function () { app.engine.stop(); app.store.clearAll(); app.cache.clear(function () { root.location.reload(); }); }, t('common.remove'));
+        } });
+      } else if (sec === 'about') {
+        var pi = ITV.platform.info();
+        out.push({ label: t('set.version'), value: 'I.tv ' + app.version, info: true });
+        out.push({ label: t('set.platform'), value: pi.name + (pi.engine !== '?' ? ' · Chromium ' + pi.engine : ''), info: true });
+        out.push({ label: t('set.items'), value: t('nav.live') + ' ' + app.catalog.count('live') + ' · ' + t('nav.movies') + ' ' + app.catalog.count('movie') + ' · ' + t('nav.series') + ' ' + app.catalog.count('series'), info: true });
+        var gc = 0; for (var k in app.guide.programmes) if (app.guide.programmes.hasOwnProperty(k)) gc++;
+        out.push({ label: t('set.guide'), value: gc ? t('set.guideCount', { n: gc }) : t('set.guideNone'), info: true });
+        if (app.perf) out.push({ label: 'Catalog build', value: app.perf.catalogMs + ' ms / ' + app.perf.items, info: true });
+        out.push({ label: t('set.privacy'), info: true });
+      }
+      return out;
+    }
+
+    function sourceMenu(s) {
+      UI.menu({ title: s.name, items: [
+        { label: t('set.refresh'), value: 'refresh' }, { label: t('set.edit'), value: 'edit' }, { label: t('common.remove'), value: 'remove' }
+      ], onPick: function (it) {
+        if (it.value === 'refresh') { app.cache.remove('epg'); app.refresh({}, function () { refill(); }); }
+        else if (it.value === 'edit') { if (s.type === 'demo') return; app.go('source', { source: s }); }
+        else UI.confirm(t('set.removeConfirm', { n: s.name }), function () {
+          app.sources = app.sources.filter(function (x) { return x.id !== s.id; });
+          app.saveSources(); app.cache.remove('cat.' + s.id); app.cache.remove('epg');
+          if (!app.sources.length) { app.catalog = new ITV.catalog.Catalog([]); app.go('welcome'); return; }
+          app.refresh({ cacheOnly: true, quiet: true }, function () { refill(); });
+        }, t('common.remove'));
+      } });
+    }
+
+    return {
+      el: el,
+      enter: function (p, isBack) {
+        if (!isBack) { sections.setItems(SECTIONS, 0); fill(0); setZone('sec'); }
+        else { refill(); setZone(zone); }
+      },
+      dataChanged: function () { if (app.top() && app.top().name === 'settings') refill(); },
+      focus: function () { setZone(zone); }, blur: function () { sections.setFocused(false); rows.setFocused(false); },
+      key: function (k) {
+        if (zone === 'sec') { if (UI.hdir(k) > 0) { setZone('rows'); return true; } return sections.key(k); }
+        if (rows.key(k)) return true;
+        if (UI.hdir(k) < 0 || k === 'BACK') { setZone('sec'); return true; }
+        return k === 'UP';
+      },
+      click: function (tg) { var n = tg; while (n && n !== el) { if (n === secEl) { setZone('sec'); return sections.click(tg); } if (n === rowsEl) { setZone('rows'); return rows.click(tg); } n = n.parentNode; } }
+    };
+  };
+})(this);

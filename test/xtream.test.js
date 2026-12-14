@@ -7,6 +7,13 @@ assert.strictEqual(XT.streamUrl(src, 'live', '5'), 'http://prov.example:8080/liv
 assert.strictEqual(XT.streamUrl(src, 'movie', '9', 'mkv'), 'http://prov.example:8080/movie/demo%20user/p%26ss/9.mkv');
 assert.strictEqual(XT.streamUrl(src, 'episode', '3', '../../x'), 'http://prov.example:8080/series/demo%20user/p%26ss/3.mp4');
 
+// Catch-up URL uses the provider's wall-clock time
+var at = Date.UTC(2024, 6, 1, 18, 30); // 18:30 UTC = 20:30 in Cairo (UTC+3 in July 2024)
+var wall = XT.serverWall(at, 'Africa/Cairo');
+assert.strictEqual(wall.getUTCHours(), 21);
+assert.strictEqual(XT.serverWall(at, 'Not/AZone').getUTCHours(), 18);
+assert.strictEqual(XT.timeshiftUrl(src, '5', XT.serverWall(at, 'UTC'), 60), 'http://prov.example:8080/timeshift/demo%20user/p%26ss/60/2024-07-01:18-30/5.ts');
+
 // Auth normalization
 assert.strictEqual(XT.normalizeAuth({ user_info: { auth: 0 } }).error, 'auth_failed');
 assert.strictEqual(XT.normalizeAuth({ user_info: { auth: 1, status: 'Expired' } }).error, 'account_expired');

@@ -1,101 +1,46 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=1920, height=1080">
   <title>I.tv</title>
   <link rel="stylesheet" href="css/app.css">
+  <!-- Samsung Tizen product APIs (AVPlay). Ignored elsewhere: the path does not resolve outside Tizen. -->
+  <script src="$WEBAPIS/webapis/webapis.js"></script>
 </head>
 <body>
-  <!-- Home: groups + channels + preview -->
-  <div id="home" class="screen">
-    <header class="topbar">
-      <div class="brand">I<span>.</span>tv</div>
-      <div id="clock" class="clock"></div>
-    </header>
-    <div class="columns">
-      <nav id="groups" class="col groups" aria-label="Groups"></nav>
-      <section class="col channels">
-        <div id="channelHeader" class="col-title"></div>
-        <ul id="channels" class="list"></ul>
-      </section>
-      <aside class="col preview">
-        <div class="preview-frame">
-          <video id="previewVideo" muted playsinline></video>
-          <div id="previewEmpty" class="preview-empty">Select a channel</div>
-        </div>
-        <div id="previewInfo" class="preview-info"></div>
-        <div class="hints">
-          <span><b>OK</b> Watch</span>
-          <span><i class="k yellow"></i> Favorite</span>
-          <span><i class="k red"></i> Settings</span>
-          <span><b>Back</b> Exit</span>
-        </div>
-      </aside>
-    </div>
-  </div>
+  <!-- One shared video surface: HTML5 <video> on webOS/browsers, AVPlay <object> on Tizen. -->
+  <video id="video" class="video" playsinline></video>
+  <object id="avplay" class="video" type="application/avplayer" style="display:none"></object>
 
-  <!-- Fullscreen player -->
-  <div id="player" class="screen hidden">
-    <video id="video" playsinline></video>
-    <div id="osd" class="osd">
-      <div class="osd-num" id="osdNum"></div>
-      <img id="osdLogo" class="osd-logo" alt="">
-      <div class="osd-text">
-        <div class="osd-name" id="osdName"></div>
-        <div class="osd-group" id="osdGroup"></div>
-      </div>
-      <div class="osd-status" id="osdStatus"></div>
-    </div>
-    <div id="numEntry" class="num-entry hidden"></div>
-  </div>
+  <nav id="rail" class="rail hidden" aria-label="Main"></nav>
+  <main id="stage" class="stage"></main>
 
-  <!-- Settings -->
-  <div id="settings" class="screen hidden">
-    <div class="panel">
-      <h1>Playlist settings</h1>
-      <div class="tabs">
-        <button class="focusable tab" data-mode="m3u">M3U link</button>
-        <button class="focusable tab" data-mode="xtream">Xtream Codes</button>
-      </div>
-      <div id="formM3u" class="form">
-        <label>Playlist URL (.m3u / .m3u8)</label>
-        <input id="m3uUrl" class="focusable" type="url" placeholder="http://example.com/playlist.m3u">
-      </div>
-      <div id="formXtream" class="form hidden">
-        <label>Server (http://host:port)</label>
-        <input id="xtServer" class="focusable" type="url" placeholder="http://provider.com:8080">
-        <label>Username</label>
-        <input id="xtUser" class="focusable" type="text">
-        <label>Password</label>
-        <input id="xtPass" class="focusable" type="password">
-      </div>
-      <div class="actions">
-        <button id="btnSave" class="focusable primary">Save &amp; load</button>
-        <button id="btnDemo" class="focusable">Load demo channels</button>
-        <button id="btnCancel" class="focusable">Cancel</button>
-      </div>
-      <div id="settingsMsg" class="msg"></div>
-    </div>
-  </div>
+  <div id="numEntry" class="num-entry"></div>
+  <div id="toast" class="toast" role="status"></div>
+  <div id="busy" class="busy"><div class="spinner"></div><div id="busyText"></div></div>
 
-  <!-- Search -->
-  <div id="search" class="screen hidden">
-    <div class="panel">
-      <h1>Search channels</h1>
-      <input id="searchInput" class="focusable" type="text" placeholder="Channel name">
-      <div class="actions">
-        <button id="btnSearch" class="focusable primary">Search</button>
-        <button id="btnSearchCancel" class="focusable">Cancel</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="toast" class="toast hidden"></div>
-  <div id="loading" class="loading hidden"><div class="spinner"></div><div id="loadingText">Loading playlist…</div></div>
-
+  <script src="js/core/util.js"></script>
   <script src="js/m3u.js"></script>
   <script src="js/storage.js"></script>
+  <script src="js/core/xtream.js"></script>
+  <script src="js/core/xmltv.js"></script>
+  <script src="js/core/catalog.js"></script>
+  <script src="js/core/library.js"></script>
+  <script src="js/core/recommend.js"></script>
+  <script src="js/core/sources.js"></script>
+  <script src="js/player/engine.js"></script>
+  <script src="js/player/html5.js"></script>
+  <script src="js/player/avplay.js"></script>
+  <script src="js/platform.js"></script>
+  <script src="js/ui/i18n.js"></script>
+  <script src="js/ui/dom.js"></script>
+  <script src="js/ui/components.js"></script>
+  <script src="js/ui/screens-browse.js"></script>
+  <script src="js/ui/screen-detail.js"></script>
+  <script src="js/ui/screen-live.js"></script>
+  <script src="js/ui/screen-player.js"></script>
+  <script src="js/ui/screen-settings.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
