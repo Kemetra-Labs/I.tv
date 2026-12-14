@@ -270,11 +270,14 @@
   /* ---------------- TV guide grid ---------------- */
   var PX_PER_MIN = 11, SPAN_MIN = 120, ROWS = 8, ROW_H = 92, SLOT = 30 * 60000;
 
+  var GUIDE_PIP_LTR = { x: 1456, y: 24, w: 384, h: 216 }, GUIDE_PIP_RTL = { x: 80, y: 24, w: 384, h: 216 };
   ITV.screens.guide = function (app) {
     var el = D.h('div', 'scr scr-guide');
     var top = D.h('div', 'guide-top');
     var grid = D.h('div', 'guide-grid');
-    el.appendChild(top); el.appendChild(grid);
+    // Opened from the player, the channel keeps playing in a small window in the top corner.
+    var pipEl = D.h('div', 'guide-pip'), pip = false;
+    el.appendChild(pipEl); el.appendChild(top); el.appendChild(grid);
     el.appendChild(D.hints([['ok', t('common.play')], ['yellow', t('hint.now')], ['blue', t('common.close')]]));
     var channels = [], ci = 0, focusTime = 0, winStart = 0, tick = null;
 
@@ -367,11 +370,20 @@
       el: el, guideAware: true,
       enter: function (params, isBack) {
         if (!isBack) { channels = params.channels || app.catalog.kinds.live; ci = params.index || 0; focusTime = Date.now(); winStart = Math.floor(focusTime / SLOT) * SLOT; }
+        var E = app.engine;
+        pip = !!(params && params.pip) && E.state !== 'idle' && E.state !== 'error';
+        el.className = el.className.replace(/ ?\bpip\b/g, '') + (pip ? ' pip' : '');
+        if (pip) E.setRect(ITV.i18n.rtl() ? GUIDE_PIP_RTL : GUIDE_PIP_LTR);
         render();
         // Keep the now line and past/live shading current while the guide stays open.
         clearInterval(tick); tick = setInterval(render, 60000);
       },
-      leave: function () { clearInterval(tick); tick = null; },
+      leave: function (next) {
+        clearInterval(tick); tick = null;
+        // Back to the player (or a new channel from here) keeps the stream; anywhere else stops it.
+        if (pip && next !== 'player') app.engine.stop();
+        pip = false;
+      },
       dataChanged: function () { if (app.top() && app.top().name === 'guide') render(); },
       key: function (k) {
         var d = UI.hdir(k);

@@ -116,3 +116,32 @@ test('reminders and previous channel', function () {
   // Startup preference defaults to Home and survives import type checks
   assert.strictEqual(lib.pref('startup'), 'home');
 });
+
+test('parental PIN and Home rows', function () {
+  var store = S.makeStore(S.memoryLs());
+  var lib = new L.Library(store, 'default');
+  assert.strictEqual(lib.hasPin(), false);
+  assert.strictEqual(lib.checkPin('0000'), true); // no PIN: everything is open
+  lib.setPin('1234');
+  assert(lib.hasPin());
+  assert.strictEqual(lib.checkPin('1234'), true);
+  assert.strictEqual(lib.checkPin('4321'), false);
+  assert.notStrictEqual(lib.pref('pinHash'), '1234'); // never stored in clear
+  // Never exported, and an import cannot set or clear it
+  var code = lib.exportPrefs();
+  assert.strictEqual(JSON.parse(code).prefs.pinHash, undefined);
+  var lib2 = new L.Library(S.makeStore(S.memoryLs()), 'default');
+  lib2.importPrefs(JSON.stringify({ v: 1, prefs: { pinHash: 'abc', hideAdult: false } }));
+  assert.strictEqual(lib2.hasPin(), false);
+  lib.importPrefs(JSON.stringify({ v: 1, prefs: { pinHash: '' } }));
+  assert(lib.checkPin('1234') && !lib.checkPin('1111'));
+  lib.setPin('');
+  assert.strictEqual(lib.hasPin(), false);
+  // Home rows
+  assert.strictEqual(lib.isHomeRowHidden('movies'), false);
+  assert.strictEqual(lib.toggleHomeRow('movies'), true);
+  lib.toggleHomeRow('series');
+  assert(lib.isHomeRowHidden('movies') && lib.isHomeRowHidden('series') && !lib.isHomeRowHidden('live'));
+  assert.strictEqual(lib.toggleHomeRow('movies'), false);
+  assert.strictEqual(lib.pref('homeHidden'), 'series');
+});

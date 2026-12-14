@@ -34,7 +34,7 @@
     if (this.box) { this.el.removeChild(this.box); this.box = null; }
     if (this.logo) { this.el.removeChild(this.logo); this.logo = null; }
     if (!item) { this.setBg(''); return; }
-    this.setBg(U.safeUrl(item.backdrop || (item.kind !== 'live' ? item.logo : '')) || '');
+    this.setBg(U.safeUrl(item.backdrop ? U.artUrl(item.backdrop, 'w1280') : item.kind !== 'live' ? U.artUrl(item.logo, 'w780') : '') || '');
     var box = this.box = D.h('div', 'hero-text');
     // The kind is a label; the provider's category keeps its own case.
     var kind = D.h('div', 'hero-kind');
@@ -67,6 +67,7 @@
 
   // Standard key actions on a focused card.
   function cardKey(app, k, item) {
+    item = item && item._ch || item; // an "On TV" programme card acts on its channel
     if (k === 'YELLOW') { app.toggleFavorite(item); return 'refresh'; }
     if (k === 'BLUE') { app.toggleWatchlist(item); return 'refresh'; }
     return false;
@@ -127,22 +128,27 @@
     var h = app.hidden();
     return list.filter(function (it) { return !ITV.catalog.isHidden(it, h); });
   }
+  // Lists kept by id (favorites, history, Continue Watching) skip hidden titles and hidden series.
+  function unblocked(app, list) {
+    var h = app.hidden();
+    return list.filter(function (it) { return !app.isBlocked(it, h); });
+  }
   function progressFn(app) { return function (it) { return app.lib.percent(it.id); }; }
 
   /* ---------------- Home ---------------- */
   function homeRows(app) {
     var C = app.catalog, L = app.lib, rows = [];
     var sub = function (it) { return app.subtitleFor(it); };
-    var cw = app.continueItems();
+    var cw = unblocked(app, app.continueItems());
     rows.push({ id: 'continue', title: t('row.continue'), type: 'wide', items: cw, progress: progressFn(app), sub: sub,
       onSelect: function (it) { app.openItem(it, { direct: true }); } });
-    rows.push({ id: 'recentLive', title: t('row.recentLive'), type: 'wide', items: byIds(app, L.recentLiveIds()).slice(0, 20), sub: sub });
-    var favs = byIds(app, L.favoriteIds());
+    rows.push({ id: 'recentLive', title: t('row.recentLive'), type: 'wide', items: unblocked(app, byIds(app, L.recentLiveIds())).slice(0, 20), sub: sub });
+    var favs = unblocked(app, byIds(app, L.favoriteIds()));
     rows.push({ id: 'favs', title: t('row.favorites'), type: 'wide', items: favs, sub: sub });
     var sug = ITV.recommend.suggest(C, L, { limit: 20, hideAdult: L.pref('hideAdult') });
     rows.push({ id: 'suggest', title: t('row.suggest'), type: 'poster', items: sug.map(function (s) { return s.item; }),
       heroNote: function (it) { for (var i = 0; i < sug.length; i++) if (sug[i].item === it) return t('row.because', { g: sug[i].reason }); return null; } });
-    rows.push({ id: 'watchlist', title: t('row.watchlist'), type: 'poster', items: byIds(app, L.watchlistIds()) });
+    rows.push({ id: 'watchlist', title: t('row.watchlist'), type: 'poster', items: unblocked(app, byIds(app, L.watchlistIds())) });
     rows.push({ id: 'newMovies', title: t('row.recentMovies'), type: 'poster', items: visible(app, C.recentlyAdded('movie', 30)) });
     rows.push({ id: 'newSeries', title: t('row.recentSeries'), type: 'poster', items: visible(app, C.recentlyAdded('series', 30)) });
     ['sports', 'news', 'kids'].forEach(function (topic) {
@@ -152,25 +158,27 @@
     rows.push({ id: 'movies', title: t('row.movies'), type: 'poster', items: visible(app, C.kinds.movie).slice(0, 40) });
     rows.push({ id: 'series', title: t('row.series'), type: 'poster', items: visible(app, C.kinds.series).slice(0, 40) });
     rows.push({ id: 'live', title: t('row.live'), type: 'wide', items: visible(app, C.kinds.live).slice(0, 40), sub: sub });
-    return rows;
+    return rows.filter(function (r) { return !L.isHomeRowHidden(r.id); });
   }
   ITV.screens.home = function (app) {
-    return rowsScreen(app, 'scr-home', homeRows, { emptyAction: function () { app.go('settings'); } });
+    return rowsScreen(app, 'scr-home', homeRows, { emptyAction: function () { app.go('settings'); },
+      empty: function () { return app.catalog.count() ? t('empty.homeHidden') : t('empty.noSource'); } });
   };
 
   /* ---------------- My List ---------------- */
   ITV.screens.mylist = function (app) {
     return rowsScreen(app, 'scr-mylist', function () {
-      var L = app.lib, favs = byIds(app, L.favoriteIds());
+      var L = app.lib, favs = unblocked(app, byIds(app, L.favoriteIds()));
       var hist = [], seen = {};
       L.history().forEach(function (h) {
         var it = app.catalog.get(h.kind === 'episode' && h.seriesId ? h.seriesId : h.id);
         if (it && !seen[it.id]) { seen[it.id] = 1; hist.push(it); }
       });
+      hist = unblocked(app, hist);
       return [
-        { id: 'continue', title: t('row.continue'), type: 'wide', items: app.continueItems(), progress: progressFn(app), sub: function (it) { return app.subtitleFor(it); },
+        { id: 'continue', title: t('row.continue'), type: 'wide', items: unblocked(app, app.continueItems()), progress: progressFn(app), sub: function (it) { return app.subtitleFor(it); },
           onSelect: function (it) { app.openItem(it, { direct: true }); } },
-        { id: 'watchlist', title: t('row.watchlist'), type: 'poster', items: byIds(app, L.watchlistIds()) },
+        { id: 'watchlist', title: t('row.watchlist'), type: 'poster', items: unblocked(app, byIds(app, L.watchlistIds())) },
         { id: 'favLive', title: t('row.favorites') + ' · ' + t('nav.live'), type: 'wide', items: favs.filter(function (i) { return i.kind === 'live'; }), sub: function (it) { return app.subtitleFor(it); } },
         { id: 'favOther', title: t('row.favorites'), type: 'poster', items: favs.filter(function (i) { return i.kind !== 'live'; }) },
         { id: 'history', title: t('row.history'), type: 'poster', items: hist.slice(0, 60) }
@@ -295,6 +303,37 @@
   ITV.screens.series = function (app) { return browseScreen(app, 'series'); };
 
   /* ---------------- Search ---------------- */
+  // Guide channel id -> visible channel, built once per guide and channel list.
+  var guideIndex = { guide: null, live: null, sig: '', map: null };
+  function channelsByGuideKey(app) {
+    var live = app.catalog.kinds.live, h = app.hidden(), sig = JSON.stringify(h);
+    if (guideIndex.guide !== app.guide || guideIndex.live !== live || guideIndex.sig !== sig) {
+      var map = {};
+      live.forEach(function (ch) {
+        if (ITV.catalog.isHidden(ch, h)) return;
+        var key = app.guide.resolve(ch);
+        if (key && !map[key]) map[key] = ch;
+      });
+      guideIndex = { guide: app.guide, live: live, sig: sig, map: map };
+    }
+    return guideIndex.map;
+  }
+  // Programmes on now or in the next 24 hours whose title matches q, as cards for their channels.
+  function onTvItems(app, q) {
+    if (!q || !app.guide || app.guide.isEmpty()) return [];
+    var now = Date.now(), map = channelsByGuideKey(app), out = [];
+    app.guide.search(q, now, now + 24 * 3600000, 80).forEach(function (r) {
+      var ch = map[r.key];
+      if (!ch || out.length >= 30) return;
+      out.push({ id: ch.id, kind: 'live', title: r.prog.title, logo: ch.logo, num: ch.num, _ch: ch, _prog: r.prog });
+    });
+    return out;
+  }
+  function onTvSub(it) {
+    var p = it._prog, now = Date.now();
+    return (p.start <= now ? t('hint.now') : U.formatTime(p.start)) + '  \u00B7  ' + it._ch.title;
+  }
+
   ITV.screens.search = function (app) {
     var el = D.h('div', 'scr scr-search');
     var left = D.h('div', 'search-left');
@@ -312,14 +351,17 @@
     var rows = new UI.Rows(rowsEl, { lib: app.lib, onSelect: function (it) { app.openItem(it); } });
     var run = U.debounce(function (q) {
       var res = app.catalog.search(q, { limit: 300, hidden: app.hidden() });
+      var onTv = onTvItems(app, q);
       var live = [], mov = [], ser = [];
       res.forEach(function (it) { (it.kind === 'live' ? live : it.kind === 'movie' ? mov : ser).push(it); });
       rows.setRows([
         { id: 'l', title: t('nav.live'), type: 'wide', items: live, sub: function (it) { return app.subtitleFor(it); } },
         { id: 'm', title: t('nav.movies'), type: 'poster', items: mov },
-        { id: 's', title: t('nav.series'), type: 'poster', items: ser }
+        { id: 's', title: t('nav.series'), type: 'poster', items: ser },
+        { id: 'tv', title: t('search.onTv'), type: 'wide', items: onTv, sub: onTvSub,
+          onSelect: function (it) { ITV.programmeCard(app, it._ch, it._prog, { context: app.visibleLive(), onChange: function () { rows.refreshCards(); } }); } }
       ]);
-      msg.textContent = !q ? t('search.hint') : res.length ? '' : t('search.none', { q: q });
+      msg.textContent = !q ? t('search.hint') : res.length || onTv.length ? '' : t('search.none', { q: q });
       D.dirAuto(msg, msg.textContent);
     }, 300);
     var kb = new UI.Keyboard(kbEl, { layout: ITV.i18n.current() === 'ar' ? 'ar' : 'en', onChange: function (txt) { field.textContent = txt; D.dirAuto(field, txt); run(txt); } });
@@ -330,7 +372,7 @@
       kb.setText(kb.text + String.fromCharCode(e.charCode)); field.textContent = kb.text; run(kb.text);
     });
     return {
-      el: el,
+      el: el, guideAware: true,
       enter: function (p, isBack) { if ((!isBack || stale) && kb.text) run(kb.text); stale = false; setZone(isBack && !rows.isEmpty() ? 'rows' : 'kb'); },
       focus: function () { setZone(zone); }, blur: function () { kb.setFocused(false); rows.setFocused(false); },
       dataChanged: function () { if (!el.className.match(/hidden/)) run(kb.text); else stale = true; },

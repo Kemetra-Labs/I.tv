@@ -37,3 +37,22 @@ test('xmltv', function () {
   assert.strictEqual(X.decode('&#128250;'), '\uD83D\uDCFA');
   console.log('xmltv tests passed');
 });
+
+test('guide search', function () {
+  var t0 = Date.UTC(2024, 0, 31, 18, 0), H = 3600000;
+  var g = new X.Guide({ channels: { a: { name: 'Sport' }, b: { name: 'News' } }, programmes: {
+    a: [{ start: t0, stop: t0 + H, title: 'Real Madrid v Barcelona' }, { start: t0 + H, stop: t0 + 2 * H, title: 'Match of the Day' }],
+    b: [{ start: t0 - 2 * H, stop: t0 - H, title: 'Morning News' }, { start: t0 + 30 * 60000, stop: t0 + H, title: 'نشرة الأخبار' }]
+  } });
+  // Every word must match, case and accents ignored; ended programmes are outside the window.
+  assert.deepStrictEqual(g.search('real BARCELONA', t0, t0 + 24 * H).map(function (r) { return r.key; }), ['a']);
+  assert.strictEqual(g.search('news', t0, t0 + 24 * H).length, 0);
+  assert.strictEqual(g.search('news', t0 - 3 * H, t0 + 24 * H)[0].prog.title, 'Morning News');
+  // Arabic normalization (alef variants)
+  assert.strictEqual(g.search('الاخبار', t0, t0 + 24 * H)[0].key, 'b');
+  // Soonest first, limited
+  var all = g.search('a', t0 - 3 * H, t0 + 24 * H);
+  for (var i = 1; i < all.length; i++) assert(all[i - 1].prog.start <= all[i].prog.start);
+  assert.strictEqual(g.search('a', t0 - 3 * H, t0 + 24 * H, 1).length, 1);
+  assert.strictEqual(g.search('   ', t0, t0 + H).length, 0);
+});

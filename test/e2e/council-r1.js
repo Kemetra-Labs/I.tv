@@ -50,7 +50,12 @@ const KEYS = { LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', UP: 'ArrowUp', DOWN: 'Arr
   check('searchBackReturns', (await top()) === 'live');
   // Guide: OK on a future programme opens the details card; Remind me sets a reminder
   await press('BLUE'); await p.waitForTimeout(500);
-  await press('RIGHT', 3); await press('OK'); await p.waitForTimeout(300);
+  // Move to a future programme (channels have gaps in the fixture guide, and OK on a gap plays the channel).
+  for (let i = 0; i < 10; i++) {
+    await press('RIGHT');
+    if (await ev(() => { var f = document.querySelector('.guide-prog.focused'); return !!f && !/\b(none|live|past)\b/.test(f.className); })) break;
+  }
+  await press('OK'); await p.waitForTimeout(300);
   r.cardItems = await ev(() => Array.prototype.map.call(document.querySelectorAll('.modal .mitem-label'), e => e.textContent));
   check('cardHasRemind', r.cardItems.some(x => /Remind me/.test(x)));
   await press('OK'); await p.waitForTimeout(200); // Remind me is focused first

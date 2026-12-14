@@ -210,7 +210,16 @@
   app.play = function (item, opts) {
     opts = opts || {};
     if (!item || !item.url) { app.toast(t('detail.unavailable')); return; }
-    if (item.kind === 'live') app.liveContext = opts.context || app.liveContext || app.visibleLive();
+    // A hidden or adult title reached some other way (a reminder, a link, an old list) needs the PIN.
+    if (!opts.pinned && app.lib.hasPin() && app.isBlocked(item)) {
+      app.requirePin(function () { app.play(item, U.extend(U.extend({}, opts), { pinned: true })); });
+      return;
+    }
+    if (item.kind === 'live') {
+      // Zapping and the channel list never reach hidden channels, even from a list kept from earlier.
+      var h = app.hidden();
+      app.liveContext = (opts.context || app.liveContext || app.visibleLive()).filter(function (c) { return c === item || !app.isBlocked(c, h); });
+    }
     var startAt = opts.startAt != null ? opts.startAt : (opts.restart ? 0 : app.lib.resumePosition(item.id));
     app.lib.addHistory(item);
     app.go('player', { item: item, startAt: startAt, urls: opts.urls, catchup: opts.catchup });
@@ -298,6 +307,11 @@
     return out;
   };
   app.isHidden = function (it, h) { return ITV.catalog.isHidden(it, h || app.hidden()); };
+  // Hidden itself, or an episode of a hidden series (Continue Watching keeps episodes by id).
+  app.isBlocked = function (it, h) {
+    h = h || app.hidden();
+    return !!it && (ITV.catalog.isHidden(it, h) || !!(it.seriesId && ITV.catalog.isHidden(app.catalog.get(it.seriesId), h)));
+  };
   // Live channels the user can see: zapping and number entry never reach hidden or adult ones.
   app.visibleLive = function () { var h = app.hidden(); return app.catalog.kinds.live.filter(function (c) { return !ITV.catalog.isHidden(c, h); }); };
 
@@ -434,7 +448,74 @@
 
   // One step per 150 ms: a free-spinning wheel must not zap through a dozen channels.
   var lastWheel = 0;
+  // Magic Remote pointer: hovering moves focus (rail included); a click then selects.
+  var overAt = { x: -1, y: -1 };
+  function onOver(e) {
+    if (!UI.pointer.recent() || UI.modalOpen()) return;
+    if (e.clientX === overAt.x && e.clientY === overAt.y) return;
+    overAt.x = e.clientX; overAt.y = e.clientY;
+    var tgt = e.target, rail = $('rail'), n = tgt;
+    while (n && n !== document.body) {
+      if (n === rail) {
+        var x = tgt; while (x && x !== rail && !(x.getAttribute && x.getAttribute('data-i'))) x = x.parentNode;
+        if (x && x !== rail && app.top() && app.top().root) {
+          app.railIdx = +x.getAttribute('data-i');
+          if (app.zone !== 'rail') { app.zone = 'rail'; var c = app.top(); if (c && c.blur) c.blur(); renderRail(); } else moveRailFocus();
+        }
+        return;
+      }
+      n = n.parentNode;
+    }
+    var cur = app.top();
+    if (!cur || !cur.click || cur.name === 'player' || cur.name === 'source') return;
+    if (app.zone === 'rail') focusContent();
+    UI.pointer.hovering = true;
+    try { cur.click(tgt); } finally { UI.pointer.hovering = false; }
+  }
+
   function onWheel(e) { var n = Date.now(); if (n - lastWheel < 150) return; lastWheel = n; dispatch(e.deltaY > 0 ? 'DOWN' : 'UP'); }
+
+  /* ---------------- parental PIN ---------------- */
+  // requirePin(fn): runs fn at once without a PIN, or after the right PIN. One unlock lasts 5 minutes.
+  var PIN_UNLOCK_MS = 5 * 60000, PIN_TRIES = 5, PIN_LOCK_MS = 60000;
+  app.requirePin = function (fn) {
+    if (!app.lib.hasPin() || Date.now() - (app.pinOkAt || 0) < PIN_UNLOCK_MS) return fn();
+    UI.pin({ title: t('pin.enter'), onEnter: function (code) {
+      var now = Date.now();
+      // The lock survives a restart, so closing the app does not reset the count of wrong tries.
+      if (now < (app.store.get('pinLock') || 0)) return t('pin.locked');
+      if (!app.lib.checkPin(code)) {
+        var fails = (app.store.get('pinFails') || 0) + 1; // kept across restarts, like the lock
+        if (fails >= PIN_TRIES) { app.store.set('pinFails', 0); app.store.set('pinLock', now + PIN_LOCK_MS); return t('pin.locked'); }
+        app.store.set('pinFails', fails);
+        return false;
+      }
+      app.store.set('pinFails', 0);
+      app.pinOkAt = now;
+      setTimeout(fn, 0);
+      return true;
+    } });
+  };
+
+  /* ---------------- sleep timer ---------------- */
+  // Stops playback and closes the app at the chosen time; a minute before, offers to keep watching.
+  var sleepTimers = {};
+  app.sleepAt = 0;
+  app.setSleep = function (minutes) {
+    clearTimeout(sleepTimers.warn); clearTimeout(sleepTimers.end);
+    app.sleepAt = minutes ? Date.now() + minutes * 60000 : 0;
+    if (!minutes) return;
+    sleepTimers.warn = setTimeout(function () {
+      if (UI.modalOpen()) { app.toast(t('sleep.soon')); return; } // never replace a dialog in use
+      UI.confirm(t('sleep.soon'), function () { app.setSleep(0); app.toast(t('sleep.cancelled')); }, t('sleep.keep'));
+    }, Math.max(0, minutes * 60000 - 60000));
+    sleepTimers.end = setTimeout(function () {
+      app.sleepAt = 0;
+      if (UI.modalOpen()) UI.closeModal();
+      app.lib.flush(); app.engine.stop(); P.exit();
+    }, minutes * 60000);
+  };
+  app.sleepLeft = function () { return app.sleepAt ? Math.max(1, Math.round((app.sleepAt - Date.now()) / 60000)) : 0; };
 
   /* ---------------- reminders & background upkeep ---------------- */
   // Offer to switch when a reminded programme starts (checked every 20 s and on resume).
@@ -494,6 +575,7 @@
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('click', onClick);
     document.addEventListener('wheel', onWheel);
+    document.addEventListener('mouseover', onOver);
     P.lifecycle(function () {
       app.engine.suspend();
       app.lib.flush();

@@ -60,7 +60,7 @@
     function renderInfo() {
       D.clear(info); D.clear(poster);
       poster.appendChild(D.art(item.logo, item.title, 'art-poster'));
-      var url = U.safeUrl(item.backdrop || item.logo);
+      var url = U.safeUrl(item.backdrop ? U.artUrl(item.backdrop, 'w1280') : U.artUrl(item.logo, 'w780'));
       bg.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : 'none';
       info.appendChild(D.dirAuto(D.h('div', 'detail-title', item.title), item.title));
       var meta = [];

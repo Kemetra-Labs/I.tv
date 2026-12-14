@@ -16,4 +16,5 @@ SHOTS=/tmp/shots node test/e2e/walkthrough.js en                 # screenshots o
 SHOTS=/tmp/shots node test/e2e/playback.js                       # resume, restart, next episode, errors, preview
 node test/e2e/review-fixes.js                                   # exit confirm, guide<->player, continue watching, RTL seek
 node test/e2e/council-r1.js                                    # CH+ direction, number+OK, last channel, Search overlay, reminders, exit focus
+node test/e2e/council-r2.js [en|ar]                             # channel list over video, guide corner window, sleep timer, PIN, On TV search, Home rows, hover
 ```

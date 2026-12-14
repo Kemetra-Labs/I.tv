@@ -7,6 +7,17 @@
   'use strict';
   var ITV = root.ITV, U = ITV.util, D = ITV.dom;
   function rtl() { return ITV.i18n.rtl(); }
+  // Set while a pointer hover (Magic Remote) is dispatched: click() then only moves focus, so one
+  // press on the focused item selects it, as LG's pointer convention expects.
+  var pointer = { hovering: false, moved: 0, x: -1, y: -1 };
+  // A hover counts only right after the pointer really moved: Chromium also fires mouseover when
+  // content scrolls under a resting (or hidden) pointer, which must not steal remote focus.
+  pointer.recent = function () { return Date.now() - pointer.moved < 1500; };
+  if (typeof document !== 'undefined') document.addEventListener('mousemove', function (e) {
+    if (e.clientX === pointer.x && e.clientY === pointer.y) return;
+    pointer.x = e.clientX; pointer.y = e.clientY; pointer.moved = Date.now();
+  }, true);
+  function selectOrFocus(self) { return pointer.hovering ? true : self.key('OK'); }
   // +1 / -1 for the horizontal direction a key means, respecting RTL layouts.
   function hdir(k) { if (k !== 'LEFT' && k !== 'RIGHT') return 0; var d = k === 'RIGHT' ? 1 : -1; return rtl() ? -d : d; }
 
@@ -72,7 +83,8 @@
       this.track.appendChild(el);
       re = this.rowEls[i] = { el: el, strip: strip, cards: {} };
     }
-    var lo = Math.max(0, row.c - WIN_BEFORE), hi = Math.min(row.items.length - 1, row.c + WIN_AFTER);
+    var sc = row.sc != null ? row.sc : Math.max(0, row.c - 1); // a pointer focus keeps the strip where it is
+    var lo = Math.max(0, Math.min(row.c, sc) - WIN_BEFORE), hi = Math.min(row.items.length - 1, Math.max(row.c, sc + 1) + WIN_AFTER);
     for (var k in re.cards) if (re.cards.hasOwnProperty(k) && (+k < lo || +k > hi)) { D.release(re.cards[k]); re.strip.removeChild(re.cards[k]); delete re.cards[k]; }
     var side = rtl() ? 'right' : 'left';
     for (var c = lo; c <= hi; c++) {
@@ -86,7 +98,7 @@
       }
       re.cards[c].className = re.cards[c].className.replace(/ focused/g, '') + (this.focused && i === this.r && c === row.c ? ' focused' : '');
     }
-    var shift = Math.max(0, row.c - 1) * pitch * (rtl() ? 1 : -1);
+    var shift = sc * pitch * (rtl() ? 1 : -1);
     re.strip.style.transform = 'translate(' + shift + 'px,0)';
     re.strip.style.webkitTransform = re.strip.style.transform;
     re.el.className = 'row row-' + type + (i === this.r && this.focused ? ' row-active' : '');
@@ -101,7 +113,7 @@
     if (d) {
       var c = row.c + d;
       if (c < 0 || c >= row.items.length) return d < 0 ? false : true;
-      row.c = c; this.renderRow(this.r); this.notify();
+      row.c = c; row.sc = null; this.renderRow(this.r); this.notify();
       return true;
     }
     if (k === 'UP' || k === 'DOWN') {
@@ -122,12 +134,15 @@
 
   // Pointer (Magic Remote / mouse): click a card to focus it, click again to select.
   Rows.prototype.click = function (target) {
-    while (target && target !== this.el && !target.getAttribute('data-c')) target = target.parentNode;
-    if (!target || target === this.el) return false;
+    while (target && target !== this.el && !(target.getAttribute && target.getAttribute('data-c'))) target = target.parentNode;
+    if (!target || target === this.el || !target.getAttribute) return false;
     var c = +target.getAttribute('data-c');
     for (var i in this.rowEls) if (this.rowEls.hasOwnProperty(i) && this.rowEls[i].cards[c] === target) {
       var row = this.rows[+i];
-      if (+i === this.r && row.c === c) return this.key('OK');
+      if (+i === this.r && row.c === c) return selectOrFocus(this);
+      // Hovering never scrolls: moving the content under a still pointer would focus another card.
+      if (pointer.hovering && +i !== this.r) return true;
+      if (row.sc == null) row.sc = Math.max(0, row.c - 1);
       this.r = +i; row.c = c; this.render(); this.notify();
       return true;
     }
@@ -199,10 +214,12 @@
   };
   Grid.prototype.notify = function () { if (this.o.onFocus) this.o.onFocus(this.current()); };
   Grid.prototype.click = function (t) {
-    while (t && t !== this.el && !t.getAttribute('data-i')) t = t.parentNode;
-    if (!t || t === this.el) return false;
+    while (t && t !== this.el && !(t.getAttribute && t.getAttribute('data-i'))) t = t.parentNode;
+    if (!t || t === this.el || !t.getAttribute) return false;
     var i = +t.getAttribute('data-i');
-    if (i === this.i) return this.key('OK');
+    if (i === this.i) return selectOrFocus(this);
+    var top = function (g, n) { return Math.max(0, Math.floor(n / g.cols) - 1); };
+    if (pointer.hovering && top(this, i) !== top(this, this.i)) return true; // hovering never scrolls
     this.i = i; this.render(); this.notify(); return true;
   };
 
@@ -218,12 +235,16 @@
     this.el.className += ' vlist';
   }
   VList.prototype.setItems = function (items, idx) {
+    this.hold = null;
     this.items = items || [];
     this.i = U.clamp(idx || 0, 0, Math.max(0, this.items.length - 1));
     this.render();
   };
   VList.prototype.current = function () { return this.items[this.i] || null; };
   VList.prototype.windowStart = function () {
+    // A pointer focus keeps the rows where they are while the focus stays inside them.
+    if (this.hold != null && this.i >= this.hold && this.i < this.hold + this.visible) return this.hold;
+    this.hold = null;
     return U.clamp(this.i - Math.floor(this.visible / 2), 0, Math.max(0, this.items.length - this.visible));
   };
   VList.prototype.render = function () {
@@ -246,7 +267,10 @@
       sb.appendChild(th); this.el.appendChild(sb);
     }
   };
-  VList.prototype.setFocused = function (f) { this.focused = f; this.render(); };
+  VList.prototype.setFocused = function (f) {
+    if (this.focused === f && this.drawn && this.drawn.items === this.items) return; // nothing to redraw
+    this.focused = f; this.render();
+  };
   // Moving inside the visible window only moves the focus class: rebuilding every row per key press
   // made each logo fall back to its placeholder until the image decoded again.
   VList.prototype.focusTo = function (i) {
@@ -260,6 +284,7 @@
   };
   VList.prototype.move = function (d) {
     if (!this.items.length) return;
+    this.hold = null;
     var i = U.clamp(this.i + d, 0, this.items.length - 1);
     if (i === this.i) return;
     this.focusTo(i); if (this.o.onFocus) this.o.onFocus(this.current(), this.i);
@@ -275,10 +300,11 @@
     return false;
   };
   VList.prototype.click = function (t) {
-    while (t && t !== this.el && !t.getAttribute('data-i')) t = t.parentNode;
-    if (!t || t === this.el) return false;
+    while (t && t !== this.el && !(t.getAttribute && t.getAttribute('data-i'))) t = t.parentNode;
+    if (!t || t === this.el || !t.getAttribute) return false;
     var i = +t.getAttribute('data-i');
-    if (i === this.i) return this.key('OK');
+    if (i === this.i) return selectOrFocus(this);
+    if (this.drawn) this.hold = this.drawn.start; // pointing never scrolls the list under the pointer
     this.focusTo(i); if (this.o.onFocus) this.o.onFocus(this.current(), this.i); return true;
   };
 
@@ -308,6 +334,7 @@
   Buttons.prototype.click = function (t) {
     var i = t && t.getAttribute && t.getAttribute('data-i');
     if (i == null) return false;
+    if (pointer.hovering) { if (this.i !== +i) { this.i = +i; this.render(); } return true; }
     this.i = +i; this.render(); return this.key('OK');
   };
 
@@ -342,6 +369,62 @@
     list.setItems(opts.items, startIdx);
     modal = { layer: layer, list: list, opts: opts };
     layer.addEventListener('click', function (e) { if (e.target === layer) { close(); if (opts.onClose) opts.onClose(); } else list.click(e.target); });
+    layer.addEventListener('mouseover', function (e) { if (pointer.recent() && e.target !== layer) { pointer.hovering = true; try { list.click(e.target); } finally { pointer.hovering = false; } } });
+  }
+
+  /* ---------------- PIN entry ---------------- */
+  // pin({title, onEnter(pin) -> true to close | false to retry, onCancel}): four digits from the
+  // number keys or an on-screen pad (for remotes without numbers). Digits are shown as dots.
+  var PAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'del'];
+  function pin(opts) {
+    close();
+    var t = ITV.i18n.t, entered = '', at = 0;
+    var layer = D.h('div', 'modal');
+    var box = D.h('div', 'modal-box pin-box');
+    box.appendChild(D.dirAuto(D.h('div', 'modal-title', opts.title), opts.title));
+    var dots = D.h('div', 'pin-dots'), msg = D.h('div', 'pin-msg'), pad = D.h('div', 'pin-pad');
+    box.appendChild(dots); box.appendChild(msg); box.appendChild(pad);
+    layer.appendChild(box);
+    document.body.appendChild(layer);
+    function draw() {
+      D.clear(dots);
+      for (var i = 0; i < 4; i++) dots.appendChild(D.h('span', 'pin-dot' + (i < entered.length ? ' on' : '')));
+      D.clear(pad);
+      for (var j = 0; j < PAD.length; j++) {
+        var k = D.h('div', 'pin-key' + (j === at ? ' focused' : ''), PAD[j] === 'del' ? t('search.del') : PAD[j]);
+        k.setAttribute('data-p', j);
+        pad.appendChild(k);
+      }
+    }
+    function add(d) {
+      if (d === 'del') { entered = entered.slice(0, -1); draw(); return; }
+      if (entered.length >= 4) return;
+      entered += d; msg.textContent = ''; draw();
+      if (entered.length === 4) {
+        var code = entered;
+        setTimeout(function () {
+          if (!modal || modal.layer !== layer) return;
+          var res = opts.onEnter(code); // false: wrong, try again; a string: show it and stay
+          if (res === false || typeof res === 'string') { entered = ''; msg.textContent = typeof res === 'string' ? res : opts.wrongText || t('pin.wrong'); D.dirAuto(msg, msg.textContent); draw(); }
+          else close();
+        }, 120);
+      }
+    }
+    var self = { layer: layer, opts: { onClose: opts.onCancel }, key: function (k) {
+      if (/^D\d$/.test(k)) { add(k.charAt(1)); return true; }
+      var d = k === 'RIGHT' ? 1 : k === 'LEFT' ? -1 : 0; // the pad reads 1–0 left to right in every language
+      if (d) { at = U.clamp(at + d, 0, PAD.length - 1); draw(); return true; }
+      if (k === 'OK') { add(PAD[at]); return true; }
+      if (k === 'RED' || k === 'BLUE') { add('del'); return true; }
+      return true;
+    } };
+    modal = self;
+    layer.addEventListener('click', function (e) {
+      if (e.target === layer) { close(); if (opts.onCancel) opts.onCancel(); return; }
+      var p = e.target.getAttribute && e.target.getAttribute('data-p');
+      if (p != null) { at = +p; add(PAD[at]); }
+    });
+    draw();
   }
   // confirm(text, onYes, yesLabel, opts): opts.safe focuses Cancel first (exit, reset, delete),
   // so a stray extra OK press never confirms a destructive choice.
@@ -355,6 +438,7 @@
   function modalKey(k) {
     if (!modal) return false;
     if (k === 'BACK') { var o = modal.opts; close(); if (o.onClose) o.onClose(); return true; }
+    if (modal.key) return modal.key(k);
     modal.list.key(k);
     return true; // modal swallows every key
   }
@@ -411,10 +495,12 @@
   };
   Keyboard.prototype.click = function (t) {
     if (!t.getAttribute || t.getAttribute('data-r') == null) return false;
-    this.r = +t.getAttribute('data-r'); this.c = +t.getAttribute('data-c'); this.press(); this.render(); return true;
+    this.r = +t.getAttribute('data-r'); this.c = +t.getAttribute('data-c');
+    if (!pointer.hovering) this.press();
+    this.render(); return true;
   };
   Keyboard.prototype.setText = function (s) { this.text = s; };
 
-  ITV.ui = { Rows: Rows, Grid: Grid, VList: VList, Buttons: Buttons, Keyboard: Keyboard, menu: menu, confirm: confirm,
+  ITV.ui = { Rows: Rows, Grid: Grid, VList: VList, Buttons: Buttons, Keyboard: Keyboard, menu: menu, confirm: confirm, pin: pin, pointer: pointer,
     closeModal: close, modalKey: modalKey, modalOpen: isOpen, hdir: hdir };
 })(this);
