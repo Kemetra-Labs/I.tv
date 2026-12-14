@@ -1,0 +1,11 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="ch1" group-title="News",Test Live
+http://localhost:8099/fx/clip.webm
+#EXTINF:-1 group-title="Action",Long Movie (2020)
+http://localhost:8099/fx/movie/u/p/1.webm
+#EXTINF:-1 group-title="Series",Demo Show S01E01
+http://localhost:8099/fx/series/u/p/11.webm
+#EXTINF:-1 group-title="Series",Demo Show S01E02
+http://localhost:8099/fx/series/u/p/12.webm
+#EXTINF:-1 group-title="Broken",Broken Movie
+http://localhost:8099/fx/movie/u/p/404.mp4

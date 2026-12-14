@@ -185,6 +185,23 @@
     app.go('detail', { item: item });
   };
 
+  /* Catch-up (Xtream archive only, and only when the channel advertises it). */
+  app.sourceOf = function (item) {
+    for (var i = 0; i < app.sources.length; i++) if (app.sources[i].id === item.sourceId) return app.sources[i];
+    return null;
+  };
+  app.canCatchup = function (ch, prog) {
+    if (!ch || !prog || !ch.catchupDays || !ch.pid) return false;
+    var src = app.sourceOf(ch);
+    return !!src && src.type === 'xtream' && prog.start < Date.now() && prog.start > Date.now() - ch.catchupDays * 86400000;
+  };
+  app.catchupItem = function (ch, prog) {
+    var src = app.sourceOf(ch), st = app.status[src.id], tz = st && st.info ? st.info.serverTz : '';
+    var end = Math.min(prog.stop, Date.now());
+    var url = ITV.xtream.timeshiftUrl(src, ch.pid, ITV.xtream.serverWall(prog.start, tz), Math.max(1, (end - prog.start) / 60000));
+    return { id: ch.id + ':cu:' + prog.start, kind: 'catchup', title: ch.title + ' \u00B7 ' + prog.title, logo: ch.logo, url: url, group: ch.group, catchupOf: ch.id };
+  };
+
   app.toggleFavorite = function (item) {
     if (!item || item.unavailable) return;
     app.toast(app.lib.toggleFavorite(item.id) ? t('toast.favAdded') : t('toast.favRemoved'));

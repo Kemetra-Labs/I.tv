@@ -1,79 +1,77 @@
-# I.tv: IPTV launcher for LG TV (webOS)
+# I.tv
 
-A lightweight IPTV app for LG smart TVs. Add your playlist once, then browse and watch
-your channels with the TV remote.
+A personal entertainment app for LG (webOS) and Samsung (Tizen) smart TVs. Add the IPTV
+subscription you already have and I.tv turns it into a browsable library: live channels with a TV
+guide, movies, series with seasons and episodes, Continue Watching, favorites and a watchlist, in
+English or Arabic, all driven by the TV remote.
 
-## Features
+I.tv is a player for content you are entitled to. It has no accounts, no analytics and no cloud:
+everything stays on the TV.
 
-- Load channels from an **M3U / M3U8 link** or an **Xtream Codes** login (server, username, password)
-- Channel groups from the playlist (`group-title`), plus **All channels**, **Favorites**, **Recently watched** and **Search**
-- Live preview of the selected channel before you open it full screen
-- Full-screen player with an info bar (number, logo, name, group)
-- Remote control support:
+## What it does
 
-| Key | Home screen | Player |
+- **Sources:** M3U / M3U8 playlist links, Xtream Codes accounts (live, movies, series, catch-up
+  where the provider offers it) and XMLTV guides. Several sources at once; one failing provider does
+  not hide the others, and the last good copy is used when a provider is offline.
+- **Home:** Continue Watching, recently watched channels, favorites, suggestions based on what you
+  watch, recently added titles (only when the provider sends dates), Sports / News / Kids rows built
+  from your provider's categories.
+- **Live TV:** categories, channel list with what's on now and next, a preview that reuses the same
+  connection when you go full screen, a TV guide grid, number entry, channel up/down zapping.
+- **Movies and Series:** poster grids by category with sorting, detail pages, resume or start over,
+  seasons and ordered episodes with watched marks, automatic next episode with a cancelable countdown.
+- **Player:** resume position, remote seeking, audio and subtitle track menus, picture format,
+  bounded reconnects with backup URLs, clear error messages with Try Again.
+- **Personal:** favorites, watchlist, history, hidden categories, preferred audio and subtitle
+  languages, settings backup code (never includes sources or passwords).
+
+## Remote control
+
+| Key | Browsing | Player |
 | --- | --- | --- |
-| Arrows | Move between groups and channels | Up/Down change channel, Left/Right show info |
-| OK | Open group / watch channel | Show info |
-| CH + / CH − | Page through the list | Change channel |
-| 0–9 | | Jump to a channel number |
-| Yellow | Add/remove favorite | Add/remove favorite |
+| Arrows | Move | Live: Up/Down change channel. Movies: Left/Right seek |
+| OK | Open / play | Live: controls. Movies: pause / play |
+| Back | Go back, then menu, then exit | Leave the player |
+| Red | Sort (Movies/Series), remove from Continue Watching | |
 | Green | Search | |
-| Red | Playlist settings | |
-| Back | Back to groups, then exit | Back to the channel list |
+| Yellow | Favorite | Favorite channel |
+| Blue | My List (Live TV: guide) | Guide |
+| CH+ / CH− | Page through lists | Change channel |
+| 0–9 | Jump to channel number | Jump to channel number |
 
-The Magic Remote pointer works too: click once to select, click again to watch.
+The Magic Remote pointer works too: click once to focus, click again to open.
 
-Settings, favorites and recent channels are saved on the TV. Playback uses the TV's own
-video player, which handles HLS (`.m3u8`) and MPEG-TS streams.
+## Install
 
-## Install on your LG TV (Developer Mode)
+See [docs/INSTALL.md](docs/INSTALL.md) for LG Developer Mode, Samsung Developer Mode, upgrades and
+troubleshooting.
 
-1. On the TV, install the **Developer Mode** app from the LG Content Store, sign in with an
-   LG developer account (free at webostv.developer.lge.com), and turn **Dev Mode Status** on.
-   The TV restarts. Then turn on **Key Server** in the same app.
-2. On your computer (same Wi-Fi as the TV), install Node.js and the webOS CLI:
-   ```sh
-   npm install -g @webos-tools/cli
-   ```
-3. Register the TV (use the IP shown in the Developer Mode app, port 9922, user `prisoner`):
-   ```sh
-   ares-setup-device            # choose "add", name it: tv
-   ares-novacom --device tv --getkey   # enter the passphrase shown on the TV
-   ```
-4. Build, install and launch:
-   ```sh
-   npm run package
-   npm run install-tv
-   npm run launch
-   ```
-
-The app then appears in the TV's app bar as **I.tv**. Note that Developer Mode sessions expire
-after 50 hours unless you extend them in the Developer Mode app.
-
-## First run
-
-The app opens on **Playlist settings**. Enter your M3U link or Xtream Codes details and choose
-**Save & load**. **Load demo channels** loads a few public test streams so you can try the app
-without a subscription. Press the red button later to change the playlist.
+```sh
+npm run package:webos   # LG .ipk in dist/ (needs: npm install -g @webos-tools/cli)
+npm run install-tv      # install on the TV registered as "tv"
+npm run launch
+npm run package:tizen   # Samsung: stages dist/tizen-app; signs a .wgt when Tizen CLI + certificate exist
+```
 
 ## Develop
 
 ```sh
-npm test        # playlist parser tests
-npm run serve   # open http://localhost:8080 in a browser; arrow keys, Enter and Esc act as the remote
+npm run test:all   # all unit and integration tests
+npm test           # original playlist parser test
+npm run bench      # parser / catalog / search / guide timings at 1k, 10k, 50k entries
+npm run serve      # http://localhost:8080 ; arrows, Enter, Esc act as the remote; R G Y B = color keys
 ```
 
-Desktop browsers other than Safari can't play HLS natively, so streams play on the TV but
-may show "Stream unavailable" in Chrome.
+Desktop browsers do not play HLS or MPEG-TS natively, so channels that play on the TV may show an
+error in Chrome. Browser playback says nothing about TV playback.
 
-## Files
+## Layout
 
-- `appinfo.json`: webOS app manifest
-- `index.html`, `css/app.css`: screens and styling (1920×1080)
-- `js/app.js`: navigation, player, settings
-- `js/m3u.js`: M3U parser and Xtream Codes link builder
-- `js/storage.js`: saved settings
-- `sample/demo.m3u`: demo test streams
+- `js/core/`: shared logic with no UI (catalog, Xtream client, XMLTV guide, library, sources)
+- `js/player/`: playback engine plus HTML5 (webOS, browsers) and AVPlay (Tizen) adapters
+- `js/platform.js`: keys, lifecycle, exit and player choice per platform
+- `js/ui/`: screens and remote-friendly components; `css/app.css`: styles (1920×1080)
+- `appinfo.json` (webOS) and `tizen/config.xml` (Tizen): platform manifests
+- `docs/`: install guide, platform facts, device test matrix, execution ledger
 
 Only add playlists you have the right to watch.

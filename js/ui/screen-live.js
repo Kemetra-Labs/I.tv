@@ -273,12 +273,7 @@
       if (p && p.desc) top.appendChild(D.dirAuto(D.h('div', 'guide-desc', p.desc), p.desc));
       if (p && p.stop < Date.now() && canCatchup(ch, p)) top.appendChild(D.h('div', 'li-cu', '↺ ' + t('live.watchFromStart')));
     }
-    function canCatchup(ch, p) {
-      if (!ch.catchupDays || !p) return false;
-      var src = sourceOf(ch);
-      return !!src && src.type === 'xtream' && p.start > Date.now() - ch.catchupDays * 86400000;
-    }
-    function sourceOf(ch) { for (var i = 0; i < app.sources.length; i++) if (app.sources[i].id === ch.sourceId) return app.sources[i]; return null; }
+    function canCatchup(ch, p) { return app.canCatchup(ch, p); }
     function moveTime(dir) {
       var ch = channels[ci], p = progAt(ch, focusTime);
       if (dir > 0) focusTime = p ? p.stop : focusTime + SLOT;
@@ -292,12 +287,7 @@
     function select() {
       var ch = channels[ci]; if (!ch) return;
       var p = progAt(ch, focusTime), now = Date.now();
-      if (p && p.stop < now && canCatchup(ch, p)) {
-        var src = sourceOf(ch), st = app.status[src.id], tz = st && st.info ? st.info.serverTz : '';
-        var url = ITV.xtream.timeshiftUrl(src, ch.pid, ITV.xtream.serverWall(p.start, tz), (p.stop - p.start) / 60000);
-        app.play({ id: ch.id + ':cu:' + p.start, kind: 'catchup', title: ch.title + ' · ' + p.title, logo: ch.logo, url: url, group: ch.group, catchupOf: ch.id }, { restart: true, catchup: true });
-        return;
-      }
+      if (p && p.stop < now && canCatchup(ch, p)) { app.play(app.catchupItem(ch, p), { restart: true }); return; }
       if (p && p.start > now) { app.toast(U.formatTime(p.start) + '  ' + p.title); return; }
       app.play(ch, { context: channels });
     }

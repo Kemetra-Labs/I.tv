@@ -112,6 +112,8 @@
       if (item && item.kind === 'episode' && nextEp()) list.push({ label: t('player.next') + ' ▶▏', action: function () { playNext(); } });
       if (!live && E.seekable()) list.push({ label: t('common.restart'), action: function () { E.seekTo(0); showOsd(false); } });
       if (live) {
+        var nowProg = app.guide.nowNext(item).now;
+        if (app.canCatchup(item, nowProg)) list.push({ label: '\u21BA ' + t('live.watchFromStart'), action: function () { app.play(app.catchupItem(item, nowProg), { restart: true }); } });
         list.push({ label: (app.lib.isFavorite(item.id) ? '★ ' : '☆ ') + t('common.favorite'), action: function () { app.toggleFavorite(item); buildButtons(); } });
         list.push({ label: t('live.guide'), action: function () { app.go('guide', { channels: app.liveContext, index: Math.max(0, (app.liveContext || []).indexOf(item)) }); } });
       }
