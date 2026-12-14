@@ -51,11 +51,12 @@
     var lo = Math.max(0, this.r - 1), hi = Math.min(this.rows.length - 1, this.r + 3);
     for (var key in this.rowEls) if (this.rowEls.hasOwnProperty(key)) {
       var idx = +key;
-      if (idx < lo || idx > hi) { this.track.removeChild(this.rowEls[key].el); delete this.rowEls[key]; }
+      if (idx < lo || idx > hi) { D.release(this.rowEls[key].el); this.track.removeChild(this.rowEls[key].el); delete this.rowEls[key]; }
     }
     for (var i = lo; i <= hi; i++) this.renderRow(i);
     var row = this.rows[this.r];
-    this.track.style.transform = 'translate3d(0,' + (row ? -row.top : 0) + 'px,0)';
+    // 2D transforms: a GPU layer exists only while the transition runs (3D ones kept ~30 layers alive on Home).
+    this.track.style.transform = 'translate(0,' + (row ? -row.top : 0) + 'px)';
     this.track.style.webkitTransform = this.track.style.transform;
   };
 
@@ -72,7 +73,7 @@
       re = this.rowEls[i] = { el: el, strip: strip, cards: {} };
     }
     var lo = Math.max(0, row.c - WIN_BEFORE), hi = Math.min(row.items.length - 1, row.c + WIN_AFTER);
-    for (var k in re.cards) if (re.cards.hasOwnProperty(k) && (+k < lo || +k > hi)) { re.strip.removeChild(re.cards[k]); delete re.cards[k]; }
+    for (var k in re.cards) if (re.cards.hasOwnProperty(k) && (+k < lo || +k > hi)) { D.release(re.cards[k]); re.strip.removeChild(re.cards[k]); delete re.cards[k]; }
     var side = rtl() ? 'right' : 'left';
     for (var c = lo; c <= hi; c++) {
       if (!re.cards[c]) {
@@ -86,7 +87,7 @@
       re.cards[c].className = re.cards[c].className.replace(/ focused/g, '') + (this.focused && i === this.r && c === row.c ? ' focused' : '');
     }
     var shift = Math.max(0, row.c - 1) * pitch * (rtl() ? 1 : -1);
-    re.strip.style.transform = 'translate3d(' + shift + 'px,0,0)';
+    re.strip.style.transform = 'translate(' + shift + 'px,0)';
     re.strip.style.webkitTransform = re.strip.style.transform;
     re.el.className = 'row row-' + type + (i === this.r && this.focused ? ' row-active' : '');
   };
@@ -158,7 +159,7 @@
     var row = Math.floor(this.i / this.cols);
     var firstRow = Math.max(0, row - 1);
     var lo = Math.max(0, (firstRow - 1) * this.cols), hi = Math.min(this.items.length - 1, (row + this.visibleRows + 1) * this.cols - 1);
-    for (var k in this.cells) if (this.cells.hasOwnProperty(k) && (+k < lo || +k > hi)) { this.track.removeChild(this.cells[k]); delete this.cells[k]; }
+    for (var k in this.cells) if (this.cells.hasOwnProperty(k) && (+k < lo || +k > hi)) { D.release(this.cells[k]); this.track.removeChild(this.cells[k]); delete this.cells[k]; }
     var side = rtl() ? 'right' : 'left';
     for (var i = lo; i <= hi; i++) {
       if (!this.cells[i]) {
@@ -172,7 +173,7 @@
       this.cells[i].className = this.cells[i].className.replace(/ focused/g, '') + (this.focused && i === this.i ? ' focused' : '');
     }
     var y = Math.max(0, row - 1) * this.cellH;
-    this.track.style.transform = 'translate3d(0,' + (-y) + 'px,0)';
+    this.track.style.transform = 'translate(0,' + (-y) + 'px)';
     this.track.style.webkitTransform = this.track.style.transform;
   };
   Grid.prototype.setFocused = function (f) { this.focused = f; this.render(); };
@@ -222,10 +223,15 @@
     this.render();
   };
   VList.prototype.current = function () { return this.items[this.i] || null; };
+  VList.prototype.windowStart = function () {
+    return U.clamp(this.i - Math.floor(this.visible / 2), 0, Math.max(0, this.items.length - this.visible));
+  };
   VList.prototype.render = function () {
     D.clear(this.el);
+    this.drawn = null;
     if (!this.items.length) { if (this.o.empty) this.el.appendChild(D.h('div', 'empty', this.o.empty())); return; }
-    var start = U.clamp(this.i - Math.floor(this.visible / 2), 0, Math.max(0, this.items.length - this.visible));
+    var start = this.windowStart();
+    this.drawn = { start: start, items: this.items };
     var end = Math.min(start + this.visible, this.items.length);
     for (var i = start; i < end; i++) {
       var row = this.o.render(this.items[i], i, i === this.i);
@@ -241,11 +247,22 @@
     }
   };
   VList.prototype.setFocused = function (f) { this.focused = f; this.render(); };
+  // Moving inside the visible window only moves the focus class: rebuilding every row per key press
+  // made each logo fall back to its placeholder until the image decoded again.
+  VList.prototype.focusTo = function (i) {
+    var prev = this.i, dr = this.drawn;
+    this.i = i;
+    if (!dr || dr.items !== this.items || dr.start !== this.windowStart()) { this.render(); return; }
+    var a = this.el.querySelector('[data-i="' + prev + '"]'), b = this.el.querySelector('[data-i="' + i + '"]');
+    if (!a || !b) { this.render(); return; }
+    a.className = a.className.replace(/ (focused|selected)\b/g, '');
+    b.className = b.className.replace(/ (focused|selected)\b/g, '') + (this.focused ? ' focused' : ' selected');
+  };
   VList.prototype.move = function (d) {
     if (!this.items.length) return;
     var i = U.clamp(this.i + d, 0, this.items.length - 1);
     if (i === this.i) return;
-    this.i = i; this.render(); if (this.o.onFocus) this.o.onFocus(this.current(), this.i);
+    this.focusTo(i); if (this.o.onFocus) this.o.onFocus(this.current(), this.i);
   };
   VList.prototype.key = function (k) {
     if (k === 'UP') { if (this.i === 0) return this.o.wrapUp ? false : !!this.o.stopAtTop; this.move(-1); return true; }
@@ -262,7 +279,7 @@
     if (!t || t === this.el) return false;
     var i = +t.getAttribute('data-i');
     if (i === this.i) return this.key('OK');
-    this.i = i; this.render(); if (this.o.onFocus) this.o.onFocus(this.current(), this.i); return true;
+    this.focusTo(i); if (this.o.onFocus) this.o.onFocus(this.current(), this.i); return true;
   };
 
   /* ---------------- Buttons: horizontal row of actions ---------------- */
@@ -274,7 +291,9 @@
   Buttons.prototype.render = function () {
     D.clear(this.el);
     for (var i = 0; i < this.list.length; i++) {
-      var b = D.h('div', 'btn' + (this.list[i].primary ? ' btn-primary' : '') + (this.focused && i === this.i ? ' focused' : ''), this.list[i].label);
+      // sticky: the chosen button stays marked after focus leaves the row (season pills).
+      var on = i === this.i, cls = this.focused && on ? ' focused' : (!this.focused && on && this.o.sticky ? ' selected' : '');
+      var b = D.h('div', 'btn' + (this.list[i].primary ? ' btn-primary' : '') + cls, this.list[i].label);
       b.setAttribute('data-i', i);
       this.el.appendChild(b);
     }
@@ -307,6 +326,7 @@
     document.body.appendChild(layer);
     var startIdx = 0;
     for (var i = 0; i < opts.items.length; i++) if (opts.items[i].active) startIdx = i;
+    if (opts.focus != null) startIdx = U.clamp(opts.focus, 0, Math.max(0, opts.items.length - 1));
     var list = new VList(listEl, {
       rowH: 80, visible: Math.min(8, opts.items.length || 1),
       render: function (it) {
@@ -323,10 +343,13 @@
     modal = { layer: layer, list: list, opts: opts };
     layer.addEventListener('click', function (e) { if (e.target === layer) { close(); if (opts.onClose) opts.onClose(); } else list.click(e.target); });
   }
-  function confirm(text, onYes, yesLabel) {
-    var t = ITV.i18n.t;
-    menu({ title: text, items: [{ label: yesLabel || t('common.yes'), value: 1 }, { label: t('common.cancel'), value: 0 }],
-      onPick: function (it) { if (it.value) onYes(); } });
+  // confirm(text, onYes, yesLabel, opts): opts.safe focuses Cancel first (exit, reset, delete),
+  // so a stray extra OK press never confirms a destructive choice.
+  function confirm(text, onYes, yesLabel, opts) {
+    var t = ITV.i18n.t; opts = opts || {};
+    menu({ title: text, text: opts.text, focus: opts.safe ? 1 : 0,
+      items: [{ label: yesLabel || t('common.yes'), value: 1 }, { label: opts.noLabel || t('common.cancel'), value: 0 }],
+      onPick: function (it) { if (it.value) onYes(); else if (opts.onNo) opts.onNo(); }, onClose: opts.onNo });
   }
   function close() { if (modal) { document.body.removeChild(modal.layer); modal = null; } }
   function modalKey(k) {

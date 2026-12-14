@@ -40,7 +40,7 @@
     if (!isTizen) return;
     var wanted = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward', 'MediaRewind',
       'MediaTrackNext', 'MediaTrackPrevious', 'ColorF0Red', 'ColorF1Green', 'ColorF2Yellow', 'ColorF3Blue',
-      'ChannelUp', 'ChannelDown', 'Info', 'Guide', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+      'ChannelUp', 'ChannelDown', 'PreviousChannel', 'Info', 'Guide', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
     try {
       var supported = {};
       root.tizen.tvinputdevice.getSupportedKeys().forEach(function (key) { supported[key.name] = key.code; });
@@ -50,7 +50,7 @@
         var logical = { MediaPlayPause: 'PLAY_PAUSE', MediaPlay: 'PLAY', MediaPause: 'PAUSE', MediaStop: 'STOP',
           MediaFastForward: 'FF', MediaRewind: 'RW', MediaTrackNext: 'NEXT', MediaTrackPrevious: 'PREV',
           ColorF0Red: 'RED', ColorF1Green: 'GREEN', ColorF2Yellow: 'YELLOW', ColorF3Blue: 'BLUE',
-          ChannelUp: 'CH_UP', ChannelDown: 'CH_DOWN', Info: 'INFO', Guide: 'GUIDE' }[n];
+          ChannelUp: 'CH_UP', ChannelDown: 'CH_DOWN', PreviousChannel: 'PREV_CH', Info: 'INFO', Guide: 'GUIDE' }[n];
         if (logical) CODE[supported[n]] = logical;
       });
       if (root.tizen.tvinputdevice.registerKeyBatch) root.tizen.tvinputdevice.registerKeyBatch(list);

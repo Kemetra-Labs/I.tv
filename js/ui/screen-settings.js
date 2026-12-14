@@ -48,6 +48,7 @@
         setZone('list');
       },
       key: function (k) {
+        if (k === 'BACK') return false; // Back on first run offers to exit
         if (zone === 'list') { if (k === 'DOWN' && list.i === list.items.length - 1) { setZone('lang'); return true; } return list.key(k) || true; }
         if (k === 'UP') { setZone('list'); return true; }
         if (k === 'BACK') return false;
@@ -231,6 +232,7 @@
         } });
         if (app.sources.length) out.push({ label: '↻ ' + t('set.refreshAll'), action: function () { app.cache.remove('epg'); app.refresh({}, function () { refill(); }); } });
       } else if (sec === 'playback') {
+        out.push({ label: t('set.startup'), value: pref('startup') === 'last' ? t('set.startLast') : t('set.startHome'), action: function () { setPref('startup', pref('startup') === 'last' ? 'home' : 'last'); } });
         out.push({ label: t('set.autoNext'), value: pref('autoNext') ? t('common.on') : t('common.off'), action: function () { setPref('autoNext', !pref('autoNext')); } });
         out.push({ label: t('set.preview'), value: pref('preview') ? t('common.on') : t('common.off'), action: function () { setPref('preview', !pref('preview')); } });
         out.push({ label: t('set.audioLang'), value: langName(pref('audioLang')), action: function () { setPref('audioLang', cycle(AUDIO_LANGS, pref('audioLang'))); } });
@@ -250,7 +252,7 @@
           });
         });
       } else if (sec === 'personal') {
-        out.push({ label: t('set.clearHistory'), action: function () { UI.confirm(t('set.historyConfirm'), function () { L.clearHistory(); L.data.progress = {}; L.touch('progress', true); app.refreshScreens(); }); } });
+        out.push({ label: t('set.clearHistory'), action: function () { UI.confirm(t('set.historyConfirm'), function () { L.clearHistory(); L.data.progress = {}; L.touch('progress', true); app.refreshScreens(); }, null, { safe: true }); } });
         out.push({ label: t('set.export'), note: t('set.exportHint'), action: function () {
           UI.menu({ title: t('set.export'), text: L.exportPrefs(), items: [{ label: t('common.ok'), value: 1 }] });
         } });
@@ -260,7 +262,7 @@
           try { L.importPrefs(code); app.toast(t('set.importOk')); refill(); } catch (e) { app.toast(t('set.importBad')); }
         } });
         out.push({ label: t('set.reset'), action: function () {
-          UI.confirm(t('set.resetConfirm'), function () { app.engine.stop(); app.store.clearAll(); app.cache.clear(function () { root.location.reload(); }); }, t('common.remove'));
+          UI.confirm(t('set.resetConfirm'), function () { app.engine.stop(); app.store.clearAll(); app.cache.clear(function () { root.location.reload(); }); }, t('common.remove'), { safe: true });
         } });
       } else if (sec === 'about') {
         var pi = ITV.platform.info();
@@ -271,6 +273,7 @@
         out.push({ label: t('set.guide'), value: gc ? t('set.guideCount', { n: gc }) : t('set.guideNone'), info: true });
         if (app.perf) out.push({ label: 'Catalog build', value: app.perf.catalogMs + ' ms / ' + app.perf.items, info: true });
         out.push({ label: t('set.privacy'), info: true });
+        out.push({ label: t('set.remindNote'), info: true });
       }
       return out;
     }
@@ -286,7 +289,7 @@
           app.saveSources(); app.cache.remove('cat.' + s.id); app.cache.remove('epg');
           if (!app.sources.length) { app.catalog = new ITV.catalog.Catalog([]); app.go('welcome'); return; }
           app.refresh({ cacheOnly: true, quiet: true }, function () { refill(); });
-        }, t('common.remove'));
+        }, t('common.remove'), { safe: true });
       } });
     }
 

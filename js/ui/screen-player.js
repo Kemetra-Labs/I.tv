@@ -34,7 +34,7 @@
     el.appendChild(spinner); el.appendChild(subs); el.appendChild(osd); el.appendChild(errBox); el.appendChild(nextBox);
 
     var item = null, live = false, mode = 'none'; // mode: none | osd | buttons | error | next
-    var timers = {}, seekTarget = null, seekStreak = 0, lastSeekKey = 0, zapItem = null, langApplied = false, countdown = 0;
+    var lastZap = 0, timers = {}, seekTarget = null, seekStreak = 0, lastSeekKey = 0, zapItem = null, langApplied = false, countdown = 0;
     var buttons = new UI.Buttons(btnEl), errButtons = new UI.Buttons(errBtns), nextButtons = new UI.Buttons(nextBtns);
 
     function active() { return app.top() && app.top().name === 'player'; }
@@ -59,7 +59,9 @@
     function updateInfo() {
       var it = zapItem || item;
       if (!it) return;
-      titleEl.textContent = (it.kind === 'live' && it.num ? it.num + '  ' : '') + it.title;
+      // The number goes first unless the provider already put it in the name ("18 Channel 18").
+      var hasNum = it.num && new RegExp('(^|\\D)' + it.num + '(\\D|$)').test(String(it.title));
+      titleEl.textContent = (it.kind === 'live' && it.num && !hasNum ? it.num + '  ' : '') + it.title;
       D.dirAuto(titleEl, it.title);
       D.clear(logoEl);
       if (it.kind === 'live') logoEl.appendChild(D.art(it.logo, it.title, 'art-logo'));
@@ -67,7 +69,7 @@
       if (it.kind === 'episode') sub = app.subtitleFor(it);
       else if (it.kind === 'live') {
         var nn = app.guide.nowNext(it);
-        sub = nn.now ? nn.now.title + '  ' + U.formatTime(nn.now.start) + '–' + U.formatTime(nn.now.stop) + (nn.next ? '   ·   ' + t('live.next') + ': ' + nn.next.title : '') : (it.group || '');
+        sub = nn.now ? nn.now.title + '  ' + U.timeRange(nn.now.start, nn.now.stop) + (nn.next ? '   ·   ' + t('live.next') + ': ' + nn.next.title : '') : (it.group || '');
       } else sub = [it.year || '', it.group || ''].filter(Boolean).join(' · ');
       subEl.textContent = sub; D.dirAuto(subEl, sub);
     }
@@ -78,18 +80,18 @@
         var nn = it ? app.guide.nowNext(it) : {};
         bar.style.visibility = nn.now ? '' : 'hidden';
         if (nn.now) fill.style.width = Math.round(ITV.xmltv.progress(nn.now, Date.now()) * 100) + '%';
-        tCur.textContent = t('player.live'); tEnd.textContent = U.formatTime(Date.now());
+        tCur.textContent = t('player.live'); tCur.className = 'osd-tcur osd-live'; tEnd.textContent = U.formatTime(Date.now());
         seekMark.style.display = 'none';
         return;
       }
+      tCur.className = 'osd-tcur';
       var dur = E.duration(), pos = E.position();
       bar.style.visibility = dur ? '' : 'hidden';
       fill.style.width = dur ? Math.round(100 * pos / dur) + '%' : '0';
       if (seekTarget != null && dur) {
-        // The fill grows from the start edge, which is the right edge in Arabic.
+        // The time bar runs left to right in every language, like the remote's rewind and fast-forward keys.
         seekMark.style.display = 'block';
-        seekMark.style.left = seekMark.style.right = '';
-        seekMark.style[ITV.i18n.rtl() ? 'right' : 'left'] = Math.round(100 * seekTarget / dur) + '%';
+        seekMark.style.left = Math.round(100 * seekTarget / dur) + '%';
       }
       else seekMark.style.display = 'none';
       tCur.textContent = U.formatDuration(seekTarget != null ? seekTarget : pos);
@@ -119,6 +121,8 @@
       if (live) {
         var nowProg = app.guide.nowNext(item).now;
         if (app.canCatchup(item, nowProg)) list.push({ label: '\u21BA ' + t('live.watchFromStart'), action: function () { app.play(app.catchupItem(item, nowProg), { restart: true }); } });
+        if (nowProg) list.push({ label: t('hint.info'), action: function () { infoCard(); } });
+        if (app.lib.previousLiveId(item.id)) list.push({ label: t('hint.lastChannel'), action: function () { lastChannel(); } });
         list.push({ label: (app.lib.isFavorite(item.id) ? '★ ' : '☆ ') + t('common.favorite'), action: function () { app.toggleFavorite(item); buildButtons(); } });
         list.push({ label: t('live.guide'), action: function () { app.go('guide', { channels: app.liveContext, index: Math.max(0, (app.liveContext || []).indexOf(item)) }); } });
       }
@@ -210,6 +214,7 @@
       var cur = zapItem || item, idx = list.indexOf(cur);
       if (idx < 0) for (var i = 0; i < list.length; i++) if (list[i].id === cur.id) idx = i;
       zapItem = list[(idx + dir + list.length) % list.length];
+      lastZap = Date.now();
       showOsd(false);
       clearT('zap');
       // Wait for the viewer to stop pressing, so we do not open a provider connection per keypress.
@@ -218,6 +223,21 @@
         app.lib.addHistory(target);
         start({ item: target });
       }, immediate ? 0 : ZAP_DELAY);
+    }
+
+    // Flip to the channel watched before this one (Red, or PRE-CH on Samsung remotes).
+    function lastChannel() {
+      var id = app.lib.previousLiveId(item && item.id), ch = id && app.catalog.get(id);
+      if (!ch || app.isHidden(ch)) { app.toast(t('live.noPrevious')); return; }
+      clearT('zap'); zapItem = null;
+      if (!app.liveContext || app.liveContext.indexOf(ch) < 0) app.liveContext = app.visibleLive();
+      app.lib.addHistory(ch);
+      start({ item: ch });
+    }
+    function infoCard() {
+      var nn = app.guide.nowNext(item);
+      if (nn.now) ITV.programmeCard(app, item, nn.now, { watching: true });
+      else showOsd(false);
     }
 
     /* ---------- lifecycle ---------- */
@@ -254,6 +274,8 @@
 
     return {
       el: el,
+      // A reminder switched channel while the player was open (live or a movie).
+      switchTo: function (ch) { app.lib.flush(); app.lib.addHistory(ch); start({ item: ch }); },
       enter: function (p, isBack) {
         if (!isBack) return start(p);
         // Back from the guide: playback was stopped while it was open, so start the channel again.
@@ -267,21 +289,36 @@
         if (next === 'guide') { E.stop(); }
         else if (!(next === 'live' && live && app.lib.pref('preview'))) E.stop();
         app.lib.flush();
+        // A catalog or guide refresh held back during playback runs shortly after leaving.
+        setTimeout(app.upkeep, 3000);
       },
       key: function (k) {
-        if (mode === 'error') { if (k === 'BACK') { hideError(); return false; } errButtons.key(k); return true; }
+        if (mode === 'error') {
+          if (k === 'BACK') { hideError(); return false; }
+          // A failed channel never traps the viewer: zapping, numbers and last channel still work.
+          if (live && app.liveContext && app.liveContext.length > 1 && (k === 'CH_UP' || k === 'CH_DOWN' || k === 'UP' || k === 'DOWN')) { hideError(); zap(k === 'CH_UP' || k === 'DOWN' ? 1 : -1, true); return true; }
+          if (live && (k === 'RED' || k === 'PREV_CH')) { hideError(); lastChannel(); return true; }
+          if (live && /^D\d$/.test(k)) { hideError(); mode = 'none'; } else { errButtons.key(k); return true; }
+        }
         if (mode === 'next') { if (k === 'BACK') { hideNext(); return false; } nextButtons.key(k); return true; }
         if (mode === 'buttons') {
           if (k === 'UP' || k === 'DOWN' || k === 'BACK') { mode = 'osd'; buttons.setFocused(false); hideOsd(); return true; }
           buttons.key(k); clearT('osd'); timers.osd = setTimeout(hideOsd, OSD_MS * 2); return true;
         }
         if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.liveContext = app.visibleLive(); start({ item: ch }); app.lib.addHistory(ch); }); return true; }
-        if (k === 'BACK') return false; // leave the player (progress is saved on the way out)
-        if (k === 'INFO') { if (mode === 'none') showOsd(false); else hideOsd(); return true; }
+        if (ITV.numberEntry.key(k)) return true;
+        if (k === 'BACK') {
+          // Live: right after zapping, the first Back hides the channel banner and the next one leaves.
+          if (live && mode === 'osd' && !zapItem && Date.now() - lastZap < OSD_MS) { clearT('osd'); hideOsd(); lastZap = 0; return true; }
+          return false; // leave the player (progress is saved on the way out)
+        }
+        if (k === 'INFO') { if (live) infoCard(); else if (mode === 'none') showOsd(false); else hideOsd(); return true; }
         if (k === 'STOP') { app.back(); return true; }
         if (live) {
-          if (k === 'UP' || k === 'CH_UP') { zap(-1); return true; }
-          if (k === 'DOWN' || k === 'CH_DOWN') { zap(1); return true; }
+          // Channel Up goes to the next (higher) number on every TV; the arrows follow the list on screen.
+          if (k === 'CH_UP' || k === 'DOWN') { zap(1); return true; }
+          if (k === 'CH_DOWN' || k === 'UP') { zap(-1); return true; }
+          if (k === 'RED' || k === 'PREV_CH') { lastChannel(); return true; }
           if (k === 'OK') { showOsd(true); return true; }
           if (k === 'LEFT' || k === 'RIGHT') { showOsd(false); return true; }
           if (k === 'YELLOW') { app.toggleFavorite(item); showOsd(false); return true; }
@@ -289,7 +326,8 @@
           if (k === 'PLAY_PAUSE' || k === 'PAUSE' || k === 'PLAY') { return true; } // live: no timeshift buffer here
           return true;
         }
-        var d = UI.hdir(k);
+        // Seeking keeps the physical direction in Arabic too (media controls stay left to right).
+        var d = k === 'RIGHT' ? 1 : k === 'LEFT' ? -1 : 0;
         if (d) { seekKey(d); return true; }
         if (k === 'FF' || k === 'NEXT') { seekKey(1, true); return true; }
         if (k === 'RW' || k === 'PREV') { seekKey(-1, true); return true; }

@@ -10,7 +10,8 @@
     return nn;
   }
 
-  // Number entry shared by Live TV and the player.
+  // Number entry shared by Live TV and the player. OK commits the typed number at once, Back cancels.
+  var numPending = null;
   ITV.numberEntry = function (app, digit, onPick) {
     var box = document.getElementById('numEntry');
     var cur = box.className.indexOf('show') >= 0 ? box.textContent : '';
@@ -18,14 +19,48 @@
     box.textContent = cur + digit;
     box.className = 'num-entry show';
     clearTimeout(ITV.numberEntry.timer);
-    ITV.numberEntry.timer = setTimeout(function () {
+    numPending = function () {
+      numPending = null;
       var n = parseInt(box.textContent, 10);
       box.className = 'num-entry';
       var list = app.visibleLive(), hit = null;
       for (var i = 0; i < list.length; i++) if (list[i].num === n) { hit = list[i]; break; }
       if (!hit) { app.toast(t('player.channelNotFound', { n: n })); return; }
       onPick(hit);
-    }, 1400);
+    };
+    ITV.numberEntry.timer = setTimeout(function () { if (numPending) numPending(); }, 1400);
+  };
+  ITV.numberEntry.pending = function () { return !!numPending; };
+  ITV.numberEntry.commit = function () { clearTimeout(ITV.numberEntry.timer); if (numPending) numPending(); };
+  ITV.numberEntry.cancel = function () { clearTimeout(ITV.numberEntry.timer); numPending = null; document.getElementById('numEntry').className = 'num-entry'; };
+  // Shared key handling for screens that accept channel numbers: true when the key was used.
+  ITV.numberEntry.key = function (k) {
+    if (!numPending) return false;
+    if (k === 'OK') { ITV.numberEntry.commit(); return true; }
+    if (k === 'BACK') { ITV.numberEntry.cancel(); return true; }
+    return false;
+  };
+
+  // Programme details: one card for the player (Info) and the guide (OK on any programme).
+  ITV.programmeCard = function (app, ch, prog, opts) {
+    opts = opts || {};
+    var now = Date.now(), items = [];
+    var when = U.timeRange(prog.start, prog.stop) + '  \u00B7  ' + (ch.num ? ch.num + ' ' : '') + ch.title;
+    var onNow = prog.start <= now && prog.stop > now;
+    if (onNow && !opts.watching) items.push({ label: t('live.watchNow'), value: 'watch' });
+    if (prog.start < now && app.canCatchup(ch, prog)) items.push({ label: '\u21BA ' + t('live.watchFromStart'), value: 'start' });
+    if (prog.start > now) items.push({ label: app.lib.hasReminder(ch.id, prog.start) ? t('remind.cancel') : t('remind.set'), value: 'remind' });
+    items.push({ label: t('common.close'), value: 'close' });
+    UI.menu({ title: prog.title, text: when + '\n' + (prog.desc || t('live.noDesc')), items: items, focus: 0,
+      onPick: function (it) {
+        if (it.value === 'watch') app.play(ch, { context: opts.context || app.visibleLive() });
+        else if (it.value === 'start') app.play(app.catchupItem(ch, prog), { restart: true });
+        else if (it.value === 'remind') {
+          var on = app.lib.toggleReminder(ch, prog);
+          app.toast(on ? t('remind.added', { t: U.formatTime(prog.start) }) : t('remind.removed'));
+          if (opts.onChange) opts.onChange();
+        }
+      } });
   };
 
   ITV.screens.live = function (app) {
@@ -45,7 +80,7 @@
     head.appendChild(headTitle); head.appendChild(headSub);
     el.appendChild(head); el.appendChild(catEl); el.appendChild(chEl); el.appendChild(side);
 
-    var zone = 'channels', previewTimer = null, previewing = null, cats = [];
+    var zone = 'channels', previewTimer = null, previewing = null, cats = [], rowTick = null;
 
     var catList = new UI.VList(catEl, {
       rowH: 72, height: 864,
@@ -125,7 +160,10 @@
       [['now', nn.now], ['next', nn.next]].forEach(function (p) {
         if (!p[1]) return;
         var b = D.h('div', 'li-prog');
-        b.appendChild(D.h('span', 'li-time', t('live.' + p[0]) + '  ' + U.formatTime(p[1].start) + '–' + U.formatTime(p[1].stop)));
+        var tm = D.h('span', 'li-time', t('live.' + p[0]) + '  ' + U.timeRange(p[1].start, p[1].stop));
+        // Reminder mark drawn in CSS: emoji alarm clocks are missing from many TV system fonts.
+        if (app.lib.hasReminder(ch.id, p[1].start)) tm.appendChild(D.h('i', 'rem-mark'));
+        b.appendChild(tm);
         b.appendChild(D.dirAuto(D.h('div', 'li-title', p[1].title), p[1].title));
         if (p[0] === 'now' && p[1].desc) b.appendChild(D.dirAuto(D.h('div', 'li-desc', p[1].desc), p[1].desc));
         infoEl.appendChild(b);
@@ -168,16 +206,30 @@
     var screen = {
       el: el, guideAware: true,
       enter: function (p, isBack) {
-        if (!isBack || !cats.length) { buildCats(); fillChannels(0, p.channelId); setZone(chList.items.length ? 'channels' : 'cats'); }
-        else { var keep = chList.current(); buildCats(catList.current() && catList.current().id); fillChannels(chList.i, keep && keep.id); setZone(zone); }
+        // Focus the channel being watched (after zapping in full screen) or, on a fresh visit, the last one watched.
+        var E = app.engine, playing = E.item && E.item.kind === 'live' && E.state !== 'idle' ? E.item.id : null;
+        if (!isBack || !cats.length) {
+          var want = p.channelId || app.lib.recentLiveIds()[0];
+          buildCats(); fillChannels(0, want);
+          if (want && !(chList.current() && chList.current().id === want)) { buildCats('all'); fillChannels(0, want); }
+          setZone(chList.items.length ? 'channels' : 'cats');
+        } else {
+          var keep = chList.current(), target = isBack && playing ? playing : keep && keep.id;
+          buildCats(catList.current() && catList.current().id); fillChannels(chList.i, target);
+          if (target && !(chList.current() && chList.current().id === target)) { buildCats('all'); fillChannels(0, target); }
+          setZone(zone === 'cats' && !(isBack && playing) ? 'cats' : 'channels');
+        }
         previewing = null;
         var cur = chList.current();
         if (isBack && app.engine.item && cur && app.engine.item.id === cur.id && app.lib.pref('preview')) {
           // Came back from full screen on this channel: keep it playing in the preview box.
           previewing = cur; app.engine.setRect(ITV.i18n.rtl() ? PREVIEW_RTL : PREVIEW_LTR); frame.className = 'live-preview active';
         } else if (zone === 'channels') schedulePreview(cur);
+        // Now titles and progress bars stay current while the list is on screen.
+        clearInterval(rowTick); rowTick = setInterval(function () { if (app.top() === screen) chList.render(); }, 60000);
       },
       leave: function (next) {
+        clearInterval(rowTick); rowTick = null;
         clearTimeout(previewTimer); clearTimeout(fillTimer); fillTimer = null;
         var c = catList.current(); if (c) app.store.set('liveCat', c.id);
         if (next !== 'player') stopPreview(); else frame.className = 'live-preview';
@@ -188,7 +240,15 @@
       blur: function () { catList.setFocused(false); chList.setFocused(false); },
       key: function (k) {
         if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.play(ch, { context: app.visibleLive() }); }); return true; }
+        if (ITV.numberEntry.key(k)) return true;
         if (k === 'BLUE' || k === 'GUIDE') { stopPreview(); app.go('guide', { channels: chList.items, index: chList.i }); return true; }
+        if (k === 'INFO' && chList.current()) { var nn = app.guide.nowNext(chList.current()); if (nn.now) ITV.programmeCard(app, chList.current(), nn.now, { context: chList.items }); return true; }
+        if (k === 'RED' && zone === 'channels' && chList.current()) {
+          // Red on a channel: remind me about its next programme.
+          var cc = chList.current(), nx = app.guide.nowNext(cc).next;
+          if (nx) { app.toast(app.lib.toggleReminder(cc, nx) ? t('remind.added', { t: U.formatTime(nx.start) }) : t('remind.removed')); showInfo(cc); }
+          return true;
+        }
         if (zone === 'cats') {
           if (UI.hdir(k) > 0) { flushFill(); if (chList.items.length) { setZone('channels'); schedulePreview(chList.current()); } return true; }
           return catList.key(k);
@@ -215,8 +275,8 @@
     var top = D.h('div', 'guide-top');
     var grid = D.h('div', 'guide-grid');
     el.appendChild(top); el.appendChild(grid);
-    el.appendChild(D.hints([['ok', t('common.play')], ['back', '']]));
-    var channels = [], ci = 0, focusTime = 0, winStart = 0;
+    el.appendChild(D.hints([['ok', t('common.play')], ['yellow', t('hint.now')], ['blue', t('common.close')]]));
+    var channels = [], ci = 0, focusTime = 0, winStart = 0, tick = null;
 
     function progs(ch) { return app.guide.list(ch); }
     function progAt(ch, time) {
@@ -255,15 +315,16 @@
           if (p.stop <= winStart || p.start >= winEnd) continue;
           any = true;
           var a = Math.max(p.start, winStart), b = Math.min(p.stop, winEnd);
-          var cell = D.h('div', 'guide-prog' + (r === ci && p.start <= focusTime && p.stop > focusTime ? ' focused' : '') + (p.stop < now ? ' past' : ''));
+          var cell = D.h('div', 'guide-prog' + (r === ci && p.start <= focusTime && p.stop > focusTime ? ' focused' : '') + (p.stop < now ? ' past' : '') + (p.start <= now && p.stop > now ? ' live' : ''));
           cell.style[ITV.i18n.rtl() ? 'right' : 'left'] = (300 + (a - winStart) / 60000 * PX_PER_MIN) + 'px';
-          cell.style.width = Math.max(4, (b - a) / 60000 * PX_PER_MIN - 4) + 'px';
+          cell.style.width = Math.max(4, (b - a) / 60000 * PX_PER_MIN - 8) + 'px';
+          if (p.start > now && app.lib.hasReminder(ch.id, p.start)) cell.appendChild(D.h('i', 'rem-mark'));
           cell.appendChild(D.dirAuto(D.h('span', '', p.title), p.title));
           row.appendChild(cell);
         }
         if (!any) {
           var none = D.h('div', 'guide-prog none' + (r === ci ? ' focused' : ''), t('live.noGuide'));
-          none.style[ITV.i18n.rtl() ? 'right' : 'left'] = '300px'; none.style.width = (SPAN_MIN * PX_PER_MIN - 4) + 'px';
+          none.style[ITV.i18n.rtl() ? 'right' : 'left'] = '300px'; none.style.width = (SPAN_MIN * PX_PER_MIN - 8) + 'px';
           row.appendChild(none);
         }
         grid.appendChild(row);
@@ -276,16 +337,18 @@
       if (!ch) return;
       var p = progAt(ch, focusTime);
       top.appendChild(D.dirAuto(D.h('div', 'guide-title', p ? p.title : ch.title), p ? p.title : ch.title));
-      var meta = (ch.num ? ch.num + ' · ' : '') + ch.title + (p ? '  ·  ' + U.formatTime(p.start) + '–' + U.formatTime(p.stop) : '');
-      top.appendChild(D.dirAuto(D.h('div', 'guide-meta', meta), meta));
+      var meta = (ch.num ? ch.num + ' · ' : '') + ch.title + (p ? '  ·  ' + U.timeRange(p.start, p.stop) : '');
+      var metaEl = D.dirAuto(D.h('div', 'guide-meta', meta), meta);
+      // Catch-up goes on the meta line so the header never grows into the time axis.
+      if (p && p.stop < Date.now() && canCatchup(ch, p)) metaEl.appendChild(D.h('span', 'guide-cu', '   \u21BA ' + t('live.watchFromStart')));
+      top.appendChild(metaEl);
       if (p && p.desc) top.appendChild(D.dirAuto(D.h('div', 'guide-desc', p.desc), p.desc));
-      if (p && p.stop < Date.now() && canCatchup(ch, p)) top.appendChild(D.h('div', 'li-cu', '↺ ' + t('live.watchFromStart')));
     }
     function canCatchup(ch, p) { return app.canCatchup(ch, p); }
     function moveTime(dir) {
       var ch = channels[ci], p = progAt(ch, focusTime);
       if (dir > 0) focusTime = p ? p.stop : focusTime + SLOT;
-      else focusTime = p ? p.start - 1 : focusTime - SLOT;
+      else if (dir < 0) focusTime = p ? p.start - 1 : focusTime - SLOT;
       var limLo = Date.now() - Math.max(ch.catchupDays || 0, 0.25) * 86400000, limHi = Date.now() + 36 * 3600000;
       focusTime = U.clamp(focusTime, limLo, limHi);
       if (focusTime < winStart) winStart = Math.floor(focusTime / SLOT) * SLOT;
@@ -295,16 +358,20 @@
     function select() {
       var ch = channels[ci]; if (!ch) return;
       var p = progAt(ch, focusTime), now = Date.now();
-      if (p && p.stop < now && canCatchup(ch, p)) { app.play(app.catchupItem(ch, p), { restart: true }); return; }
-      if (p && p.start > now) { app.toast(U.formatTime(p.start) + '  ' + p.title); return; }
+      // Past and future programmes open their details (catch-up, reminder); what's on now plays.
+      if (p && (p.stop <= now || p.start > now)) { ITV.programmeCard(app, ch, p, { context: channels, onChange: render }); return; }
       app.play(ch, { context: channels });
     }
+    function toNow() { focusTime = Date.now(); winStart = Math.floor(focusTime / SLOT) * SLOT; render(); }
     return {
       el: el, guideAware: true,
       enter: function (params, isBack) {
         if (!isBack) { channels = params.channels || app.catalog.kinds.live; ci = params.index || 0; focusTime = Date.now(); winStart = Math.floor(focusTime / SLOT) * SLOT; }
         render();
+        // Keep the now line and past/live shading current while the guide stays open.
+        clearInterval(tick); tick = setInterval(render, 60000);
       },
+      leave: function () { clearInterval(tick); tick = null; },
       dataChanged: function () { if (app.top() && app.top().name === 'guide') render(); },
       key: function (k) {
         var d = UI.hdir(k);
@@ -314,6 +381,9 @@
         if (k === 'CH_DOWN') { ci = Math.min(channels.length - 1, ci + ROWS); render(); return true; }
         if (d) { moveTime(d); return true; }
         if (k === 'OK') { select(); return true; }
+        if (k === 'INFO') { var pi = channels[ci] && progAt(channels[ci], focusTime); if (pi) ITV.programmeCard(app, channels[ci], pi, { context: channels, onChange: render }); return true; }
+        if (k === 'YELLOW' || k === 'D0') { toNow(); return true; }
+        if (k === 'FF' || k === 'RW') { focusTime += (k === 'FF' ? 1 : -1) * 2 * 3600000; moveTime(0); return true; }
         if (k === 'BLUE' || k === 'GUIDE') { app.back(); return true; }
         return false;
       }

@@ -24,19 +24,24 @@ everything stays on the TV.
   bounded reconnects with backup URLs, clear error messages with Try Again.
 - **Personal:** favorites, watchlist, history, hidden categories, preferred audio and subtitle
   languages, settings backup code (never includes sources or passwords).
+- **Reminders and last channel:** remind me about a programme from the guide or Live TV (a prompt one
+  minute before it starts, while I.tv is open or in the background), flip back to the last channel,
+  optionally start on the last channel.
 
 ## Remote control
 
 | Key | Browsing | Player |
 | --- | --- | --- |
-| Arrows | Move | Live: Up/Down change channel. Movies: Left/Right seek |
-| OK | Open / play | Live: controls. Movies: pause / play |
-| Back | Go back, then menu, then exit | Leave the player |
-| Red | Sort (Movies/Series), remove from Continue Watching | |
-| Green | Search | |
-| Yellow | Favorite | Favorite channel |
+| Arrows | Move | Live: Up/Down change channel. Movies: Left/Right seek (left to right in every language) |
+| OK | Open / play. After typing a number: go to it now | Live: controls. Movies: pause / play |
+| Back | Go back, then menu, then exit (Cancel is preselected) | Leave the player (right after zapping: hide the banner first) |
+| Red | Sort (Movies/Series), remove from Continue Watching, Live TV: remind me about the next programme | Live: last channel |
+| Green | Search (Back returns where you were) | |
+| Yellow | Favorite; episode list: mark watched; guide: jump to now | Favorite channel |
 | Blue | My List (Live TV: guide) | Guide |
-| CH+ / CH− | Page through lists | Change channel |
+| CH+ / CH− | Page through lists | Next / previous channel number |
+| PRE-CH (Samsung) | | Last channel |
+| Info | Programme details | Programme details |
 | 0–9 | Jump to channel number | Jump to channel number |
 
 The Magic Remote pointer works too: click once to focus, click again to open.

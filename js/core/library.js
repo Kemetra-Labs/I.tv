@@ -12,11 +12,11 @@
   var MIN_RESUME_SEC = 15;       // below this we start from the beginning
   var DONE_RATIO = 0.92;         // watched when 92% played...
   var DONE_REMAINING_SEC = 90;   // ...or less than 90 s left (credits)
-  var HISTORY_MAX = 300, RECENT_LIVE_MAX = 30, PROGRESS_MAX = 200;
+  var HISTORY_MAX = 300, RECENT_LIVE_MAX = 30, PROGRESS_MAX = 200, REMINDERS_MAX = 100, REMIND_AHEAD = 60000;
 
   var DEFAULT_PREFS = {
     lang: '', audioLang: '', subLang: '', subtitles: 'auto', autoNext: true, autoNextSec: 10, preview: true,
-    refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true
+    refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home'
   };
 
   function Library(store, profileId) {
@@ -30,6 +30,7 @@
       history: store.get(this.ns + 'history', []),
       recentLive: store.get(this.ns + 'recentLive', []),
       hidden: store.get(this.ns + 'hidden', {}),
+      reminders: store.get(this.ns + 'reminders', {}),
       prefs: U.extend({}, DEFAULT_PREFS, store.get(this.ns + 'prefs', {}))
     };
     this.dirty = {};
@@ -155,6 +156,50 @@
     this.data.history = []; this.data.recentLive = [];
     this.touch('history', true); this.touch('recentLive', true);
   };
+
+  // The channel watched before the current one (recentLive[0] is the current or last one).
+  Library.prototype.previousLiveId = function (currentId) {
+    var r = this.data.recentLive;
+    for (var i = 0; i < r.length; i++) if (r[i] !== currentId) return r[i];
+    return null;
+  };
+
+  /* ---------- programme reminders ---------- */
+  // Keyed by channel id and start time; one entry per programme, at most REMINDERS_MAX.
+  function remKey(chId, start) { return chId + '|' + start; }
+  Library.prototype.hasReminder = function (chId, start) { return !!this.data.reminders[remKey(chId, start)]; };
+  // toggleReminder(channel, programme) -> true when a reminder is now set.
+  Library.prototype.toggleReminder = function (ch, prog) {
+    var k = remKey(ch.id, prog.start), r = this.data.reminders;
+    if (r[k]) { delete r[k]; this.touch('reminders', true); return false; }
+    var keys = [];
+    for (var x in r) if (r.hasOwnProperty(x)) keys.push(x);
+    if (keys.length >= REMINDERS_MAX) {
+      keys.sort(function (a, b) { return r[a].start - r[b].start; });
+      delete r[keys[keys.length - 1]]; // drop the furthest one
+    }
+    r[k] = { chId: ch.id, start: prog.start, stop: prog.stop, title: String(prog.title || ''), chTitle: String(ch.title || '') };
+    this.touch('reminders', true);
+    return true;
+  };
+  // Reminders whose programme starts within a minute (and has not ended), soonest first.
+  Library.prototype.dueReminders = function (now) {
+    var r = this.data.reminders, out = [];
+    for (var k in r) if (r.hasOwnProperty(k) && r[k].start - REMIND_AHEAD <= now && r[k].stop > now) out.push(r[k]);
+    out.sort(function (a, b) { return a.start - b.start; });
+    return out;
+  };
+  Library.prototype.removeReminder = function (chId, start) {
+    if (!this.hasReminder(chId, start)) return;
+    delete this.data.reminders[remKey(chId, start)]; this.touch('reminders', true);
+  };
+  // Drop reminders for programmes that already ended (missed while the TV was off).
+  Library.prototype.pruneReminders = function (now) {
+    var r = this.data.reminders, changed = false;
+    for (var k in r) if (r.hasOwnProperty(k) && r[k].stop <= now) { delete r[k]; changed = true; }
+    if (changed) this.touch('reminders', true);
+  };
+  Library.prototype.reminderCount = function () { var n = 0; for (var k in this.data.reminders) if (this.data.reminders.hasOwnProperty(k)) n++; return n; };
 
   /* ---------- prefs ---------- */
   Library.prototype.pref = function (k) { return this.data.prefs[k]; };

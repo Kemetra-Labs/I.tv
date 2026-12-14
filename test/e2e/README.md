@@ -15,4 +15,5 @@ node test/e2e/serve.js /tmp/fx &                                 # serves the ap
 SHOTS=/tmp/shots node test/e2e/walkthrough.js en                 # screenshots of every screen (also: ar)
 SHOTS=/tmp/shots node test/e2e/playback.js                       # resume, restart, next episode, errors, preview
 node test/e2e/review-fixes.js                                   # exit confirm, guide<->player, continue watching, RTL seek
+node test/e2e/council-r1.js                                    # CH+ direction, number+OK, last channel, Search overlay, reminders, exit focus
 ```

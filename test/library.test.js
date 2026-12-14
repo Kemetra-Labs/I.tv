@@ -79,3 +79,40 @@ test('library', function () {
   clearTimeout(lib.timer); clearTimeout(lib2.timer); clearTimeout(lib3.timer);
   console.log('library tests passed');
 });
+
+test('reminders and previous channel', function () {
+  var store = S.makeStore(S.memoryLs());
+  var lib = new L.Library(store, 'default');
+  var ch = { id: 'sA:l:1', kind: 'live', title: 'Sports 1' }, ch2 = { id: 'sA:l:2', kind: 'live', title: 'News' };
+  var now = 1700000000000;
+  var prog = { start: now + 10 * 60000, stop: now + 70 * 60000, title: 'Final' };
+  assert.strictEqual(lib.toggleReminder(ch, prog), true);
+  assert(lib.hasReminder(ch.id, prog.start));
+  // Not due yet; due one minute before the start; still due while it runs; gone after it ends.
+  assert.strictEqual(lib.dueReminders(now).length, 0);
+  assert.strictEqual(lib.dueReminders(prog.start - 60000).length, 1);
+  assert.strictEqual(lib.dueReminders(prog.start + 1000)[0].chTitle, 'Sports 1');
+  assert.strictEqual(lib.dueReminders(prog.stop).length, 0);
+  // Persisted immediately, survives a restart
+  assert(new L.Library(store, 'default').hasReminder(ch.id, prog.start));
+  // Toggle off, remove, prune
+  assert.strictEqual(lib.toggleReminder(ch, prog), false);
+  assert.strictEqual(lib.reminderCount(), 0);
+  lib.toggleReminder(ch, prog); lib.removeReminder(ch.id, prog.start);
+  assert.strictEqual(lib.reminderCount(), 0);
+  lib.toggleReminder(ch, prog); lib.pruneReminders(prog.stop + 1);
+  assert.strictEqual(lib.reminderCount(), 0);
+  // Bounded: the furthest reminder is dropped past 100
+  for (var i = 0; i < 105; i++) lib.toggleReminder(ch, { start: now + i * 60000, stop: now + (i + 1) * 60000, title: 'P' + i });
+  assert.strictEqual(lib.reminderCount(), 100);
+  assert(lib.hasReminder(ch.id, now));
+  // Not exported with the settings backup
+  assert.strictEqual(JSON.parse(lib.exportPrefs()).reminders, undefined);
+  // Previous channel skips the current one
+  assert.strictEqual(lib.previousLiveId(ch.id), null);
+  lib.addHistory(ch); lib.addHistory(ch2);
+  assert.strictEqual(lib.previousLiveId(ch2.id), ch.id);
+  assert.strictEqual(lib.previousLiveId('other'), ch2.id);
+  // Startup preference defaults to Home and survives import type checks
+  assert.strictEqual(lib.pref('startup'), 'home');
+});

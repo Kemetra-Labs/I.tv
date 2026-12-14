@@ -92,11 +92,14 @@
 
   // Text direction for mixed Arabic/Latin titles.
   function isRtlText(s) { return /^[^A-Za-z]*[֐-ࣿ]/.test(String(s || '')); }
+  // "08:00–09:00" kept left-to-right inside Arabic text, so the range never reads backwards.
+  // LRE … PDF rather than the newer isolates: old TV engines render unknown isolate marks as boxes.
+  function timeRange(a, b) { return '\u202A' + formatTime(a) + '\u2013' + formatTime(b) + '\u202C'; }
 
   var api = {
     hash: hash, clamp: clamp, normalize: normalize, redact: redact, isHttpUrl: isHttpUrl, safeUrl: safeUrl,
     trimSlash: trimSlash, pad2: pad2, formatTime: formatTime, formatDuration: formatDuration, debounce: debounce,
-    extend: extend, backoff: backoff, LRU: LRU, isRtlText: isRtlText
+    extend: extend, backoff: backoff, LRU: LRU, isRtlText: isRtlText, timeRange: timeRange
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.util = api; }

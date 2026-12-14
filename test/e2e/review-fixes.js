@@ -39,10 +39,10 @@ const KEYS = { LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', UP: 'ArrowUp', DOWN: 'Arr
     return { unavailable: e.unavailable, top: a.top().name, detailOf: a.top().params.item.title };
   });
   await p.waitForTimeout(500);
-  // 4. RTL seek marker anchors on the right
+  // 4. Arabic: the time bar stays left to right and RIGHT seeks forward (media-control convention)
   await ev(() => { ITV.i18n.setLang('ar'); var a = ITV.app; a.openItem(a.catalog.kinds.movie.filter(m => /Long/.test(m.title))[0]); });
   await p.waitForTimeout(400); await press('OK'); await p.waitForTimeout(2500);
-  await press('LEFT'); // RTL: LEFT seeks forward
+  await press('RIGHT'); // forward in every language
   r.seekMark = await ev(() => { var m = document.querySelector('.osd-bar-seek'); return { display: m.style.display, left: m.style.left, right: m.style.right }; });
   await p.screenshot({ path: require('os').tmpdir() + '/itv-fix-rtl-seek.png' });
   r.errors = errors;

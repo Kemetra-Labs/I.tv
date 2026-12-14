@@ -5,19 +5,41 @@
   ITV.screens = ITV.screens || {};
 
   // Shared hero area: shows details of the focused item above the rows.
+  // The backdrop layer persists; text updates at once and the image only after focus settles,
+  // so a held arrow key does not decode a 1280 px backdrop per step on TV hardware.
+  var HERO_BG_DELAY = 250;
   function Hero(el, app) {
-    this.el = el; this.app = app;
-  }
-  Hero.prototype.show = function (item, note) {
-    var el = D.clear(this.el), app = this.app;
-    if (!item) return;
-    var bg = D.h('div', 'hero-bg');
-    var url = U.safeUrl(item.backdrop || (item.kind !== 'live' ? item.logo : ''));
-    if (url) bg.style.backgroundImage = 'url("' + url.replace(/["\\\n\r]/g, '') + '")';
-    el.appendChild(bg);
+    this.el = el; this.app = app; this.url = ''; this.pending = null; this.timer = null;
+    this.bg = D.h('div', 'hero-bg');
+    el.appendChild(this.bg);
     el.appendChild(D.h('div', 'hero-shade'));
-    var box = D.h('div', 'hero-text');
-    var kind = D.h('div', 'hero-kind', note || t('kind.' + item.kind) + (item.group ? ' · ' + item.group : ''));
+    this.box = null;
+  }
+  Hero.prototype.setBg = function (url) {
+    var self = this;
+    clearTimeout(this.timer); this.pending = null;
+    // Back on the item whose backdrop is already set (before a pending one loaded): just show it again.
+    if (url === this.url) { this.bg.style.opacity = ''; return; }
+    this.bg.style.opacity = '0';
+    this.pending = url;
+    this.timer = setTimeout(function () {
+      self.pending = null;
+      self.url = url;
+      self.bg.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : 'none';
+      self.bg.style.opacity = '';
+    }, url ? HERO_BG_DELAY : 0);
+  };
+  Hero.prototype.show = function (item, note) {
+    var app = this.app;
+    if (this.box) { this.el.removeChild(this.box); this.box = null; }
+    if (this.logo) { this.el.removeChild(this.logo); this.logo = null; }
+    if (!item) { this.setBg(''); return; }
+    this.setBg(U.safeUrl(item.backdrop || (item.kind !== 'live' ? item.logo : '')) || '');
+    var box = this.box = D.h('div', 'hero-text');
+    // The kind is a label; the provider's category keeps its own case.
+    var kind = D.h('div', 'hero-kind');
+    kind.appendChild(D.h('span', 'hero-kind-k', note || t('kind.' + item.kind)));
+    if (!note && item.group) kind.appendChild(D.h('span', 'hero-kind-g', '  ·  ' + item.group));
     D.dirAuto(kind, kind.textContent);
     box.appendChild(kind);
     box.appendChild(D.dirAuto(D.h('div', 'hero-title', item.title), item.title));
@@ -28,13 +50,19 @@
     if (item.kind === 'episode') meta.push(app.subtitleFor(item));
     if (item.kind === 'live') {
       var nn = app.guide.nowNext(item);
-      if (nn.now) meta.push(t('live.now') + ': ' + nn.now.title + ' (' + U.formatTime(nn.now.start) + '–' + U.formatTime(nn.now.stop) + ')');
+      if (nn.now) meta.push(t('live.now') + ': ' + nn.now.title + ' (' + U.timeRange(nn.now.start, nn.now.stop) + ')');
       if (nn.next) meta.push(t('live.next') + ': ' + nn.next.title);
     }
     if (item.unavailable) meta.push(t('detail.unavailable'));
     if (meta.length) box.appendChild(D.dirAuto(D.h('div', 'hero-meta', meta.join('   ·   ')), meta.join(' ')));
     if (item.plot) box.appendChild(D.dirAuto(D.h('div', 'hero-plot', item.plot), item.plot));
-    el.appendChild(box);
+    this.el.appendChild(box);
+    // Channels have no backdrop: their logo fills the art side of the hero instead.
+    if (item.kind === 'live') {
+      this.logo = D.h('div', 'hero-logo');
+      this.logo.appendChild(D.art(item.logo, item.title, 'art-logo'));
+      this.el.appendChild(this.logo);
+    }
   };
 
   // Standard key actions on a focused card.
@@ -52,11 +80,15 @@
     var rowsEl = D.h('div', 'rows');
     var emptyEl = D.h('div', 'empty-state hidden');
     el.appendChild(heroEl); el.appendChild(rowsEl); el.appendChild(emptyEl);
-    el.appendChild(D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['green', t('hint.search')]]));
+    // Red removes a Continue Watching entry: its hint shows only while that row is focused.
+    var hintsEl = D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['green', t('hint.search')], ['red', t('hint.remove')]]);
+    var redHint = hintsEl.lastChild;
+    el.appendChild(hintsEl);
+    function syncHints(row) { redHint.style.display = row && row.id === 'continue' ? '' : 'none'; }
     var hero = new Hero(heroEl, app);
     var rows = new UI.Rows(rowsEl, {
       lib: app.lib,
-      onFocus: function (item, row) { hero.show(item, row && row.heroNote ? row.heroNote(item) : null); },
+      onFocus: function (item, row) { hero.show(item, row && row.heroNote ? row.heroNote(item) : null); syncHints(row); },
       onSelect: function (item) { app.openItem(item); }
     });
     var s = {
@@ -69,6 +101,7 @@
         emptyEl.className = 'empty-state' + (empty ? '' : ' hidden');
         emptyEl.textContent = empty ? (opts.empty ? opts.empty(app) : t('empty.noSource')) : '';
         hero.show(rows.current(), rows.rows[rows.r] && rows.rows[rows.r].heroNote ? rows.rows[rows.r].heroNote(rows.current()) : null);
+        syncHints(rows.rows[rows.r]);
       },
       dataChanged: function () { if (!el.className.match(/hidden/)) this.build(true); },
       key: function (k) {
@@ -178,7 +211,7 @@
     body.appendChild(catEl); body.appendChild(gridWrap);
     el.appendChild(head); el.appendChild(body);
     el.appendChild(D.hints([['ok', t('common.play')], ['green', t('hint.search')], ['red', t('hint.sort')], ['yellow', t('hint.fav')], ['blue', t('hint.list')]]));
-    var sort = 'default', zone = 'cats', groups = [];
+    var sort = 'default', zone = 'cats', groups = [], stale = false;
     var cats = new UI.VList(catEl, {
       rowH: 76, height: 820,
       render: function (g) {
@@ -228,8 +261,14 @@
     }
     return {
       el: el,
-      enter: function (p, isBack) { if (!isBack) { build(false); setZone('cats'); } else { grid.render(); setZone(zone); } },
-      dataChanged: function () { build(true); },
+      enter: function (p, isBack) {
+        if (!isBack) { build(false); setZone('cats'); }
+        else if (stale) { build(true); setZone(zone); }
+        else { grid.render(); setZone(zone); }
+        stale = false;
+      },
+      // A hidden screen rebuilds when it is next entered; sorting 50k titles while invisible is wasted work.
+      dataChanged: function () { if (!el.className.match(/hidden/)) build(true); else stale = true; },
       focus: function () { setZone(zone); }, blur: function () { cats.setFocused(false); grid.setFocused(false); },
       key: function (k) {
         if (k === 'RED') {
@@ -268,7 +307,8 @@
     var rowsEl = D.h('div', 'rows');
     right.appendChild(msg); right.appendChild(rowsEl);
     el.appendChild(left); el.appendChild(right);
-    var zone = 'kb';
+    el.appendChild(D.hints([['ok', t('common.ok')], ['red', t('hint.delete')], ['back', '']]));
+    var zone = 'kb', stale = false;
     var rows = new UI.Rows(rowsEl, { lib: app.lib, onSelect: function (it) { app.openItem(it); } });
     var run = U.debounce(function (q) {
       var res = app.catalog.search(q, { limit: 300, hidden: app.hidden() });
@@ -291,9 +331,9 @@
     });
     return {
       el: el,
-      enter: function (p, isBack) { setZone(isBack && !rows.isEmpty() ? 'rows' : 'kb'); },
+      enter: function (p, isBack) { if ((!isBack || stale) && kb.text) run(kb.text); stale = false; setZone(isBack && !rows.isEmpty() ? 'rows' : 'kb'); },
       focus: function () { setZone(zone); }, blur: function () { kb.setFocused(false); rows.setFocused(false); },
-      dataChanged: function () { run(kb.text); },
+      dataChanged: function () { if (!el.className.match(/hidden/)) run(kb.text); else stale = true; },
       key: function (k) {
         if (zone === 'kb') {
           if (kb.key(k)) return true;
