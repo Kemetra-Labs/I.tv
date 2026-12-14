@@ -485,11 +485,12 @@
       // The lock survives a restart, so closing the app does not reset the count of wrong tries.
       if (now < (app.store.get('pinLock') || 0)) return t('pin.locked');
       if (!app.lib.checkPin(code)) {
-        app.pinFails = (app.pinFails || 0) + 1;
-        if (app.pinFails >= PIN_TRIES) { app.pinFails = 0; app.store.set('pinLock', now + PIN_LOCK_MS); return t('pin.locked'); }
+        var fails = (app.store.get('pinFails') || 0) + 1; // kept across restarts, like the lock
+        if (fails >= PIN_TRIES) { app.store.set('pinFails', 0); app.store.set('pinLock', now + PIN_LOCK_MS); return t('pin.locked'); }
+        app.store.set('pinFails', fails);
         return false;
       }
-      app.pinFails = 0;
+      app.store.set('pinFails', 0);
       app.pinOkAt = now;
       setTimeout(fn, 0);
       return true;
