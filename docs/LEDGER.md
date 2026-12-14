@@ -133,7 +133,7 @@ The same reviewer re-checked commit fa749f4. It confirmed 16 of the 17 findings 
 
 The first analysis failed the gate on Security E and Reliability C. Every flagged issue was in test tooling, none in the shipped app:
 
-- **Path traversal in `test/e2e/serve.js` and `test/fixtures/generate.js`.** The server now serves only an allowlist of files it builds at startup, binds to 127.0.0.1, and sends no CORS header. Both scripts only accept folders under the temp dir or the repo / current folder.
+- **Path traversal in `test/e2e/serve.js` and `test/fixtures/generate.js`.** The server now serves only an allowlist of files it builds at startup, binds to 127.0.0.1, and sends no CORS header. The fixtures folder it serves must be under the temp dir or the repo, and the fixture generator always writes to `<temp dir>/fx` (its only argument is a count).
 - **"Add some tests to this file".** The test files now use Node's built-in `node:test`, which needs Node 18 or later and adds no dependency. `test/run.js` runs each file in its own process.
 - **Unhandled promises in the e2e scripts.** These now end with `.catch`.
 
