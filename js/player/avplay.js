@@ -1,0 +1,135 @@
+/*
+ * Samsung Tizen AVPlay adapter (webapis.avplay). AVPlay plays HLS, MPEG-TS and MP4 on Samsung TVs with
+ * hardware decoding and exposes audio/subtitle tracks. Times are milliseconds in the API, seconds here.
+ * Reference: developer.samsung.com/smarttv/develop/api-references/samsung-product-api-references/avplay-api.html
+ * DEVICE VALIDATION REQUIRED: written against the documented API, not yet run on a Samsung TV.
+ */
+(function (root) {
+  'use strict';
+
+  function AvplayAdapter(objectEl) {
+    this.el = objectEl;            // <object type="application/avplayer">
+    this.av = root.webapis.avplay;
+    this.onEvent = function () {};
+    this.pos = 0;
+    this.isPaused = false;
+    this.rect = null;
+    this.aspect = 'contain';
+    this.loadId = 0;
+  }
+
+  AvplayAdapter.isAvailable = function () { return !!(root.webapis && root.webapis.avplay); };
+
+  AvplayAdapter.prototype._state = function () { try { return this.av.getState(); } catch (e) { return 'NONE'; } };
+
+  AvplayAdapter.prototype._applyRect = function () {
+    var r = this.rect || { x: 0, y: 0, w: 1920, h: 1080 };
+    var s = this.el.style;
+    s.left = r.x + 'px'; s.top = r.y + 'px'; s.width = r.w + 'px'; s.height = r.h + 'px';
+    var st = this._state();
+    if (st === 'NONE') return;
+    // AVPlay always uses a 1920x1080 coordinate space, independent of the app resolution.
+    var k = 1920 / (window.innerWidth || 1920);
+    try { this.av.setDisplayRect(Math.round(r.x * k), Math.round(r.y * k), Math.round(r.w * k), Math.round(r.h * k)); } catch (e) { /* ignore */ }
+  };
+
+  AvplayAdapter.prototype.load = function (url, startSec) {
+    var self = this, id = ++this.loadId;
+    this.stop();
+    this.pos = 0;
+    this.isPaused = false;
+    var av = this.av;
+    try {
+      av.open(url);
+      av.setListener({
+        onbufferingstart: function () { if (id === self.loadId) self.onEvent('waiting'); },
+        onbufferingcomplete: function () { if (id === self.loadId && !self.isPaused) self.onEvent('playing'); },
+        oncurrentplaytime: function (ms) { if (id === self.loadId) { self.pos = ms / 1000; self.onEvent('time'); } },
+        onstreamcompleted: function () { if (id === self.loadId) self.onEvent('ended'); },
+        onerror: function (type) {
+          if (id !== self.loadId) return;
+          var t = String(type || '');
+          self.onEvent('error', /UNSUPPORTED|NOT_SUPPORTED|CODEC|FORMAT/i.test(t) ? 'unsupported' : 'network');
+        },
+        onsubtitlechange: function (duration, text) { if (id === self.loadId) self.onEvent('subtitle', { text: text, ms: duration }); },
+        onevent: function () {}
+      });
+      this._applyRect();
+      this.setAspect(this.aspect);
+      av.prepareAsync(function () {
+        if (id !== self.loadId) return;
+        try {
+          if (startSec > 0) av.seekTo(Math.floor(startSec * 1000));
+          self._applyRect();
+          av.play();
+          self.onEvent('ready');
+          self.onEvent('tracks');
+          self.onEvent('playing');
+        } catch (e) { self.onEvent('error', 'network'); }
+      }, function () {
+        if (id === self.loadId) self.onEvent('error', 'network');
+      });
+    } catch (e) {
+      this.onEvent('error', 'network');
+    }
+  };
+
+  AvplayAdapter.prototype.play = function () {
+    try { this.av.play(); this.isPaused = false; this.onEvent('playing'); } catch (e) { /* wrong state */ }
+  };
+  AvplayAdapter.prototype.pause = function () {
+    try { this.av.pause(); this.isPaused = true; this.onEvent('paused'); } catch (e) { /* wrong state */ }
+  };
+  AvplayAdapter.prototype.seek = function (sec) {
+    var self = this;
+    try { this.av.seekTo(Math.floor(sec * 1000), function () { self.pos = sec; }, function () {}); } catch (e) { /* not seekable */ }
+  };
+  AvplayAdapter.prototype.stop = function () {
+    this.loadId++;
+    var st = this._state();
+    try { if (st !== 'NONE' && st !== 'IDLE') this.av.stop(); } catch (e) { /* ignore */ }
+    try { if (st !== 'NONE') this.av.close(); } catch (e) { /* ignore */ }
+  };
+  AvplayAdapter.prototype.position = function () { return this.pos; };
+  AvplayAdapter.prototype.duration = function () {
+    try { var d = this.av.getDuration(); return d > 0 ? d / 1000 : 0; } catch (e) { return 0; }
+  };
+  AvplayAdapter.prototype.paused = function () { return this.isPaused; };
+
+  AvplayAdapter.prototype._tracks = function (type) {
+    var out = [];
+    try {
+      var all = this.av.getTotalTrackInfo() || [];
+      var cur = null;
+      try { cur = this.av.getCurrentStreamInfo() || []; } catch (e) { cur = []; }
+      for (var i = 0; i < all.length; i++) {
+        if (all[i].type !== type) continue;
+        var info = {};
+        try { info = JSON.parse(all[i].extra_info || '{}'); } catch (e) { info = {}; }
+        var lang = info.language || info.track_lang || '';
+        var active = false;
+        for (var c = 0; c < cur.length; c++) if (cur[c].type === type && cur[c].index === all[i].index) active = true;
+        out.push({ index: all[i].index, lang: lang, label: lang ? String(lang).toUpperCase() : type + ' ' + (out.length + 1), active: active });
+      }
+    } catch (e) { /* not ready */ }
+    return out;
+  };
+  AvplayAdapter.prototype.audioTracks = function () { return this._tracks('AUDIO'); };
+  AvplayAdapter.prototype.textTracks = function () { return this._tracks('TEXT'); };
+  AvplayAdapter.prototype.selectAudio = function (idx) { this.av.setSelectTrack('AUDIO', idx); };
+  AvplayAdapter.prototype.selectText = function (idx) {
+    if (idx < 0) { this.av.setSilentSubtitle(true); return; }
+    this.av.setSilentSubtitle(false);
+    this.av.setSelectTrack('TEXT', idx);
+  };
+  AvplayAdapter.prototype.addExternalSubtitle = function () { return false; }; // DEFERRED on Tizen
+  AvplayAdapter.prototype.setAspect = function (mode) {
+    this.aspect = mode;
+    var m = mode === 'fill' ? 'PLAYER_DISPLAY_MODE_FULL_SCREEN' : mode === 'cover' ? 'PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO' : 'PLAYER_DISPLAY_MODE_LETTER_BOX';
+    try { this.av.setDisplayMethod(m); } catch (e) { /* not in this state */ }
+  };
+  AvplayAdapter.prototype.setRect = function (r) { this.rect = r; this._applyRect(); };
+  AvplayAdapter.prototype.setMuted = function () { /* AVPlay has no per-player mute; preview keeps sound */ };
+
+  root.ITV.AvplayAdapter = AvplayAdapter;
+})(this);
