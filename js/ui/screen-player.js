@@ -60,7 +60,8 @@
       var it = zapItem || item;
       if (!it) return;
       // The number goes first unless the provider already put it in the name ("18 Channel 18").
-      titleEl.textContent = (it.kind === 'live' && it.num && String(it.title).indexOf(String(it.num)) < 0 ? it.num + '  ' : '') + it.title;
+      var hasNum = it.num && new RegExp('(^|\\D)' + it.num + '(\\D|$)').test(String(it.title));
+      titleEl.textContent = (it.kind === 'live' && it.num && !hasNum ? it.num + '  ' : '') + it.title;
       D.dirAuto(titleEl, it.title);
       D.clear(logoEl);
       if (it.kind === 'live') logoEl.appendChild(D.art(it.logo, it.title, 'art-logo'));
@@ -288,12 +289,14 @@
         if (next === 'guide') { E.stop(); }
         else if (!(next === 'live' && live && app.lib.pref('preview'))) E.stop();
         app.lib.flush();
+        // A catalog or guide refresh held back during playback runs shortly after leaving.
+        setTimeout(app.upkeep, 3000);
       },
       key: function (k) {
         if (mode === 'error') {
           if (k === 'BACK') { hideError(); return false; }
           // A failed channel never traps the viewer: zapping, numbers and last channel still work.
-          if (live && (k === 'CH_UP' || k === 'CH_DOWN' || k === 'UP' || k === 'DOWN')) { hideError(); zap(k === 'CH_UP' || k === 'DOWN' ? 1 : -1, true); return true; }
+          if (live && app.liveContext && app.liveContext.length > 1 && (k === 'CH_UP' || k === 'CH_DOWN' || k === 'UP' || k === 'DOWN')) { hideError(); zap(k === 'CH_UP' || k === 'DOWN' ? 1 : -1, true); return true; }
           if (live && (k === 'RED' || k === 'PREV_CH')) { hideError(); lastChannel(); return true; }
           if (live && /^D\d$/.test(k)) { hideError(); mode = 'none'; } else { errButtons.key(k); return true; }
         }

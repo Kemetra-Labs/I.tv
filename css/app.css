@@ -177,10 +177,11 @@ html[dir=rtl] [dir=auto] { text-align: right; }
 .scr-live .live-head, .scr-live .live-cats, .scr-live .live-channels { z-index: 1; }
 
 /* ---------- guide ---------- */
-.guide-top { position: absolute; left: 180px; top: 40px; right: 80px; height: 200px; }
+.guide-top { position: absolute; left: 180px; top: 40px; right: 80px; height: 200px; overflow: hidden; }
 .guide-title { font-size: 48px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .guide-meta { font-size: 26px; color: #ffb347; margin-top: 10px; }
-.guide-desc { font-size: 24px; color: #9aa3b5; margin-top: 12px; line-height: 1.4; max-height: 100px; overflow: hidden; }
+.guide-desc { font-size: 24px; color: #9aa3b5; margin-top: 12px; line-height: 1.4; max-height: 67px; overflow: hidden; }
+.guide-cu { color: #5fd38d; }
 .guide-grid { position: absolute; left: 160px; top: 240px; right: 40px; bottom: 90px; overflow: hidden; }
 .guide-axis { position: absolute; left: 0; right: 0; top: 0; height: 50px; }
 .guide-tick { position: absolute; top: 10px; font-size: 24px; color: #9aa3b5; border-left: 2px solid #2a3142; padding-left: 8px; }

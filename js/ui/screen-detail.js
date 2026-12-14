@@ -20,7 +20,7 @@
     hintsEp.className += ' hidden';
     el.appendChild(hintsFav); el.appendChild(hintsEp);
 
-    var item = null, seasons = [], sIdx = 0, zone = 'buttons', reqId = 0;
+    var item = null, seasons = [], sIdx = 0, zone = 'buttons', reqId = 0, leftTo = '';
     var buttons = new UI.Buttons(btnEl);
     var seasonBtns = new UI.Buttons(seasonEl, { sticky: true });
     var eps = new UI.VList(epEl, {
@@ -177,7 +177,7 @@
           // A request cancelled when we left (e.g. to search) is started again.
           if (!item._details && (item.kind === 'movie' || epEl.className.indexOf('loading') >= 0)) loadDetails({});
           // Back from playing: focus the episode to watch next (auto-next may have moved on).
-          else if (item.kind === 'series' && seasons.length) renderSeasons();
+          else if (item.kind === 'series' && seasons.length && leftTo === 'player') renderSeasons();
           else if (item.kind === 'series') eps.render();
           setZone(zone); return;
         }
@@ -191,7 +191,7 @@
         setZone(params.episodeId ? 'eps' : 'buttons');
         loadDetails(params);
       },
-      leave: function () { reqId++; },
+      leave: function (next) { reqId++; leftTo = next; },
       focus: function () { setZone(zone); },
       key: function (k) {
         if (k === 'YELLOW' && zone !== 'eps') { app.toggleFavorite(item); renderButtons(true); return true; }

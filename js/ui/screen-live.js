@@ -80,7 +80,7 @@
     head.appendChild(headTitle); head.appendChild(headSub);
     el.appendChild(head); el.appendChild(catEl); el.appendChild(chEl); el.appendChild(side);
 
-    var zone = 'channels', previewTimer = null, previewing = null, cats = [];
+    var zone = 'channels', previewTimer = null, previewing = null, cats = [], rowTick = null;
 
     var catList = new UI.VList(catEl, {
       rowH: 72, height: 864,
@@ -225,8 +225,11 @@
           // Came back from full screen on this channel: keep it playing in the preview box.
           previewing = cur; app.engine.setRect(ITV.i18n.rtl() ? PREVIEW_RTL : PREVIEW_LTR); frame.className = 'live-preview active';
         } else if (zone === 'channels') schedulePreview(cur);
+        // Now titles and progress bars stay current while the list is on screen.
+        clearInterval(rowTick); rowTick = setInterval(function () { if (app.top() === screen) chList.render(); }, 60000);
       },
       leave: function (next) {
+        clearInterval(rowTick); rowTick = null;
         clearTimeout(previewTimer); clearTimeout(fillTimer); fillTimer = null;
         var c = catList.current(); if (c) app.store.set('liveCat', c.id);
         if (next !== 'player') stopPreview(); else frame.className = 'live-preview';
@@ -335,9 +338,11 @@
       var p = progAt(ch, focusTime);
       top.appendChild(D.dirAuto(D.h('div', 'guide-title', p ? p.title : ch.title), p ? p.title : ch.title));
       var meta = (ch.num ? ch.num + ' · ' : '') + ch.title + (p ? '  ·  ' + U.timeRange(p.start, p.stop) : '');
-      top.appendChild(D.dirAuto(D.h('div', 'guide-meta', meta), meta));
+      var metaEl = D.dirAuto(D.h('div', 'guide-meta', meta), meta);
+      // Catch-up goes on the meta line so the header never grows into the time axis.
+      if (p && p.stop < Date.now() && canCatchup(ch, p)) metaEl.appendChild(D.h('span', 'guide-cu', '   \u21BA ' + t('live.watchFromStart')));
+      top.appendChild(metaEl);
       if (p && p.desc) top.appendChild(D.dirAuto(D.h('div', 'guide-desc', p.desc), p.desc));
-      if (p && p.stop < Date.now() && canCatchup(ch, p)) top.appendChild(D.h('div', 'li-cu', '↺ ' + t('live.watchFromStart')));
     }
     function canCatchup(ch, p) { return app.canCatchup(ch, p); }
     function moveTime(dir) {

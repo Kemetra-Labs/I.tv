@@ -142,7 +142,10 @@
       // Screens are single instances: going to one already in the stack returns to it
       // (player -> guide -> player) instead of stacking a second, stale copy.
       var at = app.stack.indexOf(s);
-      if (at >= 0) app.stack.length = at;
+      // Opening a result from the Search overlay starts a fresh path from Search (as before overlays),
+      // rather than cutting back to an earlier copy of the screen and dropping the results.
+      if (at >= 0 && prev && prev.params && prev.params.overlay && app.stack.indexOf(prev) > at) app.stack = [prev];
+      else if (at >= 0) app.stack.length = at;
     }
     app.stack.push(s);
     if (prev && prev !== s) { prev.el.className = prev.el.className.replace(/ ?\bhidden\b/g, '') + ' hidden'; if (prev.leave) prev.leave(name); }
@@ -362,7 +365,9 @@
 
   function loadGuide(urls, cacheFirst) {
     if (!urls.length) { app.guide = new ITV.xmltv.Guide(null); return; }
+    app.guideLoading = true; app.guideTried = Date.now();
     ITV.sources.loadEpg(urls, app.catalog, app.cache, cacheFirst ? 24 * 3600000 : 6 * 3600000, function (err, guide) {
+      app.guideLoading = false;
       if (guide) { app.guide = guide; app.guideAt = Date.now(); refreshScreens(true); }
     });
   }
@@ -433,33 +438,38 @@
   /* ---------------- reminders & background upkeep ---------------- */
   // Offer to switch when a reminded programme starts (checked every 20 s and on resume).
   function checkReminders() {
-    if (!app.lib || UI.modalOpen()) return; // one prompt at a time; a queued one shows on the next tick
+    // One prompt at a time, and never under the loading overlay; a waiting one shows on the next tick.
+    if (!app.lib || UI.modalOpen() || /show/.test($('busy').className)) return;
     var now = Date.now();
     app.lib.pruneReminders(now);
     var due = app.lib.dueReminders(now)[0];
     if (!due) return;
-    app.lib.removeReminder(due.chId, due.start); // never fires twice
     var ch = app.catalog.get(due.chId), E = app.engine;
-    if (ch && E.item && E.item.id === ch.id && E.state !== 'idle') return; // already watching it
-    if (!ch || app.isHidden(ch)) { app.toast(t('remind.now', { p: due.title, c: due.chTitle }), 6000); return; }
+    var done = function () { app.lib.removeReminder(due.chId, due.start); };
+    if (ch && E.item && E.item.id === ch.id && E.state !== 'idle') { done(); return; } // already watching it
+    if (!ch || app.isHidden(ch)) { done(); app.toast(t('remind.now', { p: due.title, c: due.chTitle }), 6000); return; }
+    // Removed only when the viewer answers: a prompt closed by something else (a film ending) comes back.
     UI.confirm(t('remind.now', { p: due.title, c: due.chTitle }), function () {
+      done();
       var top = app.top();
       app.liveContext = app.visibleLive();
       if (top && top.name === 'player' && top.switchTo) top.switchTo(ch);
       else app.play(ch, { context: app.liveContext });
-    }, t('remind.switch'), { noLabel: t('remind.dismiss') });
+    }, t('remind.switch'), { noLabel: t('remind.dismiss'), onNo: done });
   }
   app.checkReminders = checkReminders;
 
   // TVs keep apps suspended for days: refresh the catalog on schedule and the guide before it runs out,
   // but never while something is playing full screen (parsing a big list would stall the video).
-  var GUIDE_MAX_AGE = 12 * 3600000;
+  var GUIDE_MAX_AGE = 12 * 3600000, GUIDE_RETRY = 3600000;
   function upkeep() {
     if (app.loading || !app.sources.length || !app.catalog.count()) return;
     var top = app.top();
     if (top && top.name === 'player') return;
     if (autoRefreshDue()) { app.refresh({ quiet: true }); return; }
-    if (app.epgUrls && app.epgUrls.length && Date.now() - (app.guideAt || 0) > GUIDE_MAX_AGE) loadGuide(app.epgUrls, false);
+    // guideTried also limits retries of a guide that keeps failing to one per GUIDE_RETRY.
+    var now = Date.now();
+    if (app.epgUrls && app.epgUrls.length && !app.guideLoading && now - (app.guideAt || 0) > GUIDE_MAX_AGE && now - (app.guideTried || 0) > GUIDE_RETRY) loadGuide(app.epgUrls, false);
   }
   app.upkeep = upkeep;
 
@@ -511,13 +521,12 @@
       var anyCache = false;
       for (var k in res.status) if (res.status.hasOwnProperty(k) && res.status[k].count) anyCache = true;
       app.go('home');
+      // "Play last channel" at startup: Back from the player lands on Home. A due catalog refresh then
+      // waits for the player to close (upkeep), so it never stalls the channel that is starting.
+      var last = anyCache && app.lib.pref('startup') === 'last' ? app.catalog.get(app.lib.recentLiveIds()[0]) : null;
+      if (last && !app.isHidden(last)) { app.play(last, { context: app.visibleLive() }); return; }
       if (!anyCache) app.refresh({});
       else if (autoRefreshDue()) app.refresh({ quiet: true });
-      // "Play last channel" at startup: Back from the player lands on Home.
-      if (anyCache && app.lib.pref('startup') === 'last') {
-        var last = app.catalog.get(app.lib.recentLiveIds()[0]);
-        if (last && !app.isHidden(last)) app.play(last, { context: app.visibleLive() });
-      }
     });
   }
 

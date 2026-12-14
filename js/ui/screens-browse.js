@@ -9,7 +9,7 @@
   // so a held arrow key does not decode a 1280 px backdrop per step on TV hardware.
   var HERO_BG_DELAY = 250;
   function Hero(el, app) {
-    this.el = el; this.app = app; this.url = ''; this.timer = null;
+    this.el = el; this.app = app; this.url = ''; this.pending = null; this.timer = null;
     this.bg = D.h('div', 'hero-bg');
     el.appendChild(this.bg);
     el.appendChild(D.h('div', 'hero-shade'));
@@ -17,10 +17,13 @@
   }
   Hero.prototype.setBg = function (url) {
     var self = this;
-    clearTimeout(this.timer);
-    if (url === this.url) return;
+    clearTimeout(this.timer); this.pending = null;
+    // Back on the item whose backdrop is already set (before a pending one loaded): just show it again.
+    if (url === this.url) { this.bg.style.opacity = ''; return; }
     this.bg.style.opacity = '0';
+    this.pending = url;
     this.timer = setTimeout(function () {
+      self.pending = null;
       self.url = url;
       self.bg.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : 'none';
       self.bg.style.opacity = '';
@@ -208,7 +211,7 @@
     body.appendChild(catEl); body.appendChild(gridWrap);
     el.appendChild(head); el.appendChild(body);
     el.appendChild(D.hints([['ok', t('common.play')], ['green', t('hint.search')], ['red', t('hint.sort')], ['yellow', t('hint.fav')], ['blue', t('hint.list')]]));
-    var sort = 'default', zone = 'cats', groups = [];
+    var sort = 'default', zone = 'cats', groups = [], stale = false;
     var cats = new UI.VList(catEl, {
       rowH: 76, height: 820,
       render: function (g) {
@@ -258,9 +261,14 @@
     }
     return {
       el: el,
-      enter: function (p, isBack) { if (!isBack) { build(false); setZone('cats'); } else { grid.render(); setZone(zone); } },
+      enter: function (p, isBack) {
+        if (!isBack) { build(false); setZone('cats'); }
+        else if (stale) { build(true); setZone(zone); }
+        else { grid.render(); setZone(zone); }
+        stale = false;
+      },
       // A hidden screen rebuilds when it is next entered; sorting 50k titles while invisible is wasted work.
-      dataChanged: function () { if (!el.className.match(/hidden/)) build(true); },
+      dataChanged: function () { if (!el.className.match(/hidden/)) build(true); else stale = true; },
       focus: function () { setZone(zone); }, blur: function () { cats.setFocused(false); grid.setFocused(false); },
       key: function (k) {
         if (k === 'RED') {
@@ -299,8 +307,8 @@
     var rowsEl = D.h('div', 'rows');
     right.appendChild(msg); right.appendChild(rowsEl);
     el.appendChild(left); el.appendChild(right);
-    el.appendChild(D.hints([['ok', t('common.ok')], ['red', t('hint.delete')], ['yellow', t('hint.fav')], ['back', '']]));
-    var zone = 'kb';
+    el.appendChild(D.hints([['ok', t('common.ok')], ['red', t('hint.delete')], ['back', '']]));
+    var zone = 'kb', stale = false;
     var rows = new UI.Rows(rowsEl, { lib: app.lib, onSelect: function (it) { app.openItem(it); } });
     var run = U.debounce(function (q) {
       var res = app.catalog.search(q, { limit: 300, hidden: app.hidden() });
@@ -323,9 +331,9 @@
     });
     return {
       el: el,
-      enter: function (p, isBack) { if (!isBack && kb.text) run(kb.text); setZone(isBack && !rows.isEmpty() ? 'rows' : 'kb'); },
+      enter: function (p, isBack) { if ((!isBack || stale) && kb.text) run(kb.text); stale = false; setZone(isBack && !rows.isEmpty() ? 'rows' : 'kb'); },
       focus: function () { setZone(zone); }, blur: function () { kb.setFocused(false); rows.setFocused(false); },
-      dataChanged: function () { if (!el.className.match(/hidden/)) run(kb.text); },
+      dataChanged: function () { if (!el.className.match(/hidden/)) run(kb.text); else stale = true; },
       key: function (k) {
         if (zone === 'kb') {
           if (kb.key(k)) return true;
