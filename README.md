@@ -27,18 +27,22 @@ everything stays on the TV.
 - **Reminders and last channel:** remind me about a programme from the guide or Live TV (a prompt one
   minute before it starts, while I.tv is open or in the background), flip back to the last channel,
   optionally start on the last channel.
+- **Watching live:** a channel list over the video, the guide with the channel still playing in a
+  corner window, a sleep timer, and search results for what's on TV now and later.
+- **Family and layout:** an optional parental PIN for adult content and source changes, a choice of
+  which rows appear on Home, and pointer support for LG's Magic Remote.
 
 ## Remote control
 
 | Key | Browsing | Player |
 | --- | --- | --- |
-| Arrows | Move | Live: Up/Down change channel. Movies: Left/Right seek (left to right in every language) |
+| Arrows | Move | Live: Up/Down change channel, Left (Right in Arabic) opens the channel list. Movies: Left/Right seek (left to right in every language) |
 | OK | Open / play. After typing a number: go to it now | Live: controls. Movies: pause / play |
 | Back | Go back, then menu, then exit (Cancel is preselected) | Leave the player (right after zapping: hide the banner first) |
 | Red | Sort (Movies/Series), remove from Continue Watching, Live TV: remind me about the next programme | Live: last channel |
 | Green | Search (Back returns where you were) | |
 | Yellow | Favorite; episode list: mark watched; guide: jump to now | Favorite channel |
-| Blue | My List (Live TV: guide) | Guide |
+| Blue | My List (Live TV: guide) | Guide (the channel keeps playing in a corner) |
 | CH+ / CH− | Page through lists | Next / previous channel number |
 | PRE-CH (Samsung) | | Last channel |
 | Info | Programme details | Programme details |

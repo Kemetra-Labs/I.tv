@@ -398,3 +398,43 @@ html[dir=rtl] [dir=auto] { text-align: right; }
 [dir=rtl] .guide-tick { border-left: 0; border-right: 2px solid #2a3142; padding-left: 0; padding-right: 8px; }
 [dir=rtl] .form-label { margin: 0 6px 8px 0; }
 [dir=rtl] .live-side { left: 72px; }
+
+/* ---------- round 2: PIN pad, channel list over video, guide corner window ---------- */
+.pin-box { left: 560px; width: 800px; text-align: center; }
+.pin-dots { margin: 6px 0 18px; }
+.pin-dot { display: inline-block; width: 26px; height: 26px; border-radius: 13px; margin: 0 14px; border: 3px solid #5a6378; }
+.pin-dot.on { background: #eef1f6; border-color: #eef1f6; }
+.pin-msg { height: 34px; font-size: 24px; color: #ff6b6b; }
+/* The pad reads 1 to 0 left to right in every language, matching the physical arrows. */
+.pin-pad { direction: ltr; white-space: nowrap; margin-top: 10px; }
+.pin-key { display: inline-block; min-width: 52px; height: 64px; line-height: 64px; margin: 0 3px; padding: 0 4px; border-radius: 12px; background: #1c2230; font-size: 28px; color: #c6ccd8; }
+.pin-key.focused { background: #eef1f6; color: #0a0c12; }
+
+.zap-list { position: absolute; left: 0; top: 0; bottom: 0; width: 620px; z-index: 6; padding: 40px 30px 0 40px;
+  background: -webkit-linear-gradient(left, rgba(5,6,10,.94) 70%, rgba(5,6,10,0)); background: linear-gradient(90deg, rgba(5,6,10,.94) 70%, rgba(5,6,10,0)); }
+.zap-list.hidden { display: none; }
+.zap-head { font-size: 30px; font-weight: 700; color: #9aa3b5; height: 60px; }
+.zap-body { height: 960px; width: 520px; }
+.zap-row { height: 80px; margin-bottom: 8px; border-radius: 12px; padding: 0 18px; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
+.zap-row.focused { background: #eef1f6; color: #0a0c12; }
+.zap-row.playing .zap-name { color: #ff3d6e; }
+.zap-row.focused.playing .zap-name { color: #c4002f; }
+.zap-num { width: 64px; -webkit-flex-shrink: 0; flex-shrink: 0; font-size: 24px; color: #7f889b; }
+.zap-row.focused .zap-num { color: #3a4152; }
+.zap-text { min-width: 0; -webkit-flex: 1; flex: 1; }
+.zap-name { font-size: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zap-prog { font-size: 21px; color: #9aa3b5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.zap-row.focused .zap-prog { color: #3a4152; }
+[dir=rtl] .zap-list { left: auto; right: 0; padding: 40px 40px 0 30px;
+  background: -webkit-linear-gradient(right, rgba(5,6,10,.94) 70%, rgba(5,6,10,0)); background: linear-gradient(270deg, rgba(5,6,10,.94) 70%, rgba(5,6,10,0)); }
+
+/* Guide opened from the player: the screen goes transparent and a frame's shadow paints around the video window. */
+.guide-pip { display: none; }
+.scr-guide.pip { background: transparent; }
+.scr-guide.pip .guide-pip { display: block; position: absolute; left: 1456px; top: 24px; width: 384px; height: 216px; border-radius: 12px;
+  box-shadow: 0 0 0 2px #2a3142, 0 0 0 3000px #0a0c12; }
+.scr-guide.pip .guide-top, .scr-guide.pip .guide-grid { z-index: 1; }
+.scr-guide.pip .guide-top { right: 488px; }
+[dir=rtl] .scr-guide.pip .guide-pip { left: 80px; }
+[dir=rtl] .scr-guide.pip .guide-top { left: 488px; right: 180px; }
+.pin-box .modal-title { text-align: center; }

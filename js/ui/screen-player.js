@@ -124,8 +124,9 @@
         if (nowProg) list.push({ label: t('hint.info'), action: function () { infoCard(); } });
         if (app.lib.previousLiveId(item.id)) list.push({ label: t('hint.lastChannel'), action: function () { lastChannel(); } });
         list.push({ label: (app.lib.isFavorite(item.id) ? '★ ' : '☆ ') + t('common.favorite'), action: function () { app.toggleFavorite(item); buildButtons(); } });
-        list.push({ label: t('live.guide'), action: function () { app.go('guide', { channels: app.liveContext, index: Math.max(0, (app.liveContext || []).indexOf(item)) }); } });
+        list.push({ label: t('live.guide'), action: openGuide });
       }
+      list.push({ label: app.sleepAt ? t('sleep.left', { n: app.sleepLeft() }) : t('sleep.label'), action: sleepMenu });
       buttons.set(list, true);
     }
     function trackMenu(title, tracks, offOption, onPick) {
@@ -134,6 +135,64 @@
       if (!tracks.length) { app.toast(t('player.noTracks')); return; }
       UI.menu({ title: title, items: items, onPick: function (it) { onPick(it.value); } });
     }
+    function sleepMenu() {
+      var cur = app.sleepAt ? -1 : 0;
+      UI.menu({ title: t('sleep.label'), items: [{ label: t('sleep.off'), value: 0, active: !app.sleepAt }].concat([30, 60, 90, 120].map(function (n) {
+        return { label: t('sleep.min', { n: n }), value: n };
+      })), focus: cur < 0 ? 0 : 1, onPick: function (it) {
+        var was = app.sleepAt;
+        app.setSleep(it.value);
+        if (it.value) app.toast(t('sleep.left', { n: it.value })); else if (was) app.toast(t('sleep.cancelled'));
+        if (mode === 'buttons') buildButtons();
+      } });
+    }
+    function openGuide() {
+      closeList();
+      app.go('guide', { channels: app.liveContext, index: Math.max(0, (app.liveContext || []).indexOf(item)), pip: true });
+    }
+
+    /* ---------- channel list over the video (live) ---------- */
+    var listEl = D.h('div', 'zap-list hidden'), listHead = D.h('div', 'zap-head', t('live.list')), listBody = D.h('div', 'zap-body');
+    listEl.appendChild(listHead); listEl.appendChild(listBody);
+    el.appendChild(listEl);
+    var LIST_MS = 8000;
+    var chList = new UI.VList(listBody, {
+      rowH: 88, height: 880,
+      render: function (ch) {
+        var r = D.h('div', 'zap-row' + (item && ch.id === item.id ? ' playing' : ''));
+        r.appendChild(D.h('span', 'zap-num', ch.num ? String(ch.num) : ''));
+        var txt = D.h('div', 'zap-text');
+        txt.appendChild(D.dirAuto(D.h('div', 'zap-name', ch.title), ch.title));
+        var now = app.guide.nowNext(ch).now;
+        if (now) txt.appendChild(D.dirAuto(D.h('div', 'zap-prog', now.title), now.title));
+        r.appendChild(txt);
+        return r;
+      },
+      onSelect: function (ch) {
+        closeList();
+        if (item && ch.id === item.id) return;
+        clearT('zap'); zapItem = null;
+        app.lib.addHistory(ch); start({ item: ch });
+      }
+    });
+    function openList() {
+      var list = app.liveContext || [];
+      if (!list.length) return;
+      if (mode === 'buttons' || mode === 'osd') { osd.className = 'osd'; buttons.setFocused(false); }
+      mode = 'list';
+      var at = -1;
+      for (var i = 0; i < list.length && at < 0; i++) if (item && list[i].id === item.id) at = i;
+      listEl.className = 'zap-list';
+      chList.setItems(list, Math.max(0, at)); chList.setFocused(true);
+      listTimer();
+    }
+    function listTimer() { clearT('list'); timers.list = setTimeout(closeList, LIST_MS); }
+    function closeList() {
+      clearT('list');
+      if (mode !== 'list') return;
+      mode = 'none'; listEl.className = 'zap-list hidden'; chList.setFocused(false);
+    }
+
     function audioMenu() { trackMenu(t('player.audio'), E.audioTracks(), false, function (i) { E.selectAudio(i); }); }
     function subsMenu() { trackMenu(t('player.subtitles'), E.textTracks(), true, function (i) { E.selectText(i); if (i < 0) subs.textContent = ''; }); }
     function aspectMenu() {
@@ -145,6 +204,7 @@
     /* ---------- errors ---------- */
     function showError(code) {
       if (!active()) return;
+      if (mode === 'list') closeList();
       mode = 'error';
       osd.className = 'osd show'; buttons.setFocused(false);
       var msg = !ITV.platform.online() ? t('err.offline') : t('err.' + code);
@@ -278,15 +338,16 @@
       switchTo: function (ch) { app.lib.flush(); app.lib.addHistory(ch); start({ item: ch }); },
       enter: function (p, isBack) {
         if (!isBack) return start(p);
-        // Back from the guide: playback was stopped while it was open, so start the channel again.
+        // Back from the guide: the channel kept playing in its corner window; if it stopped, start it again.
         if (E.state === 'idle' && item) return start({ item: item, startAt: live ? 0 : app.lib.resumePosition(item.id) });
         E.setRect(null); showOsd(false);
       },
       leave: function (next) {
         for (var k in timers) if (timers.hasOwnProperty(k)) clearT(k);
         hideError(); hideNext();
+        if (mode === 'list') closeList();
         osd.className = 'osd'; mode = 'none'; seekTarget = null; zapItem = null;
-        if (next === 'guide') { E.stop(); }
+        if (next === 'guide') { if (!live) E.stop(); } // live keeps playing in the guide's corner window
         else if (!(next === 'live' && live && app.lib.pref('preview'))) E.stop();
         app.lib.flush();
         // A catalog or guide refresh held back during playback runs shortly after leaving.
@@ -301,6 +362,13 @@
           if (live && /^D\d$/.test(k)) { hideError(); mode = 'none'; } else { errButtons.key(k); return true; }
         }
         if (mode === 'next') { if (k === 'BACK') { hideNext(); return false; } nextButtons.key(k); return true; }
+        if (mode === 'list') {
+          if (k === 'BACK' || UI.hdir(k) > 0) { closeList(); return true; }
+          if (k === 'BLUE' || k === 'GUIDE') { openGuide(); return true; }
+          listTimer();
+          if (k === 'CH_UP' || k === 'CH_DOWN') { chList.move((k === 'CH_UP' ? -1 : 1) * chList.visible); return true; }
+          chList.key(k); return true;
+        }
         if (mode === 'buttons') {
           if (k === 'UP' || k === 'DOWN' || k === 'BACK') { mode = 'osd'; buttons.setFocused(false); hideOsd(); return true; }
           buttons.key(k); clearT('osd'); timers.osd = setTimeout(hideOsd, OSD_MS * 2); return true;
@@ -320,9 +388,11 @@
           if (k === 'CH_DOWN' || k === 'UP') { zap(-1); return true; }
           if (k === 'RED' || k === 'PREV_CH') { lastChannel(); return true; }
           if (k === 'OK') { showOsd(true); return true; }
-          if (k === 'LEFT' || k === 'RIGHT') { showOsd(false); return true; }
+          // The channel list opens from the start side (left, or right in Arabic), where it appears.
+          if (UI.hdir(k) < 0) { openList(); return true; }
+          if (k === 'RIGHT' || k === 'LEFT') { showOsd(false); return true; }
           if (k === 'YELLOW') { app.toggleFavorite(item); showOsd(false); return true; }
-          if (k === 'BLUE' || k === 'GUIDE') { app.go('guide', { channels: app.liveContext, index: Math.max(0, (app.liveContext || []).indexOf(item)) }); return true; }
+          if (k === 'BLUE' || k === 'GUIDE') { openGuide(); return true; }
           if (k === 'PLAY_PAUSE' || k === 'PAUSE' || k === 'PLAY') { return true; } // live: no timeshift buffer here
           return true;
         }
@@ -342,6 +412,8 @@
           if (n === btnEl) return buttons.click(tg);
           if (n === errBtns) return errButtons.click(tg);
           if (n === nextBtns) return nextButtons.click(tg);
+          if (n === listBody) { listTimer(); return chList.click(tg); }
+          if (n === listEl) return true;
           n = n.parentNode;
         }
         if (mode === 'none') showOsd(true); else hideOsd();

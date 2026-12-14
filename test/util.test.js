@@ -38,3 +38,12 @@ test('util', function () {
   assert(!U.isRtlText('BBC عربي'));
   console.log('util tests passed');
 });
+
+test('artUrl', function () {
+  assert.strictEqual(U.artUrl('https://image.tmdb.org/t/p/original/abc.jpg', 'w342'), 'https://image.tmdb.org/t/p/w342/abc.jpg');
+  assert.strictEqual(U.artUrl('http://image.tmdb.org/t/p/w1280/x.png', 'w780'), 'http://image.tmdb.org/t/p/w780/x.png');
+  assert.strictEqual(U.artUrl('https://example.com/t/p/original/abc.jpg', 'w342'), 'https://example.com/t/p/original/abc.jpg');
+  assert.strictEqual(U.artUrl('', 'w342'), '');
+  assert.strictEqual(U.artUrl('https://image.tmdb.org/t/p/original/abc.jpg', ''), 'https://image.tmdb.org/t/p/original/abc.jpg');
+  assert.strictEqual(U.artUrl('https://image.tmdb.org/t/p/w185/s.jpg', 'w342'), 'https://image.tmdb.org/t/p/w185/s.jpg'); // never upscaled
+});

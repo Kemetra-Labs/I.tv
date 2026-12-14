@@ -71,7 +71,10 @@
   function card(item, o) {
     o = o || {};
     var el = h('div', 'card ' + (o.wide ? 'card-wide' : 'card-poster') + (item.kind === 'live' ? ' card-live' : ''));
-    var a = art(item.logo || item._fallbackLogo || item.backdrop, item.title, item.kind === 'live' ? 'art-logo' : '');
+    // TMDB artwork is fetched at card size (w342 posters, w780 wide) instead of the full original.
+    var src = item.logo || item._fallbackLogo || item.backdrop;
+    if (item.kind !== 'live') src = U.artUrl(src, src === item.backdrop || o.wide ? 'w780' : 'w342');
+    var a = art(src, item.title, item.kind === 'live' ? 'art-logo' : '');
     // Wide channel tiles without a logo show the channel's name (the number already has its badge).
     if (item.kind === 'live' && o.wide && a.firstChild) { a.firstChild.textContent = item.title; a.firstChild.className += ' art-ph-name'; dirAuto(a.firstChild); }
     el.appendChild(a);

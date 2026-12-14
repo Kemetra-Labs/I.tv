@@ -434,7 +434,61 @@
 
   // One step per 150 ms: a free-spinning wheel must not zap through a dozen channels.
   var lastWheel = 0;
+  // Magic Remote pointer: hovering moves focus (rail included); a click then selects.
+  function onOver(e) {
+    if (!UI.pointer.recent() || UI.modalOpen()) return;
+    var tgt = e.target, rail = $('rail'), n = tgt;
+    while (n && n !== document.body) {
+      if (n === rail) {
+        var x = tgt; while (x && x !== rail && !(x.getAttribute && x.getAttribute('data-i'))) x = x.parentNode;
+        if (x && x !== rail && app.top() && app.top().root) {
+          app.railIdx = +x.getAttribute('data-i');
+          if (app.zone !== 'rail') { app.zone = 'rail'; var c = app.top(); if (c && c.blur) c.blur(); renderRail(); } else moveRailFocus();
+        }
+        return;
+      }
+      n = n.parentNode;
+    }
+    var cur = app.top();
+    if (!cur || !cur.click || cur.name === 'player' || cur.name === 'source') return;
+    if (app.zone === 'rail') focusContent();
+    UI.pointer.hovering = true;
+    try { cur.click(tgt); } finally { UI.pointer.hovering = false; }
+  }
+
   function onWheel(e) { var n = Date.now(); if (n - lastWheel < 150) return; lastWheel = n; dispatch(e.deltaY > 0 ? 'DOWN' : 'UP'); }
+
+  /* ---------------- parental PIN ---------------- */
+  // requirePin(fn): runs fn at once without a PIN, or after the right PIN. One unlock lasts 5 minutes.
+  var PIN_UNLOCK_MS = 5 * 60000;
+  app.requirePin = function (fn) {
+    if (!app.lib.hasPin() || Date.now() - (app.pinOkAt || 0) < PIN_UNLOCK_MS) return fn();
+    UI.pin({ title: t('pin.enter'), onEnter: function (code) {
+      if (!app.lib.checkPin(code)) return false;
+      app.pinOkAt = Date.now();
+      setTimeout(fn, 0);
+      return true;
+    } });
+  };
+
+  /* ---------------- sleep timer ---------------- */
+  // Stops playback and closes the app at the chosen time; a minute before, offers to keep watching.
+  var sleepTimers = {};
+  app.sleepAt = 0;
+  app.setSleep = function (minutes) {
+    clearTimeout(sleepTimers.warn); clearTimeout(sleepTimers.end);
+    app.sleepAt = minutes ? Date.now() + minutes * 60000 : 0;
+    if (!minutes) return;
+    sleepTimers.warn = setTimeout(function () {
+      UI.confirm(t('sleep.soon'), function () { app.setSleep(0); app.toast(t('sleep.cancelled')); }, t('sleep.keep'));
+    }, Math.max(0, minutes * 60000 - 60000));
+    sleepTimers.end = setTimeout(function () {
+      app.sleepAt = 0;
+      if (UI.modalOpen()) UI.closeModal();
+      app.lib.flush(); app.engine.stop(); P.exit();
+    }, minutes * 60000);
+  };
+  app.sleepLeft = function () { return app.sleepAt ? Math.max(1, Math.round((app.sleepAt - Date.now()) / 60000)) : 0; };
 
   /* ---------------- reminders & background upkeep ---------------- */
   // Offer to switch when a reminded programme starts (checked every 20 s and on resume).
@@ -494,6 +548,7 @@
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('click', onClick);
     document.addEventListener('wheel', onWheel);
+    document.addEventListener('mouseover', onOver);
     P.lifecycle(function () {
       app.engine.suspend();
       app.lib.flush();

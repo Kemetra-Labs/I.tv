@@ -80,7 +80,15 @@
       'remind.set': 'Remind me', 'remind.cancel': 'Cancel reminder', 'remind.added': 'Reminder set for {t}', 'remind.removed': 'Reminder cancelled',
       'remind.now': '"{p}" is starting on {c}', 'remind.switch': 'Watch now', 'remind.dismiss': 'Dismiss',
       'set.startup': 'When I.tv starts', 'set.startHome': 'Open Home', 'set.startLast': 'Play last channel',
-      'set.remindNote': 'Reminders work while I.tv is open or in the background.'
+      'set.remindNote': 'Reminders work while I.tv is open or in the background.',
+      'pin.enter': 'Enter your PIN', 'pin.wrong': 'Wrong PIN. Try again.', 'pin.new': 'Choose a 4-digit PIN', 'pin.confirm': 'Enter the PIN again',
+      'pin.mismatch': 'The PINs did not match', 'pin.set': 'PIN set', 'pin.removed': 'PIN removed',
+      'set.pin': 'Parental PIN', 'set.pinHint': 'Asks for a PIN before showing adult content or changing sources and settings that unlock it.',
+      'set.pinOn': 'On', 'set.pinOff': 'Off', 'set.pinChange': 'Change PIN', 'set.pinRemove': 'Remove PIN', 'set.pinAdd': 'Set a PIN',
+      'set.home': 'Home screen', 'set.homeHint': 'Choose which rows appear on Home.',
+      'sleep.label': 'Sleep', 'sleep.off': 'Off', 'sleep.min': 'In {n} min', 'sleep.left': 'Sleep in {n} min', 'sleep.cancelled': 'Sleep timer off',
+      'sleep.soon': 'I.tv will close in 1 minute.', 'sleep.keep': 'Keep watching',
+      'search.onTv': 'On TV', 'live.list': 'Channels'
     },
     ar: {
       'nav.home': 'الرئيسية', 'nav.live': 'البث المباشر', 'nav.movies': 'الأفلام', 'nav.series': 'المسلسلات', 'nav.search': 'بحث',
@@ -159,7 +167,15 @@
       'remind.set': 'ذكّرني', 'remind.cancel': 'إلغاء التذكير', 'remind.added': 'تم ضبط تذكير الساعة {t}', 'remind.removed': 'أُلغي التذكير',
       'remind.now': '"{p}" يبدأ الآن على {c}', 'remind.switch': 'شاهد الآن', 'remind.dismiss': 'تجاهل',
       'set.startup': 'عند تشغيل I.tv', 'set.startHome': 'فتح الرئيسية', 'set.startLast': 'تشغيل آخر قناة',
-      'set.remindNote': 'تعمل التذكيرات عندما يكون I.tv مفتوحًا أو في الخلفية.'
+      'set.remindNote': 'تعمل التذكيرات عندما يكون I.tv مفتوحًا أو في الخلفية.',
+      'pin.enter': 'أدخل الرمز السري', 'pin.wrong': 'رمز خاطئ. حاول مرة أخرى.', 'pin.new': 'اختر رمزًا من 4 أرقام', 'pin.confirm': 'أدخل الرمز مرة أخرى',
+      'pin.mismatch': 'الرمزان غير متطابقين', 'pin.set': 'تم ضبط الرمز', 'pin.removed': 'أُزيل الرمز',
+      'set.pin': 'الرقابة الأبوية', 'set.pinHint': 'يطلب رمزًا قبل عرض محتوى البالغين أو تغيير المصادر والإعدادات التي تكشفه.',
+      'set.pinOn': 'مفعّل', 'set.pinOff': 'متوقف', 'set.pinChange': 'تغيير الرمز', 'set.pinRemove': 'إزالة الرمز', 'set.pinAdd': 'ضبط رمز',
+      'set.home': 'الشاشة الرئيسية', 'set.homeHint': 'اختر الصفوف التي تظهر في الرئيسية.',
+      'sleep.label': 'إيقاف تلقائي', 'sleep.off': 'متوقف', 'sleep.min': 'بعد {n} د', 'sleep.left': 'الإيقاف بعد {n} د', 'sleep.cancelled': 'أُلغي الإيقاف التلقائي',
+      'sleep.soon': 'سيُغلق I.tv خلال دقيقة.', 'sleep.keep': 'متابعة المشاهدة',
+      'search.onTv': 'على التلفاز', 'live.list': 'القنوات'
     }
   };
 

@@ -16,7 +16,7 @@
 
   var DEFAULT_PREFS = {
     lang: '', audioLang: '', subLang: '', subtitles: 'auto', autoNext: true, autoNextSec: 10, preview: true,
-    refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home'
+    refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home', pinHash: '', homeHidden: ''
   };
 
   function Library(store, profileId) {
@@ -199,6 +199,21 @@
     for (var k in r) if (r.hasOwnProperty(k) && r[k].stop <= now) { delete r[k]; changed = true; }
     if (changed) this.touch('reminders', true);
   };
+  /* ---------- parental PIN ---------- */
+  function pinHashOf(pin) { return U.hash('itv-pin|' + pin); }
+  Library.prototype.hasPin = function () { return !!this.data.prefs.pinHash; };
+  Library.prototype.checkPin = function (pin) { return !this.hasPin() || pinHashOf(String(pin)) === this.data.prefs.pinHash; };
+  Library.prototype.setPin = function (pin) { this.setPref('pinHash', pin ? pinHashOf(String(pin)) : ''); };
+
+  /* ---------- Home rows ---------- */
+  Library.prototype.isHomeRowHidden = function (id) { return (',' + this.data.prefs.homeHidden + ',').indexOf(',' + id + ',') >= 0; };
+  Library.prototype.toggleHomeRow = function (id) {
+    var list = String(this.data.prefs.homeHidden || '').split(',').filter(Boolean), i = list.indexOf(id);
+    if (i >= 0) list.splice(i, 1); else list.push(id);
+    this.setPref('homeHidden', list.join(','));
+    return i < 0; // true when now hidden
+  };
+
   Library.prototype.reminderCount = function () { var n = 0; for (var k in this.data.reminders) if (this.data.reminders.hasOwnProperty(k)) n++; return n; };
 
   /* ---------- prefs ---------- */
@@ -206,13 +221,15 @@
   Library.prototype.setPref = function (k, v) { this.data.prefs[k] = v; this.touch('prefs', true); };
   Library.prototype.exportPrefs = function () {
     // Non-sensitive only: preferences and hidden categories. No sources, no credentials.
-    return JSON.stringify({ v: 1, prefs: this.data.prefs, hidden: this.data.hidden });
+    // The parental PIN never leaves the TV: a backup must not carry or overwrite it.
+    var prefs = U.extend({}, this.data.prefs); delete prefs.pinHash;
+    return JSON.stringify({ v: 1, prefs: prefs, hidden: this.data.hidden });
   };
   Library.prototype.importPrefs = function (text) {
     var o = JSON.parse(text);
     if (!o || o.v !== 1) throw new Error('bad_format');
     var p = o.prefs || {};
-    for (var k in DEFAULT_PREFS) if (DEFAULT_PREFS.hasOwnProperty(k) && p.hasOwnProperty(k) && typeof p[k] === typeof DEFAULT_PREFS[k]) this.data.prefs[k] = p[k];
+    for (var k in DEFAULT_PREFS) if (DEFAULT_PREFS.hasOwnProperty(k) && k !== 'pinHash' && p.hasOwnProperty(k) && typeof p[k] === typeof DEFAULT_PREFS[k]) this.data.prefs[k] = p[k];
     if (o.hidden && typeof o.hidden === 'object') { this.data.hidden = {}; for (var h in o.hidden) if (o.hidden.hasOwnProperty(h)) this.data.hidden[String(h)] = 1; }
     this.touch('prefs', true); this.touch('hidden', true);
   };

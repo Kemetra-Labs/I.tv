@@ -139,6 +139,26 @@
   // Merge provider short-EPG data into the guide under a synthetic id.
   Guide.prototype.put = function (key, programmes) { this.programmes[key] = programmes; this.byName = null; };
 
+  // Programmes whose title contains every word of q, airing between from and to, soonest first.
+  // Returns [{key, prog}]; key is the guide channel id (map it to channels with resolve()).
+  Guide.prototype.search = function (q, from, to, limit) {
+    var words = U.normalize(q).split(' ').filter(Boolean), out = [];
+    if (!words.length) return out;
+    for (var key in this.programmes) if (this.programmes.hasOwnProperty(key)) {
+      var list = this.programmes[key];
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i];
+        if (p.stop <= from || p.start >= to) continue;
+        if (p._n == null) p._n = U.normalize(p.title); // normalized once per programme, on first search
+        var ok = true;
+        for (var w = 0; w < words.length && ok; w++) if (p._n.indexOf(words[w]) < 0) ok = false;
+        if (ok) out.push({ key: key, prog: p });
+      }
+    }
+    out.sort(function (a, b) { return a.prog.start - b.prog.start; });
+    return out.slice(0, limit || 50);
+  };
+
   Guide.prototype.isEmpty = function () { for (var k in this.programmes) if (this.programmes.hasOwnProperty(k)) return false; return true; };
 
   function progress(p, at) {

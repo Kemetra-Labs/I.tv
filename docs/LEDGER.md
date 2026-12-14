@@ -205,6 +205,36 @@ TV CPUs are slower than a throttled desktop; real numbers need DEVICE VALIDATION
 - The original `npm run package` script shipped `.git` and tests inside the .ipk; use
   `npm run package:webos`.
 
+## Council round 2 (2026-12-14)
+
+Built from the items round 1 deferred:
+
+- **Channel list over the video:** Left in the live player (Right in Arabic) opens a list of the
+  current channels with what's on now, focused on the playing channel; OK switches, Back or the other
+  arrow closes it, and it hides after 8 s without a key.
+- **Guide keeps playing:** opening the guide from the player keeps the stream in a 384×216 window in
+  the top corner (mirrored in Arabic); Back returns to full screen without reconnecting. Leaving the
+  guide for any other screen stops the stream.
+- **Sleep timer:** a Sleep button in the player controls (30/60/90/120 min). A minute before, a prompt
+  offers Keep watching; at the end playback stops and the app closes.
+- **Parental PIN:** Settings > Categories. Four digits from the number keys or an on-screen pad (for
+  remotes without numbers). Setting a PIN turns Hide adult on; showing adult or hidden categories again,
+  adding, editing or removing a source, restoring a settings code and Reset all ask for it. One unlock
+  lasts 5 minutes. The PIN is stored as a hash and is never part of the backup code.
+- **Search what's on:** Search adds an "On TV" row of guide programmes (now and the next 24 h) whose
+  title matches, mapped to visible channels; OK opens the programme card (Watch now, catch-up or
+  Remind me).
+- **Home rows:** Settings > Home screen shows or hides each Home row.
+- **Magic Remote / mouse:** pointing moves focus (rail, cards, lists, buttons, menus) without opening;
+  a click opens the focused item. Pointing never scrolls a row or list under a still pointer, so
+  focus only follows the pointer along the current row; other rows take a click.
+- **Artwork size:** TMDB images are requested at card size (w342 posters, w780 wide, w1280
+  backdrops) instead of full originals; sizes are only ever reduced.
+
+`test/e2e/council-r2.js [en|ar]` covers each of these. Not done, and why: M3U catch-up templates need
+real provider samples to test against; restoring a settings code still uses the TV's own text prompt,
+because typing a long code on an on-screen keyboard is not practical.
+
 ## Known limitations
 
 - Desktop browsers cannot play HLS/TS; only WebM/MP4 flows were exercised.
@@ -224,4 +254,4 @@ TV CPUs are slower than a throttled desktop; real numbers need DEVICE VALIDATION
 2. Version bump to 2.0.0: `appinfo.json`, `tizen/config.xml`, `js/app.js` and the `install-tv`
    script's file name together (the script change needs the owner's OK).
 3. Xtream per-category lazy loading for very large panels.
-4. M3U catch-up templates; programme reminders while the app runs.
+4. M3U catch-up templates (needs real provider samples).
