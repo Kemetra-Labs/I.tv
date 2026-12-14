@@ -103,6 +103,38 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   check('pinNotExported', await ev(() => !/pinHash/.test(ITV.app.lib.exportPrefs())));
   await ev(() => { ITV.app.lib.setPin(''); ITV.app.lib.setPref('hideAdult', true); });
 
+  /* Hidden titles stay hidden behind the PIN, wherever they are reached from */
+  r.hiddenFav = await ev(() => {
+    var a = ITV.app, L = a.lib, ch = a.catalog.kinds.live.filter(function (c) { return c.group === 'Sports | AR'; })[0];
+    if (!L.isFavorite(ch.id)) a.toggleFavorite(ch);
+    L.setPin('1234'); a.pinOkAt = 0;
+    if (!L.isHidden('live', 'Sports | AR')) L.toggleHidden('live', 'Sports | AR');
+    a.go('mylist'); a.refreshScreens();
+    return ch.title;
+  });
+  await p.waitForTimeout(400);
+  r.mylistCards = await ev(() => Array.prototype.map.call(document.querySelectorAll('.scr-mylist .card-title'), e => e.textContent));
+  check('hiddenFavNotListed', r.mylistCards.indexOf(r.hiddenFav) < 0);
+  await ev(() => { var a = ITV.app, ch = a.catalog.kinds.live.filter(function (c) { return c.group === 'Sports | AR'; })[0]; a.play(ch); });
+  await p.waitForTimeout(200);
+  check('hiddenPlayAsksPin', await ev(() => !!document.querySelector('.pin-box') && ITV.app.top().name !== 'player'));
+  // Five wrong tries lock the pad for a minute.
+  for (let i = 0; i < 5; i++) { await press('9', 4); await p.waitForTimeout(250); }
+  r.lockMsg = await ev(() => document.querySelector('.pin-msg').textContent);
+  check('pinLocksOut', /Too many|محاولات/.test(r.lockMsg));
+  await press('1'); await press('2'); await press('3'); await press('4'); await p.waitForTimeout(300);
+  check('lockedIgnoresRightPin', await ev(() => !!document.querySelector('.pin-box')));
+  await press('BACK');
+  await ev(() => { var a = ITV.app, L = a.lib; a.pinLockUntil = 0; L.toggleHidden('live', 'Sports | AR'); L.setPin(''); a.go('home'); });
+  await p.waitForTimeout(300);
+
+  /* A zap that lands while the channel list is open closes it */
+  await ev(() => { var a = ITV.app, l = a.visibleLive(); a.play(l[3], { context: l }); });
+  await p.waitForTimeout(600);
+  await press('CH_UP'); await press(START); await p.waitForTimeout(700);
+  check('zapClosesList', await ev(() => /hidden/.test(document.querySelector('.zap-list').className)));
+  await ev(() => ITV.app.back()); await p.waitForTimeout(300);
+
   /* Search: what's on TV */
   await ev(() => ITV.app.go('search', { overlay: true })); await p.waitForTimeout(300);
   // keypress only: the letter keys double as colour buttons on keydown (r = Red deletes).
@@ -133,6 +165,8 @@ const shots = process.env.SHOTS || require('os').tmpdir();
 
   /* Magic Remote hover: pointing at a card focuses it without opening it */
   await p.waitForTimeout(300);
+  for (let i = 0; i < 4 && (await ev(() => document.querySelectorAll('.scr-home .row-active .card').length)) < 3; i++) await press('DOWN');
+  await p.waitForTimeout(400);
   // Hover moves focus along the focused row (other rows would scroll under the pointer, so they wait for a click).
   const nextIdx = await ev(() => { var cs = document.querySelectorAll('.scr-home .row-active .card'); for (var i = 0; i < cs.length; i++) if (/focused/.test(cs[i].className)) return i + 1; return 1; });
   const card = (await p.$$('.scr-home .row-active .card'))[nextIdx];

@@ -83,7 +83,8 @@
       this.track.appendChild(el);
       re = this.rowEls[i] = { el: el, strip: strip, cards: {} };
     }
-    var lo = Math.max(0, row.c - WIN_BEFORE), hi = Math.min(row.items.length - 1, row.c + WIN_AFTER);
+    var sc = row.sc != null ? row.sc : Math.max(0, row.c - 1); // a pointer focus keeps the strip where it is
+    var lo = Math.max(0, Math.min(row.c, sc) - WIN_BEFORE), hi = Math.min(row.items.length - 1, Math.max(row.c, sc + 1) + WIN_AFTER);
     for (var k in re.cards) if (re.cards.hasOwnProperty(k) && (+k < lo || +k > hi)) { D.release(re.cards[k]); re.strip.removeChild(re.cards[k]); delete re.cards[k]; }
     var side = rtl() ? 'right' : 'left';
     for (var c = lo; c <= hi; c++) {
@@ -97,7 +98,6 @@
       }
       re.cards[c].className = re.cards[c].className.replace(/ focused/g, '') + (this.focused && i === this.r && c === row.c ? ' focused' : '');
     }
-    var sc = row.sc != null ? row.sc : Math.max(0, row.c - 1); // a pointer focus keeps the strip where it is
     var shift = sc * pitch * (rtl() ? 1 : -1);
     re.strip.style.transform = 'translate(' + shift + 'px,0)';
     re.strip.style.webkitTransform = re.strip.style.transform;
@@ -235,12 +235,16 @@
     this.el.className += ' vlist';
   }
   VList.prototype.setItems = function (items, idx) {
+    this.hold = null;
     this.items = items || [];
     this.i = U.clamp(idx || 0, 0, Math.max(0, this.items.length - 1));
     this.render();
   };
   VList.prototype.current = function () { return this.items[this.i] || null; };
   VList.prototype.windowStart = function () {
+    // A pointer focus keeps the rows where they are while the focus stays inside them.
+    if (this.hold != null && this.i >= this.hold && this.i < this.hold + this.visible) return this.hold;
+    this.hold = null;
     return U.clamp(this.i - Math.floor(this.visible / 2), 0, Math.max(0, this.items.length - this.visible));
   };
   VList.prototype.render = function () {
@@ -263,7 +267,10 @@
       sb.appendChild(th); this.el.appendChild(sb);
     }
   };
-  VList.prototype.setFocused = function (f) { this.focused = f; this.render(); };
+  VList.prototype.setFocused = function (f) {
+    if (this.focused === f && this.drawn && this.drawn.items === this.items) return; // nothing to redraw
+    this.focused = f; this.render();
+  };
   // Moving inside the visible window only moves the focus class: rebuilding every row per key press
   // made each logo fall back to its placeholder until the image decoded again.
   VList.prototype.focusTo = function (i) {
@@ -277,6 +284,7 @@
   };
   VList.prototype.move = function (d) {
     if (!this.items.length) return;
+    this.hold = null;
     var i = U.clamp(this.i + d, 0, this.items.length - 1);
     if (i === this.i) return;
     this.focusTo(i); if (this.o.onFocus) this.o.onFocus(this.current(), this.i);
@@ -296,11 +304,7 @@
     if (!t || t === this.el || !t.getAttribute) return false;
     var i = +t.getAttribute('data-i');
     if (i === this.i) return selectOrFocus(this);
-    if (pointer.hovering) { // hovering never scrolls the list under the pointer
-      var was = this.i, start = this.windowStart(); this.i = i;
-      var moved = this.windowStart() !== start; this.i = was;
-      if (moved) return true;
-    }
+    if (this.drawn) this.hold = this.drawn.start; // pointing never scrolls the list under the pointer
     this.focusTo(i); if (this.o.onFocus) this.o.onFocus(this.current(), this.i); return true;
   };
 
@@ -400,7 +404,8 @@
         var code = entered;
         setTimeout(function () {
           if (!modal || modal.layer !== layer) return;
-          if (opts.onEnter(code) === false) { entered = ''; msg.textContent = opts.wrongText || t('pin.wrong'); draw(); }
+          var res = opts.onEnter(code); // false: wrong, try again; a string: show it and stay
+          if (res === false || typeof res === 'string') { entered = ''; msg.textContent = typeof res === 'string' ? res : opts.wrongText || t('pin.wrong'); D.dirAuto(msg, msg.textContent); draw(); }
           else close();
         }, 120);
       }

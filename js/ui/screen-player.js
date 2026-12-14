@@ -189,8 +189,9 @@
     function listTimer() { clearT('list'); timers.list = setTimeout(closeList, LIST_MS); }
     function closeList() {
       clearT('list');
+      listEl.className = 'zap-list hidden';
       if (mode !== 'list') return;
-      mode = 'none'; listEl.className = 'zap-list hidden'; chList.setFocused(false);
+      mode = 'none'; chList.setFocused(false);
     }
 
     function audioMenu() { trackMenu(t('player.audio'), E.audioTracks(), false, function (i) { E.selectAudio(i); }); }
@@ -302,6 +303,7 @@
 
     /* ---------- lifecycle ---------- */
     function start(p) {
+      closeList();
       item = p.item;
       live = item.kind === 'live';
       langApplied = false;
@@ -339,7 +341,7 @@
       enter: function (p, isBack) {
         if (!isBack) return start(p);
         // Back from the guide: the channel kept playing in its corner window; if it stopped, start it again.
-        if (E.state === 'idle' && item) return start({ item: item, startAt: live ? 0 : app.lib.resumePosition(item.id) });
+        if ((E.state === 'idle' || E.state === 'error' || E.state === 'ended') && item) return start({ item: item, startAt: live ? 0 : app.lib.resumePosition(item.id) });
         E.setRect(null); showOsd(false);
       },
       leave: function (next) {

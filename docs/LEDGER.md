@@ -231,6 +231,15 @@ Built from the items round 1 deferred:
 - **Artwork size:** TMDB images are requested at card size (w342 posters, w780 wide, w1280
   backdrops) instead of full originals; sizes are only ever reduced.
 
+Independent review (read-only reviewer): 2 high (titles kept by id on Home and My List, and the "On TV"
+search index, could still show and play hidden or adult channels with a PIN set), 4 medium (channel list
+left open by a zap landing while it opened, Back from the guide to a stream that failed meanwhile showed
+a black screen, pointer focus blanked the first cards of a row, hover rebuilt whole lists on every
+mouseover) and 5 low (hover refused in the middle of long lists, sleep warning closing another dialog,
+wrong message when every Home row is hidden, no limit on PIN tries, Search not refreshed when the guide
+loads). All were fixed: lists kept by id skip hidden titles, `app.play` asks for the PIN for any hidden
+title, five wrong PINs lock the pad for a minute, and hover only acts on a real pointer move.
+
 `test/e2e/council-r2.js [en|ar]` covers each of these. Not done, and why: M3U catch-up templates need
 real provider samples to test against; restoring a settings code still uses the TV's own text prompt,
 because typing a long code on an on-screen keyboard is not practical.

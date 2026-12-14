@@ -128,22 +128,27 @@
     var h = app.hidden();
     return list.filter(function (it) { return !ITV.catalog.isHidden(it, h); });
   }
+  // Lists kept by id (favorites, history, Continue Watching) skip hidden titles and hidden series.
+  function unblocked(app, list) {
+    var h = app.hidden();
+    return list.filter(function (it) { return !app.isBlocked(it, h); });
+  }
   function progressFn(app) { return function (it) { return app.lib.percent(it.id); }; }
 
   /* ---------------- Home ---------------- */
   function homeRows(app) {
     var C = app.catalog, L = app.lib, rows = [];
     var sub = function (it) { return app.subtitleFor(it); };
-    var cw = app.continueItems();
+    var cw = unblocked(app, app.continueItems());
     rows.push({ id: 'continue', title: t('row.continue'), type: 'wide', items: cw, progress: progressFn(app), sub: sub,
       onSelect: function (it) { app.openItem(it, { direct: true }); } });
-    rows.push({ id: 'recentLive', title: t('row.recentLive'), type: 'wide', items: byIds(app, L.recentLiveIds()).slice(0, 20), sub: sub });
-    var favs = byIds(app, L.favoriteIds());
+    rows.push({ id: 'recentLive', title: t('row.recentLive'), type: 'wide', items: unblocked(app, byIds(app, L.recentLiveIds())).slice(0, 20), sub: sub });
+    var favs = unblocked(app, byIds(app, L.favoriteIds()));
     rows.push({ id: 'favs', title: t('row.favorites'), type: 'wide', items: favs, sub: sub });
     var sug = ITV.recommend.suggest(C, L, { limit: 20, hideAdult: L.pref('hideAdult') });
     rows.push({ id: 'suggest', title: t('row.suggest'), type: 'poster', items: sug.map(function (s) { return s.item; }),
       heroNote: function (it) { for (var i = 0; i < sug.length; i++) if (sug[i].item === it) return t('row.because', { g: sug[i].reason }); return null; } });
-    rows.push({ id: 'watchlist', title: t('row.watchlist'), type: 'poster', items: byIds(app, L.watchlistIds()) });
+    rows.push({ id: 'watchlist', title: t('row.watchlist'), type: 'poster', items: unblocked(app, byIds(app, L.watchlistIds())) });
     rows.push({ id: 'newMovies', title: t('row.recentMovies'), type: 'poster', items: visible(app, C.recentlyAdded('movie', 30)) });
     rows.push({ id: 'newSeries', title: t('row.recentSeries'), type: 'poster', items: visible(app, C.recentlyAdded('series', 30)) });
     ['sports', 'news', 'kids'].forEach(function (topic) {
@@ -156,22 +161,24 @@
     return rows.filter(function (r) { return !L.isHomeRowHidden(r.id); });
   }
   ITV.screens.home = function (app) {
-    return rowsScreen(app, 'scr-home', homeRows, { emptyAction: function () { app.go('settings'); } });
+    return rowsScreen(app, 'scr-home', homeRows, { emptyAction: function () { app.go('settings'); },
+      empty: function () { return app.catalog.count() ? t('empty.homeHidden') : t('empty.noSource'); } });
   };
 
   /* ---------------- My List ---------------- */
   ITV.screens.mylist = function (app) {
     return rowsScreen(app, 'scr-mylist', function () {
-      var L = app.lib, favs = byIds(app, L.favoriteIds());
+      var L = app.lib, favs = unblocked(app, byIds(app, L.favoriteIds()));
       var hist = [], seen = {};
       L.history().forEach(function (h) {
         var it = app.catalog.get(h.kind === 'episode' && h.seriesId ? h.seriesId : h.id);
         if (it && !seen[it.id]) { seen[it.id] = 1; hist.push(it); }
       });
+      hist = unblocked(app, hist);
       return [
-        { id: 'continue', title: t('row.continue'), type: 'wide', items: app.continueItems(), progress: progressFn(app), sub: function (it) { return app.subtitleFor(it); },
+        { id: 'continue', title: t('row.continue'), type: 'wide', items: unblocked(app, app.continueItems()), progress: progressFn(app), sub: function (it) { return app.subtitleFor(it); },
           onSelect: function (it) { app.openItem(it, { direct: true }); } },
-        { id: 'watchlist', title: t('row.watchlist'), type: 'poster', items: byIds(app, L.watchlistIds()) },
+        { id: 'watchlist', title: t('row.watchlist'), type: 'poster', items: unblocked(app, byIds(app, L.watchlistIds())) },
         { id: 'favLive', title: t('row.favorites') + ' · ' + t('nav.live'), type: 'wide', items: favs.filter(function (i) { return i.kind === 'live'; }), sub: function (it) { return app.subtitleFor(it); } },
         { id: 'favOther', title: t('row.favorites'), type: 'poster', items: favs.filter(function (i) { return i.kind !== 'live'; }) },
         { id: 'history', title: t('row.history'), type: 'poster', items: hist.slice(0, 60) }
@@ -297,17 +304,17 @@
 
   /* ---------------- Search ---------------- */
   // Guide channel id -> visible channel, built once per guide and channel list.
-  var guideIndex = { guide: null, live: null, map: null };
+  var guideIndex = { guide: null, live: null, sig: '', map: null };
   function channelsByGuideKey(app) {
-    var live = app.catalog.kinds.live, h = app.hidden();
-    if (guideIndex.guide !== app.guide || guideIndex.live !== live || guideIndex.hidden !== h) {
+    var live = app.catalog.kinds.live, h = app.hidden(), sig = JSON.stringify(h);
+    if (guideIndex.guide !== app.guide || guideIndex.live !== live || guideIndex.sig !== sig) {
       var map = {};
       live.forEach(function (ch) {
         if (ITV.catalog.isHidden(ch, h)) return;
         var key = app.guide.resolve(ch);
         if (key && !map[key]) map[key] = ch;
       });
-      guideIndex = { guide: app.guide, live: live, hidden: h, map: map };
+      guideIndex = { guide: app.guide, live: live, sig: sig, map: map };
     }
     return guideIndex.map;
   }
@@ -365,7 +372,7 @@
       kb.setText(kb.text + String.fromCharCode(e.charCode)); field.textContent = kb.text; run(kb.text);
     });
     return {
-      el: el,
+      el: el, guideAware: true,
       enter: function (p, isBack) { if ((!isBack || stale) && kb.text) run(kb.text); stale = false; setZone(isBack && !rows.isEmpty() ? 'rows' : 'kb'); },
       focus: function () { setZone(zone); }, blur: function () { kb.setFocused(false); rows.setFocused(false); },
       dataChanged: function () { if (!el.className.match(/hidden/)) run(kb.text); else stale = true; },
