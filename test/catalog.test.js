@@ -122,4 +122,10 @@ test('own channel numbers reorder lists and swap with the channel that had the n
   assert.strictEqual(c.kinds.live[4].id, 'c1');
   lib.resetChannelNumbers(); c.renumber({});
   assert.strictEqual(c.kinds.live[0].id, 'c1');
+  // Two channels share a number: both move out of the way.
+  var d = new CAT.Catalog([{ id: 'x', kind: 'live', title: 'X', group: 'G', num: 3, url: 'a' }, { id: 'y', kind: 'live', title: 'Y', group: 'G', num: 3, url: 'b' },
+    { id: 'z', kind: 'live', title: 'Z', group: 'G', num: 9, url: 'c' }]);
+  var lib2 = new LIB.Library(S.makeStore(S.memoryLs()), 'default');
+  d.renumber(lib2.setChannelNumber(d.get('z'), 3, d.kinds.live));
+  assert.deepStrictEqual(d.kinds.live.map(function (x) { return x.id + ':' + x.num; }), ['z:3', 'x:9', 'y:9']);
 });

@@ -48,6 +48,7 @@
 
   Library.prototype.flush = function () {
     clearTimeout(this.timer); this.timer = null;
+    if (this.closed) { this.dirty = {}; return; } // the profile was removed: write nothing back
     for (var k in this.dirty) if (this.dirty.hasOwnProperty(k)) this.store.set(this.ns + k, this.data[k]);
     this.dirty = {};
   };
@@ -206,9 +207,12 @@
   // an earlier version in the profile's preferences moves there on first use.
   function pinHashOf(pin) { return U.hash('itv-pin|' + pin); }
   Library.prototype.pinHash = function () {
-    var g = this.store.get('pinHash', '');
-    if (!g && this.data.prefs.pinHash) { g = this.data.prefs.pinHash; this.store.set('pinHash', g); }
-    return g;
+    var g = this.store.get('pinHash', null); // '' = removed on purpose; null = never set on this TV
+    if (g === null && this.data.prefs.pinHash) {
+      g = this.data.prefs.pinHash; this.store.set('pinHash', g);
+      delete this.data.prefs.pinHash; this.touch('prefs', true); // moved: removing the PIN later must not bring it back
+    }
+    return g || '';
   };
   Library.prototype.hasPin = function () { return !!this.pinHash(); };
   Library.prototype.checkPin = function (pin) { return !this.hasPin() || pinHashOf(String(pin)) === this.pinHash(); };
@@ -263,10 +267,11 @@
   };
 
   /* ---------- own channel numbers ---------- */
-  // Giving channel `ch` number n swaps numbers with the channel that had n (live = the current list).
+  // Giving channel `ch` number n swaps numbers with the channel(s) that had n (live = the current list;
+  // providers often number two channels the same).
   Library.prototype.setChannelNumber = function (ch, n, live) {
     var map = this.data.chnum, old = ch.num;
-    for (var i = 0; i < live.length; i++) if (live[i] !== ch && live[i].num === n) { map[live[i].id] = old; break; }
+    for (var i = 0; i < live.length; i++) if (live[i] !== ch && live[i].num === n) map[live[i].id] = old;
     map[ch.id] = n;
     for (var j = 0; j < live.length; j++) {
       var c = live[j];

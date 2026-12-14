@@ -366,7 +366,12 @@
   }
   // Switching profile reloads I.tv: every screen is rebuilt with that profile's lists and language.
   // Leaving a Kids profile needs the PIN.
-  app.switchProfile = function (id, then) {
+  // From the startup picker, entering a grown-up profile also needs the PIN when a Kids profile
+  // exists: otherwise the Kids lock would hold only if every adult switched back before closing.
+  app.switchProfile = function (id, then, startup) {
+    var target = PROF.get(app.store, id), list = PROF.list(app.store), anyKids = false;
+    for (var i = 0; i < list.length; i++) if (list[i].kids) anyKids = true;
+    var adultTarget = !(target && target.kids);
     var go = function () {
       sessionFlag('1');
       if (app.profile && id === app.profile.id) { if (then) then(); return; }
@@ -374,7 +379,8 @@
       app.store.set('profileId', id);
       root.location.reload();
     };
-    if (app.isKids() && app.profile && id !== app.profile.id && app.lib.hasPin()) app.requirePin(go); else go();
+    var leavingKids = app.isKids() && app.profile && id !== app.profile.id;
+    if (app.lib.hasPin() && adultTarget && (leavingKids || (startup && anyKids))) app.requirePin(go); else go();
   };
 
   // Live channels the user can see: zapping and number entry never reach hidden or adult ones.
@@ -645,13 +651,19 @@
   // "Still watching?": after hours of playback with no key pressed, ask; no answer in a minute stops.
   var stillAsked = 0;
   function checkIdle() {
-    var now = Date.now(), idle = now - app.lastInput, top = app.top(), E = app.engine;
-    var playing = top && top.name === 'player' && E && (E.state === 'playing' || E.state === 'buffering');
+    var now = Date.now(), idle = now - app.lastInput, E = app.engine;
+    // Any stream that is playing counts: the full-screen player, the Live TV preview, the guide's corner.
+    var playing = !!E && (E.state === 'playing' || E.state === 'buffering');
     if (saverOn) { moveSaver(); return; }
+    // A key pressed since the question (in it or in a dialog that replaced it) means someone is there.
+    if (stillAsked && app.lastInput > stillAsked) stillAsked = 0;
     var hours = app.lib.pref('stillHours');
     if (playing && hours && idle > hours * 3600000 && !stillAsked && !UI.modalOpen()) {
       stillAsked = now;
-      UI.confirm(t('still.ask'), function () { stillAsked = 0; app.lastInput = Date.now(); }, t('still.keep'), { noLabel: t('still.stop'), onNo: stopIdle });
+      var keep = function () { stillAsked = 0; app.lastInput = Date.now(); };
+      // Back answers "keep watching": only an explicit Stop, or no answer at all, stops playback.
+      UI.menu({ title: t('still.ask'), focus: 0, items: [{ label: t('still.keep'), value: 1 }, { label: t('still.stop'), value: 0 }],
+        onPick: function (it) { if (it.value) keep(); else stopIdle(); }, onClose: keep });
       return;
     }
     if (stillAsked && now - stillAsked > 60000) { stopIdle(); return; }
@@ -663,6 +675,7 @@
     if (UI.modalOpen()) UI.closeModal();
     var top = app.top();
     if (top && top.name === 'player') app.back();
+    else if (app.engine) app.engine.stop(); // a preview or the guide's corner window
   }
   app.checkIdle = checkIdle;
 
@@ -775,19 +788,31 @@
     // Home (or "Who's watching?") opens at once with card outlines while the saved catalog is read,
     // then refreshes from the network if it is stale.
     var picking = PROF.list(app.store).length > 1 && !sessionFlag();
+    var startupPicked = false, startupSteps = null;
+    // The startup picker kept the current profile: go Home and run the startup steps.
+    app.startupKept = function () {
+      startupPicked = true;
+      app.go('home');
+      var s = startupSteps; startupSteps = null;
+      if (s) s();
+    };
     app.booting = true;
     app.go(picking ? 'profiles' : 'home', picking ? { startup: true } : null);
     app.refresh({ cacheOnly: true, quiet: true }, function (res) {
       app.booting = false;
       var anyCache = false;
       for (var k in res.status) if (res.status.hasOwnProperty(k) && res.status[k].count) anyCache = true;
-      if (picking) { if (!anyCache) app.refresh({}); return; }
-      // "Play last channel" at startup: Back from the player lands on Home. A due catalog refresh then
-      // waits for the player to close (upkeep), so it never stalls the channel that is starting.
-      var last = anyCache && app.lib.pref('startup') === 'last' ? app.catalog.get(app.lib.recentLiveIds()[0]) : null;
-      if (last && !app.isHidden(last)) { app.play(last, { context: app.visibleLive() }); return; }
-      if (!anyCache) app.refresh({});
-      else if (autoRefreshDue()) app.refresh({ quiet: true });
+      var steps = function () {
+        // "Play last channel" at startup: Back from the player lands on Home. A due catalog refresh then
+        // waits for the player to close (upkeep), so it never stalls the channel that is starting.
+        var last = anyCache && app.lib.pref('startup') === 'last' ? app.catalog.get(app.lib.recentLiveIds()[0]) : null;
+        if (last && !app.isHidden(last)) { app.play(last, { context: app.visibleLive() }); return; }
+        if (!anyCache) app.refresh({});
+        else if (autoRefreshDue()) app.refresh({ quiet: true });
+      };
+      // With "Who's watching?" open, these run once the viewer keeps this profile (another one reloads).
+      if (picking && !startupPicked) { if (anyCache) startupSteps = steps; else app.refresh({}); return; }
+      steps();
     });
   }
 

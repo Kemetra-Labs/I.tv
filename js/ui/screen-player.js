@@ -135,7 +135,7 @@
     /* ---------- live pause and rewind (archive channels) ---------- */
     var pausedAt = 0;
     function pauseLive() {
-      if (!app.canTimeshift(item)) return;
+      if (!app.canTimeshift(item) || (E.state !== 'playing' && E.state !== 'buffering')) return;
       E.pause(); pausedAt = Date.now();
       showOsd(true); clearT('osd'); statusEl.textContent = t('player.paused');
     }
@@ -367,7 +367,13 @@
       setStatus();
     }
 
-    E.on('state', function () { if (active()) { setStatus(); if (mode === 'buttons') buildButtons(); } });
+    E.on('state', function () {
+      if (!active()) return;
+      // A paused live stream that reconnected by itself (the provider dropped the idle connection) is
+      // live again: forget the pause so Play does not jump back into the archive.
+      if (pausedAt && live && E.state === 'playing') { pausedAt = 0; showOsd(false); }
+      setStatus(); if (mode === 'buttons') buildButtons();
+    });
     E.on('time', function () { if (active() && mode !== 'none') updateTime(); });
     E.on('tracks', function () {
       if (!active() || langApplied) return;

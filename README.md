@@ -33,12 +33,13 @@ everything stays on the TV.
   which rows appear on Home, and pointer support for LG's Magic Remote.
 - **Profiles:** up to 6 people on one TV, each with their own favorites, history, progress, hidden
   categories, channel numbers and settings. A Kids profile only shows Kids categories; leaving it, or
-  opening Settings from it, needs the PIN. The PIN is shared by the whole TV.
+  opening Settings from it, needs the PIN, and so does choosing a grown-up profile when I.tv starts.
+  The PIN is shared by the whole TV.
 - **Live extras:** pause and rewind live TV on channels whose provider keeps an archive (Xtream
   catch-up), a Favorites-only channel list (Yellow in the list) where CH+/CH− stay inside your
   favorites, and your own channel numbers (player controls > Channel number; reset in Settings).
-- **Faster start:** Xtream live, movie and series lists download at the same time, and Home opens as
-  soon as channels arrive while movies and series keep loading. Outline rows show while loading.
+- **Faster start:** Xtream channels download first and Home opens as soon as they arrive, while movies
+  and series keep loading. Outline rows show while loading.
 - **Comfort:** larger text, a screensaver after a few idle minutes (it dims and drifts the clock on
   OLED screens), a "Still watching?" check that stops a forgotten stream, and short remote tips on
   first start (Settings > Display).

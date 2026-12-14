@@ -160,6 +160,11 @@ test('PIN is shared by every profile and migrates from an old profile setting', 
   assert.strictEqual(old.get('pinHash'), hash);
   c.setPin('');
   assert(!new L.Library(old, 'default').hasPin());
+  // Removing the PIN from another profile than the one that held the old copy must not bring it back.
+  var old2 = S.makeStore(S.memoryLs());
+  old2.set('p.default.prefs', { pinHash: hash });
+  new L.Library(old2, 'kid1').setPin('');
+  assert(!new L.Library(old2, 'default').hasPin());
 });
 
 test('profiles: add, rename, limit and remove with their data', function () {

@@ -43,7 +43,7 @@
       var p = list[i];
       if (!p) { if (list.length < PROF.MAX) app.requirePin(function () { app.go('profileEdit', {}); }); return; }
       var startup = el.getAttribute('data-startup') === '1';
-      app.switchProfile(p.id, function () { if (startup) app.go('home'); else app.back(); });
+      app.switchProfile(p.id, function () { if (startup) app.startupKept(); else app.back(); }, startup);
     }
     function edit() { var p = list[i]; if (p) app.requirePin(function () { app.go('profileEdit', { id: p.id }); }); }
     function focusTo(k) { i = k; render(); }
@@ -114,6 +114,7 @@
     function remove() {
       UI.confirm(t('profile.removeConfirm', { n: app.profileName(editing) }), function () {
         var wasCurrent = app.profile && editing.id === app.profile.id;
+        if (wasCurrent) app.lib.closed = true; // nothing of the removed profile is saved on the way out
         PROF.remove(app.store, editing.id);
         if (wasCurrent) { app.switchProfile(PROF.list(app.store)[0].id); return; }
         app.back();

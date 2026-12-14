@@ -263,8 +263,10 @@ The owner asked for all four directions offered:
   Favorites only with Yellow; picking a favorite keeps zapping inside favorites. "Channel number" in
   the player controls gives a channel your own number (swapping with the channel that had it); lists,
   zapping and number entry follow it. Settings > Playback resets them.
-- **Speed:** Xtream live, movie and series lists are now requested in parallel (order kept), and the
-  first load opens Home as soon as channels arrive, with a "Movies and series are still loading" note.
+- **Speed:** the first load opens Home as soon as the Xtream channel list arrives, with a "Movies and
+  series are still loading" note, then fetches movies and series one after another. (A parallel
+  download was tried and dropped after review: big panels send tens of MB per list, too much to hold
+  at once on older TVs, and some panels refuse parallel calls.)
   Home shows outline rows while the saved catalog is read. Not done: per-category lazy loading of very
   large panels (it needs a different catalog model and real panels to measure against).
 - **Comfort:** Settings > Display: large text (titles and labels about a quarter bigger), screensaver after
@@ -273,14 +275,34 @@ The owner asked for all four directions offered:
   answer), and remote tips (4 short pages, shown once per profile, can be shown again). Screens and
   dialogs fade in.
 
+Independent review (read-only reviewer): 1 high (a Kids profile still got "Suggested for You" from
+non-kids categories, because suggestions used only the categories the user hid), 4 medium ("Who's
+watching?" let anyone pick a grown-up profile with no PIN unless the TV was left in Kids; a paused live
+stream that reconnected by itself stayed "paused", so Play jumped into the archive; "Still watching?"
+could stop playback while someone was using another dialog, and Back meant Stop; the screensaver covered
+the Live TV preview and the guide's corner window) and 7 low (an old per-profile PIN could come back
+after removal, a duplicate provider number was left on a number given to another channel, Pause while
+still connecting, parallel downloads on big panels, the startup picker skipping "play last channel"
+and the due refresh, a removed profile's pending data written back, and resuming a very short pause
+on panels whose archive lags). All but the last were fixed: suggestions use every hidden category and
+the same filter as the other rows; the startup picker asks for the PIN for a grown-up profile when a
+Kids profile and a PIN exist; any reconnect to live clears the pause; a key since the question cancels
+the stop and Back keeps watching; any playing stream keeps the saver off; the PIN migrates once and
+is cleared from the old place; every channel holding the number moves; Pause waits for playback;
+lists download one after another; keeping the profile runs the startup steps; and a removed profile
+writes nothing. The archive lag needs a real panel to measure, so a very short pause may still return
+to live on some providers.
+
 `test/e2e/council-r3.js [en|ar]` covers each of these; unit tests cover the profile store, PIN
-migration, channel renumbering and the parallel Xtream load.
+migration, channel renumbering (including duplicates) and the channels-first Xtream load.
 
 ## Known limitations
 
 - Desktop browsers cannot play HLS/TS; only WebM/MP4 flows were exercised.
 - `.xml.gz` guides are skipped (no decompression on old engines).
-- Very large Xtream panels download full lists (in parallel, channels first; no per-category paging yet).
+- Very large Xtream panels download full lists (channels first; no per-category paging yet).
+- Live pause resumes through the provider's archive; after a very short pause, panels whose archive lags
+  behind live may not have that moment yet.
 - Arabic shaping and fonts depend on the TV's system fonts.
 
 ## Blockers

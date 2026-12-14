@@ -28,7 +28,7 @@
     keys.sort(function (a, b) { return weight[b] - weight[a]; });
 
     var out = [], seen = {};
-    var hidden = lib.data.hidden;
+    var hidden = opts.hidden || lib.data.hidden; // the app passes every hidden category (adult, Kids profile)
     // Round-robin over the top categories so one category does not fill the row.
     var top = keys.slice(0, 5).map(function (key) {
       var kind = key.split('|')[0], group = key.slice(kind.length + 1);

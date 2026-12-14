@@ -155,8 +155,8 @@
     rows.push({ id: 'recentLive', title: t('row.recentLive'), type: 'wide', items: unblocked(app, byIds(app, L.recentLiveIds())).slice(0, 20), sub: sub });
     var favs = unblocked(app, byIds(app, L.favoriteIds()));
     rows.push({ id: 'favs', title: t('row.favorites'), type: 'wide', items: favs, sub: sub });
-    var sug = ITV.recommend.suggest(C, L, { limit: 20, hideAdult: L.pref('hideAdult') });
-    rows.push({ id: 'suggest', title: t('row.suggest'), type: 'poster', items: sug.map(function (s) { return s.item; }),
+    var sug = ITV.recommend.suggest(C, L, { limit: 20, hideAdult: L.pref('hideAdult') || app.isKids(), hidden: app.hidden() });
+    rows.push({ id: 'suggest', title: t('row.suggest'), type: 'poster', items: unblocked(app, sug.map(function (s) { return s.item; })),
       heroNote: function (it) { for (var i = 0; i < sug.length; i++) if (sug[i].item === it) return t('row.because', { g: sug[i].reason }); return null; } });
     rows.push({ id: 'watchlist', title: t('row.watchlist'), type: 'poster', items: unblocked(app, byIds(app, L.watchlistIds())) });
     rows.push({ id: 'newMovies', title: t('row.recentMovies'), type: 'poster', items: visible(app, C.recentlyAdded('movie', 30)) });

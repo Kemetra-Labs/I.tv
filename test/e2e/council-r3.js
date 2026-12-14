@@ -58,6 +58,19 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   check('switchedToKids', r.afterSwitch.kids && r.afterSwitch.top === 'home');
   check('kidsSeeOnlyKids', r.afterSwitch.live > 0 && r.afterSwitch.live < r.afterSwitch.all &&
     await ev(() => ITV.app.visibleLive().every(function (c) { return c.topics.indexOf('kids') >= 0; })));
+  // History from before the profile became Kids (or in categories hidden since) must not lead to suggestions.
+  r.blockedHistory = await ev(() => { var a = ITV.app, m = a.catalog.kinds.movie.filter(function (x) { return a.isBlocked(x); }).slice(0, 3); m.forEach(function (x) { a.lib.addHistory(x); }); a.refreshScreens(); return m.length; });
+  await p.waitForTimeout(300);
+  r.kidsSuggest = await ev(() => {
+    var a = ITV.app, bad = {}, rows = document.querySelectorAll('.scr-home .row'), n = 0;
+    a.catalog.kinds.movie.concat(a.catalog.kinds.series).forEach(function (x) { if (a.isBlocked(x)) bad[x.title] = 1; });
+    Array.prototype.forEach.call(rows, function (row) {
+      Array.prototype.forEach.call(row.querySelectorAll('.card'), function (c) { var tt = c.querySelector('.card-title'); if (tt && bad[tt.textContent]) n++; });
+    });
+    return n;
+  });
+  r.kidsRows = await ev(() => Array.prototype.map.call(document.querySelectorAll('.scr-home .row-title'), function (x) { return x.textContent; }).join(' / '));
+  check('kidsHomeHasNoBlockedTitles', r.blockedHistory === 3 && r.kidsSuggest === 0);
   await ev(() => ITV.app.go('settings')); await p.waitForTimeout(200);
   check('kidsSettingsNeedPin', await ev(() => !!document.querySelector('.pin-box') && ITV.app.top().name !== 'settings'));
   await press('BACK');
@@ -123,6 +136,16 @@ const shots = process.env.SHOTS || require('os').tmpdir();
     return ch.id;
   });
   await p.waitForTimeout(700);
+  // The provider drops a paused connection and the player reconnects to live by itself: the pause is
+  // forgotten, so Play stays live instead of jumping into the archive.
+  await ev(() => { var s = ITV.app.top(); s.key('PAUSE'); });
+  await p.waitForTimeout(300);
+  await ev(() => ITV.app.engine._handleError('network'));
+  await p.waitForTimeout(3000);
+  await ev(() => { var s = ITV.app.top(); s.key('PLAY'); });
+  await p.waitForTimeout(300);
+  r.afterReconnect = await ev(() => [ITV.app.engine.state, ITV.app.engine.item.kind]);
+  check('reconnectForgetsPause', r.afterReconnect[1] === 'live');
   await ev(() => { var s = ITV.app.top(); s.key('PAUSE'); });
   await p.waitForTimeout(300);
   await ev(() => { var s = ITV.app.top(); s.key('PLAY'); });
@@ -151,6 +174,8 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   const before = await top();
   await press('DOWN');
   check('keyOnlyWakes', !(await ev(() => ITV.app.saverShown())) && (await top()) === before);
+  // A stream playing outside the full-screen player (Live TV preview, guide corner) keeps the saver away.
+  check('noSaverOverPreview', await ev(() => { var E = ITV.app.engine, s = E.state; E.state = 'playing'; ITV.app.lastInput = Date.now() - 11 * 60000; ITV.app.checkIdle(); var on = ITV.app.saverShown(); E.state = s; return !on; }));
   await ev(() => { var a = ITV.app, l = a.visibleLive(); a.play(l[1], { context: l }); });
   await p.waitForTimeout(500);
   await ev(() => { ITV.app.engine.state = 'playing'; ITV.app.lastInput = Date.now() - 5 * 3600000; ITV.app.checkIdle(); });
@@ -158,6 +183,10 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   await p.screenshot({ path: shots + '/r3-' + lang + '-still.png' });
   await press('OK');
   check('stillKeep', await ev(() => !document.querySelector('.modal') && ITV.app.top().name === 'player'));
+  // Back answers "keep watching" too.
+  await ev(() => { ITV.app.engine.state = 'playing'; ITV.app.lastInput = Date.now() - 5 * 3600000; ITV.app.checkIdle(); });
+  await press('BACK');
+  check('stillBackKeeps', await ev(() => !document.querySelector('.modal') && ITV.app.top().name === 'player'));
   await ev(() => ITV.app.back()); await p.waitForTimeout(300);
 
   /* Remote tips once per profile */
@@ -167,6 +196,15 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   await press('OK'); await p.waitForTimeout(100); await press('OK'); await p.waitForTimeout(100); await press('OK'); await p.waitForTimeout(100); await press('OK');
   await p.waitForTimeout(200);
   check('tipsDone', await ev(() => !document.querySelector('.modal') && ITV.app.lib.pref('tipsSeen') === true));
+
+  /* Next start: with a Kids profile and a PIN, "Who's watching?" asks for the PIN for a grown-up profile */
+  await ev(() => { ITV.app.lib.setPin('1234'); sessionStorage.removeItem('itv.picked'); ITV.app.lib.flush(); });
+  await p.reload(); await p.waitForTimeout(1500);
+  check('pickerOnStart', (await top()) === 'profiles');
+  await press('OK'); await p.waitForTimeout(200); // focus starts on the profile used last (Main)
+  check('startAdultNeedsPin', await ev(() => !!document.querySelector('.pin-box') && ITV.app.top().name === 'profiles'));
+  await press('1'); await press('2'); await press('3'); await press('4'); await p.waitForTimeout(500);
+  check('startAdultAfterPin', (await top()) === 'home' && !(await ev(() => ITV.app.isKids())));
 
   console.log(JSON.stringify({ lang, r, fail, errors }, null, 1));
   await b.close();
