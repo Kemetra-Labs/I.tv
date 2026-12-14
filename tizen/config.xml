@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Samsung Tizen TV manifest. DEVICE VALIDATION REQUIRED: not yet installed on a Samsung TV. -->
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://kemetralabs.com/itv" version="1.0.0" viewmodes="maximized">
+  <tizen:application id="KmtItvApp1.ITV" package="KmtItvApp1" required_version="3.0"/>
+  <tizen:profile name="tv-samsung"/>
+  <content src="index.html"/>
+  <icon src="icon.png"/>
+  <name>I.tv</name>
+  <description>Personal player for IPTV sources you are entitled to.</description>
+  <author>Kemetra Labs</author>
+  <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
+  <!-- Provider playlists, guides and streams can be on any host the user enters. -->
+  <access origin="*" subdomains="true"/>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
+  <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+  <tizen:content-security-policy>default-src 'self'; script-src 'self' $WEBAPIS; style-src 'self' 'unsafe-inline'; img-src * data:; media-src * blob:; connect-src *; object-src 'self'</tizen:content-security-policy>
+</widget>

@@ -6,7 +6,7 @@
   'use strict';
   var ITV = root.ITV, U = ITV.util, D = ITV.dom, UI = ITV.ui, I18N = ITV.i18n, t = I18N.t;
   var P = ITV.platform;
-  var VERSION = '2.0.0';
+  var VERSION = '1.0.0'; // keep in step with appinfo.json and tizen/config.xml
   var $ = function (id) { return document.getElementById(id); };
 
   var app = {
