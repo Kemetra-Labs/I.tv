@@ -200,8 +200,10 @@
 
   /* ---------- network flow ---------- */
 
-  // Loads the complete catalog. Steps that a provider does not support are recorded, not fatal.
-  function loadCatalog(src, getJson, done, progress) {
+  // Loads the complete catalog. Live, movies and series download at the same time (big panels spend
+  // most of the wait on the network); items keep that order. Steps a provider does not support are
+  // recorded, not fatal. partial(liveItems), when given, gets the channels as soon as they arrive.
+  function loadCatalog(src, getJson, done, progress, partial) {
     var result = { items: [], info: null, unsupported: [] };
     getJson(apiUrl(src), function (err, json) {
       if (err) return done(err);
@@ -213,24 +215,29 @@
         ['movie', 'get_vod_categories', 'get_vod_streams', normalizeVod],
         ['series', 'get_series_categories', 'get_series', normalizeSeries]
       ];
-      var i = 0;
-      (function next() {
-        if (i >= steps.length) return done(null, result);
-        var st = steps[i++];
+      var parts = [null, null, null], left = steps.length;
+      function finish() {
+        for (var k = 0; k < parts.length; k++) {
+          if (parts[k]) for (var j = 0; j < parts[k].length; j++) result.items.push(parts[k][j]);
+          else result.unsupported.push(steps[k][0]);
+        }
+        done(null, result);
+      }
+      steps.forEach(function (st, idx) {
         if (progress) progress(st[0]);
         getJson(apiUrl(src, st[1]), function (e1, cats) {
           var map = e1 ? {} : catMap(cats);
           getJson(apiUrl(src, st[2]), function (e2, list) {
-            if (e2 || !list || typeof list !== 'object') { result.unsupported.push(st[0]); return next(); }
-            var rows = arr(list);
-            for (var r = 0; r < rows.length; r++) {
-              var it = st[3](src, rows[r], map, r);
-              if (it) result.items.push(it);
+            if (!e2 && list && typeof list === 'object') {
+              var rows = arr(list), out = [];
+              for (var r = 0; r < rows.length; r++) { var it = st[3](src, rows[r], map, r); if (it) out.push(it); }
+              parts[idx] = out;
+              if (idx === 0 && left > 1 && partial) partial(out);
             }
-            next();
+            if (--left === 0) finish();
           });
         });
-      })();
+      });
     });
   }
 

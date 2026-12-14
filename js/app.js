@@ -51,7 +51,7 @@
     var list = ROOTS.slice(0, 4);
     if (app.catalog.topics.sports && app.catalog.topics.sports.length) list.push('sports');
     if (app.catalog.topics.kids && app.catalog.topics.kids.length) list.push('kids');
-    return list.concat(['search', 'mylist', 'settings']);
+    return list.concat(['search', 'mylist', 'settings', 'profiles']);
   }
   // Rail icons as inline SVG (24x24 paths): the same look on every TV, with no missing-glyph boxes in system fonts.
   var ICONS = {
@@ -63,6 +63,7 @@
     kids: 'M12 2a6 6 0 016 6c0 4-3.5 7-6 8-2.5-1-6-4-6-8a6 6 0 016-6zm-1 15h2l1 5h-4z',
     search: 'M10 3a7 7 0 015.6 11.2l5.6 5.6-1.4 1.4-5.6-5.6A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z',
     mylist: 'M12 21l-1.4-1.3C5.4 15 2 12 2 8.3 2 5.3 4.4 3 7.4 3c1.7 0 3.4.8 4.6 2.1C13.2 3.8 14.9 3 16.6 3 19.6 3 22 5.3 22 8.3c0 3.7-3.4 6.7-8.6 11.4z',
+    profiles: 'M12 3a4.5 4.5 0 110 9 4.5 4.5 0 010-9zm0 11c4.4 0 8 2.2 8 5v2H4v-2c0-2.8 3.6-5 8-5z',
     settings: 'M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3h-4l-.3 2.9a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1L11 21h4l.3-2.9a7.4 7.4 0 001.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z'
   };
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -88,7 +89,8 @@
       var id = items[i];
       var it = D.h('div', 'rail-item' + (app.zone === 'rail' && i === app.railIdx ? ' focused' : '') + (railId(cur, app.top()) === id ? ' current' : ''));
       var ic = D.h('span', 'rail-icon'); ic.appendChild(icon(id)); it.appendChild(ic);
-      it.appendChild(D.h('span', 'rail-label', t('nav.' + id)));
+      var label = id === 'profiles' ? app.profileName(app.profile) : t('nav.' + id);
+      it.appendChild(D.dirAuto(D.h('span', 'rail-label', label), label));
       it.setAttribute('data-i', i);
       rail.appendChild(it);
     }
@@ -135,6 +137,11 @@
   // go(name, params): push a screen. Root destinations replace the stack (one level, like a TV app),
   // except overlays (Search from the Green key), which Back closes to return where you were.
   app.go = function (name, params) {
+    // A Kids profile opens Settings only with the PIN (when one is set).
+    if (name === 'settings' && app.isKids() && !(params && params.pinned) && app.lib.hasPin()) {
+      app.requirePin(function () { app.go('settings', U.extend(U.extend({}, params || {}), { pinned: true })); });
+      return;
+    }
     var s = screen(name);
     var prev = app.top();
     if (s.root && !(params && params.overlay)) app.stack = [];
@@ -260,6 +267,39 @@
     return { id: ch.id + ':cu:' + prog.start, kind: 'catchup', title: ch.title + ' \u00B7 ' + prog.title, logo: ch.logo, url: url, group: ch.group, catchupOf: ch.id };
   };
 
+  // Own channel number (swaps with the channel that had it); lists and zapping follow at once.
+  app.setChannelNumber = function (ch, n) {
+    app.lib.setChannelNumber(ch, n, app.catalog.kinds.live);
+    app.catalog.renumber(app.lib.data.chnum);
+    if (app.liveContext) app.liveContext = app.liveContext.slice().sort(function (a, b) { return (a.num || 1e9) - (b.num || 1e9) || a._ord - b._ord; });
+    app.refreshScreens();
+  };
+  app.resetChannelNumbers = function () {
+    app.lib.resetChannelNumbers(); app.catalog.renumber({});
+    if (app.liveContext) app.liveContext = app.liveContext.slice().sort(function (a, b) { return (a.num || 1e9) - (b.num || 1e9) || a._ord - b._ord; });
+    app.refreshScreens();
+  };
+
+  /* Pause and rewind live TV, on channels whose provider keeps an archive (Xtream catch-up). */
+  var TIMESHIFT_BACK = 30 * 60000; // without a guide, the window starts 30 minutes back
+  app.canTimeshift = function (ch) {
+    if (!ch || ch.kind !== 'live' || !ch.catchupDays || !ch.pid) return false;
+    var src = app.sourceOf(ch);
+    return !!src && src.type === 'xtream';
+  };
+  // {item, startAt}: the archive from the programme's start (or 30 min back) up to now, opened at `at`.
+  app.timeshiftAt = function (ch, at) {
+    var now = Date.now(), prog = app.guide.nowNext(ch, at).now;
+    var from = prog && prog.start > now - ch.catchupDays * 86400000 ? prog.start : Math.min(at, now) - TIMESHIFT_BACK;
+    from = Math.floor(from / 60000) * 60000;
+    var src = app.sourceOf(ch), st = app.status[src.id], tz = st && st.info ? st.info.serverTz : '';
+    var url = ITV.xtream.timeshiftUrl(src, ch.pid, ITV.xtream.serverWall(from, tz), Math.max(1, Math.ceil((now - from) / 60000) + 1));
+    return {
+      item: { id: ch.id + ':ts:' + from, kind: 'catchup', title: ch.title, logo: ch.logo, url: url, group: ch.group, catchupOf: ch.id, liveOf: ch, tsFrom: from },
+      startAt: Math.max(0, Math.round((at - from) / 1000))
+    };
+  };
+
   app.toggleFavorite = function (item) {
     if (!item || item.unavailable) return;
     app.toast(app.lib.toggleFavorite(item.id) ? t('toast.favAdded') : t('toast.favRemoved'));
@@ -296,9 +336,13 @@
   // Hidden categories, plus (when "Hide adult" is on) adult-named categories, categories whose
   // titles the provider all flags as adult, and the __adult marker that hides single flagged titles.
   app.hidden = function () {
-    var h = app.lib.data.hidden;
-    if (!app.lib.pref('hideAdult')) return h;
+    var h = app.lib.data.hidden, kids = app.isKids();
+    if (!kids && !app.lib.pref('hideAdult')) return h;
     var out = U.extend({}, h);
+    // A Kids profile sees only categories whose names read as children's content.
+    if (kids) ['live', 'movie', 'series'].forEach(function (k) {
+      app.catalog.groups[k].forEach(function (g) { if (!g.topics || g.topics.indexOf('kids') < 0) out[k + '|' + g.name] = 1; });
+    });
     ['live', 'movie', 'series'].forEach(function (k) {
       app.catalog.groups[k].forEach(function (g) { if (/(\b(adult|xxx|porn)|18\+|\u0644\u0644\u0643\u0628\u0627\u0631)/i.test(g.name)) out[k + '|' + g.name] = 1; });
     });
@@ -312,6 +356,27 @@
     h = h || app.hidden();
     return !!it && (ITV.catalog.isHidden(it, h) || !!(it.seriesId && ITV.catalog.isHidden(app.catalog.get(it.seriesId), h)));
   };
+  /* ---------------- profiles ---------------- */
+  var PROF = ITV.library.profiles;
+  app.profile = null;
+  app.isKids = function () { return !!(app.profile && app.profile.kids); };
+  app.profileName = function (p) { return p && p.name ? p.name : t('profile.main'); };
+  function sessionFlag(v) {
+    try { if (v != null) root.sessionStorage.setItem('itv.picked', v); return root.sessionStorage.getItem('itv.picked'); } catch (e) { return null; }
+  }
+  // Switching profile reloads I.tv: every screen is rebuilt with that profile's lists and language.
+  // Leaving a Kids profile needs the PIN.
+  app.switchProfile = function (id, then) {
+    var go = function () {
+      sessionFlag('1');
+      if (app.profile && id === app.profile.id) { if (then) then(); return; }
+      app.lib.flush(); app.engine.stop();
+      app.store.set('profileId', id);
+      root.location.reload();
+    };
+    if (app.isKids() && app.profile && id !== app.profile.id && app.lib.hasPin()) app.requirePin(go); else go();
+  };
+
   // Live channels the user can see: zapping and number entry never reach hidden or adult ones.
   app.visibleLive = function () { var h = app.hidden(); return app.catalog.kinds.live.filter(function (c) { return !ITV.catalog.isHidden(c, h); }); };
 
@@ -333,6 +398,7 @@
       app.catalog.attachSeasons(cur, sr.seasons);
       cur._sig = sr._sig; // _details stays unset, so opening the series fetches the current list
     });
+    if (app.lib.channelNumberCount()) app.catalog.renumber(app.lib.data.chnum);
     app.perf = { catalogMs: Date.now() - t0, items: app.catalog.count() };
     migrateV1();
   }
@@ -358,7 +424,13 @@
     if (!opts.quiet) app.busy(true, t('setup.loading'));
     ITV.sources.loadAll(app.sources, app.cache, {
       cacheOnly: opts.cacheOnly,
-      progress: function (s, step) { if (!opts.quiet) app.busy(true, t('setup.loadingStep', { s: s.name, k: step === 'start' ? '…' : t('nav.' + (step === 'live' ? 'live' : step === 'movie' ? 'movies' : 'series')) })); }
+      progress: function (s, step) { if (!opts.quiet && !app.catalog.count()) app.busy(true, t('setup.loadingStep', { s: s.name, k: step === 'start' ? '…' : t('nav.' + (step === 'live' ? 'live' : step === 'movie' ? 'movies' : 'series')) })); },
+      // First load (nothing to show yet): open with the channels while movies and series still download.
+      partial: !opts.cacheOnly && !app.catalog.count() ? function (items) {
+        if (app.catalog.count()) return;
+        buildCatalog(items); app.busy(false); refreshScreens(); app.goHomeFromSetup();
+        if (!opts.quiet) app.toast(t('toast.moreLoading'), 4000);
+      } : null
     }, function (err, res) {
       app.loading = false;
       app.busy(false);
@@ -372,10 +444,14 @@
       if (!opts.quiet && !opts.cacheOnly) app.toast(t('toast.loaded', { n: app.catalog.count() }));
       if (done) done(res);
       refreshScreens();
+      setTimeout(maybeTips, 600);
       var next = app.pendingRefresh;
       if (next) { app.pendingRefresh = null; app.refresh(next.opts, next.done); }
     });
   };
+
+  // After adding a source: Home, unless the viewer already moved on (a first load opens early).
+  app.goHomeFromSetup = function () { var tp = app.top(); if (!tp || tp.name === 'welcome' || tp.name === 'source') app.go('home'); };
 
   function loadGuide(urls, cacheFirst) {
     if (!urls.length) { app.guide = new ITV.xmltv.Guide(null); return; }
@@ -408,6 +484,9 @@
   function onKey(e) {
     var k = P.keyOf(e);
     if (!k) return;
+    app.lastInput = Date.now();
+    // The first key only wakes the screen from the screensaver.
+    if (saverOn) { hideSaver(); e.preventDefault(); e.stopPropagation(); return; }
     var handled = dispatch(k);
     if (handled) { e.preventDefault(); e.stopPropagation(); }
   }
@@ -497,6 +576,24 @@
     } });
   };
 
+  // New PIN: entered twice. Setting one also hides adult categories, which is what it protects.
+  app.newPin = function (done) {
+    var first = '';
+    UI.pin({ title: t('pin.new'), onEnter: function (code) {
+      first = code;
+      setTimeout(function () {
+        UI.pin({ title: t('pin.confirm'), onEnter: function (again) {
+          if (again !== first) { setTimeout(function () { app.toast(t('pin.mismatch')); }, 0); return true; }
+          app.lib.setPin(first); app.lib.setPref('hideAdult', true); app.pinOkAt = Date.now();
+          app.toast(t('pin.set')); app.refreshScreens();
+          if (done) setTimeout(done, 0);
+          return true;
+        } });
+      }, 0);
+      return true;
+    } });
+  };
+
   /* ---------------- sleep timer ---------------- */
   // Stops playback and closes the app at the chosen time; a minute before, offers to keep watching.
   var sleepTimers = {};
@@ -516,6 +613,77 @@
     }, minutes * 60000);
   };
   app.sleepLeft = function () { return app.sleepAt ? Math.max(1, Math.round((app.sleepAt - Date.now()) / 60000)) : 0; };
+
+  /* ---------------- comfort: text size, screensaver, "Still watching?", remote tips ---------------- */
+  app.lastInput = Date.now();
+  app.applyTextSize = function () {
+    document.body.className = document.body.className.replace(/ ?\btext-large\b/g, '') + (app.lib.pref('textSize') === 'large' ? ' text-large' : '');
+  };
+
+  // Screensaver (OLED care): after the chosen idle time anywhere but a playing video, a dark screen
+  // with a clock that moves every minute. Any key or pointer move wakes it.
+  var saverOn = false, saverEl = null;
+  function showSaver() {
+    if (!saverEl) {
+      saverEl = D.h('div', 'saver');
+      saverEl.appendChild(D.h('div', 'saver-clock'));
+      document.body.appendChild(saverEl);
+      saverEl.addEventListener('mousemove', function () { app.lastInput = Date.now(); hideSaver(); });
+    }
+    saverOn = true; saverEl.className = 'saver show'; moveSaver();
+  }
+  function moveSaver() {
+    if (!saverOn) return;
+    var c = saverEl.firstChild;
+    c.textContent = U.formatTime(Date.now());
+    c.style.left = (120 + Math.floor(Math.random() * 1380)) + 'px';
+    c.style.top = (100 + Math.floor(Math.random() * 760)) + 'px';
+  }
+  function hideSaver() { saverOn = false; if (saverEl) saverEl.className = 'saver'; }
+  app.saverShown = function () { return saverOn; };
+
+  // "Still watching?": after hours of playback with no key pressed, ask; no answer in a minute stops.
+  var stillAsked = 0;
+  function checkIdle() {
+    var now = Date.now(), idle = now - app.lastInput, top = app.top(), E = app.engine;
+    var playing = top && top.name === 'player' && E && (E.state === 'playing' || E.state === 'buffering');
+    if (saverOn) { moveSaver(); return; }
+    var hours = app.lib.pref('stillHours');
+    if (playing && hours && idle > hours * 3600000 && !stillAsked && !UI.modalOpen()) {
+      stillAsked = now;
+      UI.confirm(t('still.ask'), function () { stillAsked = 0; app.lastInput = Date.now(); }, t('still.keep'), { noLabel: t('still.stop'), onNo: stopIdle });
+      return;
+    }
+    if (stillAsked && now - stillAsked > 60000) { stopIdle(); return; }
+    var mins = app.lib.pref('saverMin');
+    if (!playing && mins && idle > mins * 60000 && !UI.modalOpen()) showSaver();
+  }
+  function stopIdle() {
+    stillAsked = 0;
+    if (UI.modalOpen()) UI.closeModal();
+    var top = app.top();
+    if (top && top.name === 'player') app.back();
+  }
+  app.checkIdle = checkIdle;
+
+  // A few tips about the remote, once per profile after the first catalog loads (Settings > Display repeats them).
+  var TIPS = 4;
+  app.showTips = function (page) {
+    page = page || 0;
+    var last = page === TIPS - 1;
+    UI.menu({ title: t('tips.' + page + '.title') + '   ' + (page + 1) + '/' + TIPS, text: t('tips.' + page + '.text'), focus: 0,
+      items: [{ label: last ? t('tips.done') : t('tips.next'), value: 'next' }, { label: t('tips.skip'), value: 'skip' }],
+      onPick: function (it) {
+        if (it.value === 'next' && !last) { setTimeout(function () { app.showTips(page + 1); }, 0); return; }
+        app.lib.setPref('tipsSeen', true);
+      }, onClose: function () { app.lib.setPref('tipsSeen', true); } });
+  };
+  function maybeTips() {
+    var top = app.top();
+    if (app.lib.pref('tipsSeen') || !app.catalog.count() || UI.modalOpen() || !top || top.name !== 'home') return;
+    app.showTips(0);
+  }
+  app.maybeTips = maybeTips;
 
   /* ---------------- reminders & background upkeep ---------------- */
   // Offer to switch when a reminded programme starts (checked every 20 s and on resume).
@@ -564,7 +732,9 @@
   /* ---------------- boot ---------------- */
   function boot() {
     P.registerKeys();
-    app.lib = new ITV.library.Library(app.store, 'default');
+    var plist = PROF.list(app.store);
+    app.profile = PROF.get(app.store, app.store.get('profileId', plist[0].id)) || plist[0];
+    app.lib = new ITV.library.Library(app.store, app.profile.id);
     I18N.setLang(app.lib.pref('lang') || I18N.detect());
     document.body.className = 'platform-' + P.name;
 
@@ -588,6 +758,9 @@
     root.addEventListener('beforeunload', function () { app.lib.flush(); });
     tickClock();
     setInterval(checkReminders, 20000);
+    setInterval(checkIdle, 30000);
+    document.addEventListener('mousemove', function () { app.lastInput = Date.now(); });
+    app.applyTextSize();
     setInterval(upkeep, 15 * 60000);
 
     // Sources (migrating the v1.0 single-source setting).
@@ -599,11 +772,16 @@
     }
     if (!app.sources.length) { app.go('welcome'); return; }
 
-    // Show the cached catalog immediately, then refresh from the network if it is stale.
+    // Home (or "Who's watching?") opens at once with card outlines while the saved catalog is read,
+    // then refreshes from the network if it is stale.
+    var picking = PROF.list(app.store).length > 1 && !sessionFlag();
+    app.booting = true;
+    app.go(picking ? 'profiles' : 'home', picking ? { startup: true } : null);
     app.refresh({ cacheOnly: true, quiet: true }, function (res) {
+      app.booting = false;
       var anyCache = false;
       for (var k in res.status) if (res.status.hasOwnProperty(k) && res.status[k].count) anyCache = true;
-      app.go('home');
+      if (picking) { if (!anyCache) app.refresh({}); return; }
       // "Play last channel" at startup: Back from the player lands on Home. A due catalog refresh then
       // waits for the player to close (upkeep), so it never stalls the channel that is starting.
       var last = anyCache && app.lib.pref('startup') === 'last' ? app.catalog.get(app.lib.recentLiveIds()[0]) : null;

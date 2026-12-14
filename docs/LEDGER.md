@@ -247,11 +247,40 @@ lock survives a restart.
 real provider samples to test against; restoring a settings code still uses the TV's own text prompt,
 because typing a long code on an on-screen keyboard is not practical.
 
+## Council round 3 (2026-12-14)
+
+The owner asked for all four directions offered:
+
+- **Profiles and Kids:** a "Who's watching?" picker on start when there is more than one profile (once
+  per session) and from the rail. Up to 6 profiles, each with its own favorites, list, progress,
+  history, reminders, hidden categories, channel numbers and settings. A Kids profile shows only
+  categories marked Kids, implies Hide adult, and needs the PIN to open Settings or to switch away. The
+  PIN moved from per-profile settings to the TV (an old PIN is migrated). Saving a Kids profile with no
+  PIN offers to set one. Switching reloads the app into the chosen profile.
+- **Live TV:** on Xtream channels with catch-up, Pause (button or remote key) pauses live; Play resumes
+  from that moment through the provider's timeshift archive, Rewind plays from a minute back, and "Back
+  to live" (or CH+/CH−) returns to the live stream. The channel list over the video toggles to
+  Favorites only with Yellow; picking a favorite keeps zapping inside favorites. "Channel number" in
+  the player controls gives a channel your own number (swapping with the channel that had it); lists,
+  zapping and number entry follow it. Settings > Playback resets them.
+- **Speed:** Xtream live, movie and series lists are now requested in parallel (order kept), and the
+  first load opens Home as soon as channels arrive, with a "Movies and series are still loading" note.
+  Home shows outline rows while the saved catalog is read. Not done: per-category lazy loading of very
+  large panels (it needs a different catalog model and real panels to measure against).
+- **Comfort:** Settings > Display: large text (titles and labels about a quarter bigger), screensaver after
+  0/5/10/20/30 idle minutes (a dark screen with a slowly moving clock; the first key only wakes),
+  "Still watching?" after 0/2/3/4/6 hours without a key during playback (stops after a minute with no
+  answer), and remote tips (4 short pages, shown once per profile, can be shown again). Screens and
+  dialogs fade in.
+
+`test/e2e/council-r3.js [en|ar]` covers each of these; unit tests cover the profile store, PIN
+migration, channel renumbering and the parallel Xtream load.
+
 ## Known limitations
 
 - Desktop browsers cannot play HLS/TS; only WebM/MP4 flows were exercised.
 - `.xml.gz` guides are skipped (no decompression on old engines).
-- Very large Xtream panels download full lists (no per-category paging yet).
+- Very large Xtream panels download full lists (in parallel, channels first; no per-category paging yet).
 - Arabic shaping and fonts depend on the TV's system fonts.
 
 ## Blockers
@@ -266,4 +295,4 @@ because typing a long code on an on-screen keyboard is not practical.
 2. Version bump to 2.0.0: `appinfo.json`, `tizen/config.xml`, `js/app.js` and the `install-tv`
    script's file name together (the script change needs the owner's OK).
 3. Xtream per-category lazy loading for very large panels.
-4. M3U catch-up templates (needs real provider samples).
+4. M3U catch-up templates (needs real provider samples); live pause on M3U archive channels follows from it.

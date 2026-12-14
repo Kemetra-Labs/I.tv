@@ -31,17 +31,29 @@ everything stays on the TV.
   corner window, a sleep timer, and search results for what's on TV now and later.
 - **Family and layout:** an optional parental PIN for adult content and source changes, a choice of
   which rows appear on Home, and pointer support for LG's Magic Remote.
+- **Profiles:** up to 6 people on one TV, each with their own favorites, history, progress, hidden
+  categories, channel numbers and settings. A Kids profile only shows Kids categories; leaving it, or
+  opening Settings from it, needs the PIN. The PIN is shared by the whole TV.
+- **Live extras:** pause and rewind live TV on channels whose provider keeps an archive (Xtream
+  catch-up), a Favorites-only channel list (Yellow in the list) where CH+/CH− stay inside your
+  favorites, and your own channel numbers (player controls > Channel number; reset in Settings).
+- **Faster start:** Xtream live, movie and series lists download at the same time, and Home opens as
+  soon as channels arrive while movies and series keep loading. Outline rows show while loading.
+- **Comfort:** larger text, a screensaver after a few idle minutes (it dims and drifts the clock on
+  OLED screens), a "Still watching?" check that stops a forgotten stream, and short remote tips on
+  first start (Settings > Display).
 
 ## Remote control
 
 | Key | Browsing | Player |
 | --- | --- | --- |
 | Arrows | Move | Live: Up/Down change channel, Left (Right in Arabic) opens the channel list. Movies: Left/Right seek (left to right in every language) |
-| OK | Open / play. After typing a number: go to it now | Live: controls. Movies: pause / play |
+| OK | Open / play. After typing a number: go to it now | Live: controls (while paused: resume). Movies: pause / play |
 | Back | Go back, then menu, then exit (Cancel is preselected) | Leave the player (right after zapping: hide the banner first) |
 | Red | Sort (Movies/Series), remove from Continue Watching, Live TV: remind me about the next programme | Live: last channel |
 | Green | Search (Back returns where you were) | |
-| Yellow | Favorite; episode list: mark watched; guide: jump to now | Favorite channel |
+| Yellow | Favorite; episode list: mark watched; guide: jump to now; profiles: edit | Favorite channel; channel list: Favorites only / all |
+| Play / Pause / Rewind | | Archive channels: pause live, resume from there, rewind a minute; Back to live in the controls |
 | Blue | My List (Live TV: guide) | Guide (the channel keeps playing in a corner) |
 | CH+ / CH− | Page through lists | Next / previous channel number |
 | PRE-CH (Samsung) | | Last channel |

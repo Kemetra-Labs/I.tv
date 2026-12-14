@@ -8,7 +8,7 @@ const KEYS = { LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', UP: 'ArrowUp', DOWN: 'Arr
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
   await p.goto('http://localhost:8099/');
-  await p.evaluate(() => { localStorage.clear(); localStorage.setItem('itv.sources', JSON.stringify([{ id: 'sP', type: 'm3u', name: 'Play', url: 'http://localhost:8099/fx/play.m3u' }])); });
+  await p.evaluate(() => { localStorage.clear(); localStorage.setItem('itv.sources', JSON.stringify([{ id: 'sP', type: 'm3u', name: 'Play', url: 'http://localhost:8099/fx/play.m3u' }])); localStorage.setItem('itv.p.default.prefs', JSON.stringify({ tipsSeen: true })); });
   await p.reload(); await p.waitForTimeout(1500);
   const press = async (k, n = 1) => { for (let i = 0; i < n; i++) { await p.keyboard.press(KEYS[k] || k); await p.waitForTimeout(150); } };
   const ev = (f) => p.evaluate(f);

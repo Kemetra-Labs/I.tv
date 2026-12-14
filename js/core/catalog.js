@@ -89,6 +89,7 @@
       it._n = U.normalize(it.title);
       this.byId[it.id] = it;
       this.items.push(it);
+      it._ord = this.kinds[it.kind].length; // playlist position, the tie-break when numbers repeat
       this.kinds[it.kind].push(it);
       if (it.kind !== 'episode') {
         var gk = it.kind;
@@ -106,6 +107,21 @@
     this.adultCount = adultCount;
     for (var ak in adultCount) if (adultCount.hasOwnProperty(ak) && this.byGroup[ak] && adultCount[ak] === this.byGroup[ak].length) this.adultGroups[ak] = 1;
   }
+
+  // Own channel numbers: map {channelId: number}. Channels keep their provider number otherwise, and
+  // channel lists (all, and per category) follow the numbers. Sorting is stable by playlist position.
+  Catalog.prototype.renumber = function (map) {
+    map = map || {};
+    var byNum = function (a, b) { return (a.num || 1e9) - (b.num || 1e9) || a._ord - b._ord; };
+    var live = this.kinds.live;
+    for (var i = 0; i < live.length; i++) {
+      var c = live[i];
+      if (c._num0 === undefined) c._num0 = c.num;
+      c.num = map.hasOwnProperty(c.id) ? map[c.id] : c._num0;
+    }
+    live.sort(byNum);
+    for (var k in this.byGroup) if (this.byGroup.hasOwnProperty(k) && k.indexOf('live|') === 0) this.byGroup[k].sort(byNum);
+  };
 
   // Register a series' episodes (from M3U grouping or a lazily loaded Xtream series-info call).
   Catalog.prototype.attachSeasons = function (series, seasons) {

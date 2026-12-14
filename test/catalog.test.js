@@ -102,3 +102,24 @@ test('catalog', function () {
 
   console.log('catalog tests passed');
 });
+
+test('own channel numbers reorder lists and swap with the channel that had the number', function () {
+  var LIB = require('../js/core/library.js'), S = require('../js/storage.js');
+  var items = [];
+  for (var i = 1; i <= 5; i++) items.push({ id: 'c' + i, kind: 'live', title: 'C' + i, group: i % 2 ? 'Odd' : 'Even', num: i, url: 'u' + i });
+  var c = new CAT.Catalog(items);
+  var lib = new LIB.Library(S.makeStore(S.memoryLs()), 'default');
+  // C5 becomes 2: C2 takes 5.
+  c.renumber(lib.setChannelNumber(c.get('c5'), 2, c.kinds.live));
+  assert.deepStrictEqual(c.kinds.live.map(function (x) { return x.id + ':' + x.num; }), ['c1:1', 'c5:2', 'c3:3', 'c4:4', 'c2:5']);
+  assert.deepStrictEqual(c.byGroup['live|Odd'].map(function (x) { return x.id; }), ['c1', 'c5', 'c3']);
+  // Back to its own number: both entries drop out of the map.
+  c.renumber(lib.setChannelNumber(c.get('c5'), 5, c.kinds.live));
+  assert.strictEqual(lib.channelNumberCount(), 0);
+  assert.deepStrictEqual(c.kinds.live.map(function (x) { return x.num; }), [1, 2, 3, 4, 5]);
+  // A number nobody has: no swap; reset restores the provider numbers.
+  c.renumber(lib.setChannelNumber(c.get('c1'), 50, c.kinds.live));
+  assert.strictEqual(c.kinds.live[4].id, 'c1');
+  lib.resetChannelNumbers(); c.renumber({});
+  assert.strictEqual(c.kinds.live[0].id, 'c1');
+});

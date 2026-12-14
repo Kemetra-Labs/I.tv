@@ -88,7 +88,23 @@
       'set.home': 'Home screen', 'set.homeHint': 'Choose which rows appear on Home.',
       'sleep.label': 'Sleep', 'sleep.off': 'Off', 'sleep.min': 'In {n} min', 'sleep.left': 'Sleep in {n} min', 'sleep.cancelled': 'Sleep timer off',
       'sleep.soon': 'I.tv will close in 1 minute.', 'sleep.keep': 'Keep watching',
-      'search.onTv': 'On TV', 'live.list': 'Channels'
+      'search.onTv': 'On TV', 'live.list': 'Channels',
+      'profile.main': 'Main', 'profile.who': "Who's watching?", 'profile.choose': 'Choose', 'profile.edit': 'Edit profile', 'profile.add': 'Add profile',
+      'profile.kids': 'Kids', 'profile.save': 'Save', 'profile.full': 'Six profiles is the most', 'profile.removeConfirm': 'Remove {n} and its lists?',
+      'profile.pinAsk': 'Set a PIN so Kids cannot leave their profile or open Settings?', 'nav.profiles': 'Profiles',
+      'player.backToLive': 'Back to live', 'player.pauseLive': 'Pause', 'player.resumeLive': 'Play', 'live.number': 'Channel number', 'live.numberTitle': 'New number for {c}',
+      'live.numberBad': 'Enter a number from 1', 'live.numberSet': 'Now channel {n}', 'live.noFavorites': 'No favorite channels yet',
+      'live.allChannels': 'All channels', 'toast.moreLoading': 'Channels are ready. Movies and series are still loading…', 'set.chnum': 'Own channel numbers', 'set.chnumReset': 'Reset ({n} changed)', 'set.chnumNone': 'None set',
+      'set.display': 'Display', 'set.textSize': 'Text size', 'set.textNormal': 'Normal', 'set.textLarge': 'Large',
+      'set.saver': 'Screensaver', 'set.saverHint': 'Dims the screen when nothing plays, to protect OLED TVs.',
+      'set.still': 'Ask "Still watching?"', 'set.stillHint': 'After this long with no button pressed, playback stops unless you answer.',
+      'set.tips': 'Show remote tips',
+      'still.ask': 'Still watching?', 'still.keep': 'Keep watching', 'still.stop': 'Stop',
+      'tips.next': 'Next', 'tips.done': 'Done', 'tips.skip': 'Skip tips',
+      'tips.0.title': 'Colour buttons', 'tips.0.text': 'Green searches from anywhere. Yellow adds a favorite, Blue adds to My List or opens the TV guide, and Red removes or reminds you.',
+      'tips.1.title': 'Watching live TV', 'tips.1.text': 'Type a channel number, or use CH+ and CH-. Left opens the channel list (Yellow there shows favorites), and Blue opens the guide while the channel keeps playing.',
+      'tips.2.title': 'Pause and go back', 'tips.2.text': 'On channels with catch-up, Pause stops live TV and Play carries on from there. Red flips to the last channel you watched.',
+      'tips.3.title': 'For the whole family', 'tips.3.text': 'Profiles keep lists apart, and a Kids profile shows only children\'s categories. A PIN in Settings protects adult content and settings.'
     },
     ar: {
       'nav.home': 'الرئيسية', 'nav.live': 'البث المباشر', 'nav.movies': 'الأفلام', 'nav.series': 'المسلسلات', 'nav.search': 'بحث',
@@ -175,7 +191,23 @@
       'set.home': 'الشاشة الرئيسية', 'set.homeHint': 'اختر الصفوف التي تظهر في الرئيسية.',
       'sleep.label': 'إيقاف تلقائي', 'sleep.off': 'متوقف', 'sleep.min': 'بعد {n} د', 'sleep.left': 'الإيقاف بعد {n} د', 'sleep.cancelled': 'أُلغي الإيقاف التلقائي',
       'sleep.soon': 'سيُغلق I.tv خلال دقيقة.', 'sleep.keep': 'متابعة المشاهدة',
-      'search.onTv': 'على التلفاز', 'live.list': 'القنوات'
+      'search.onTv': 'على التلفاز', 'live.list': 'القنوات',
+      'profile.main': 'الرئيسي', 'profile.who': 'من يشاهد؟', 'profile.choose': 'اختيار', 'profile.edit': 'تعديل الملف', 'profile.add': 'إضافة ملف',
+      'profile.kids': 'أطفال', 'profile.save': 'حفظ', 'profile.full': 'الحد الأقصى ستة ملفات', 'profile.removeConfirm': 'إزالة {n} وقوائمه؟',
+      'profile.pinAsk': 'ضبط رمز سري حتى لا يغادر الأطفال ملفهم أو يفتحوا الإعدادات؟', 'nav.profiles': 'الملفات',
+      'player.backToLive': 'العودة للبث المباشر', 'player.pauseLive': 'إيقاف مؤقت', 'player.resumeLive': 'تشغيل', 'live.number': 'رقم القناة', 'live.numberTitle': 'رقم جديد لـ {c}',
+      'live.numberBad': 'أدخل رقمًا من 1', 'live.numberSet': 'أصبحت القناة {n}', 'live.noFavorites': 'لا توجد قنوات مفضلة بعد',
+      'live.allChannels': 'كل القنوات', 'toast.moreLoading': 'القنوات جاهزة. ما زالت الأفلام والمسلسلات قيد التحميل…', 'set.chnum': 'أرقام القنوات الخاصة', 'set.chnumReset': 'إعادة الضبط ({n} معدلة)', 'set.chnumNone': 'لا توجد',
+      'set.display': 'العرض', 'set.textSize': 'حجم النص', 'set.textNormal': 'عادي', 'set.textLarge': 'كبير',
+      'set.saver': 'شاشة التوقف', 'set.saverHint': 'تخفت الشاشة عندما لا يُعرض شيء، لحماية شاشات OLED.',
+      'set.still': 'سؤال "هل ما زلت تشاهد؟"', 'set.stillHint': 'بعد هذه المدة دون ضغط أي زر، يتوقف التشغيل ما لم تُجب.',
+      'set.tips': 'عرض نصائح جهاز التحكم',
+      'still.ask': 'هل ما زلت تشاهد؟', 'still.keep': 'متابعة المشاهدة', 'still.stop': 'إيقاف',
+      'tips.next': 'التالي', 'tips.done': 'تم', 'tips.skip': 'تخطي النصائح',
+      'tips.0.title': 'الأزرار الملونة', 'tips.0.text': 'الأخضر للبحث من أي مكان. الأصفر يضيف للمفضلة، والأزرق يضيف إلى قائمتي أو يفتح دليل البرامج، والأحمر للإزالة أو التذكير.',
+      'tips.1.title': 'مشاهدة البث المباشر', 'tips.1.text': 'اكتب رقم القناة أو استخدم CH+ وCH-. زر اليسار يفتح قائمة القنوات (والأصفر فيها يعرض المفضلة)، والأزرق يفتح الدليل والقناة مستمرة.',
+      'tips.2.title': 'الإيقاف والرجوع', 'tips.2.text': 'في القنوات التي تدعم الإعادة، زر الإيقاف يوقف البث وزر التشغيل يكمل من حيث توقفت. الأحمر يعود لآخر قناة شاهدتها.',
+      'tips.3.title': 'لكل العائلة', 'tips.3.text': 'الملفات تفصل القوائم، وملف الأطفال يعرض فئات الأطفال فقط. الرمز السري في الإعدادات يحمي محتوى البالغين والإعدادات.'
     }
   };
 

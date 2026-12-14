@@ -80,7 +80,15 @@
     var heroEl = D.h('div', 'hero');
     var rowsEl = D.h('div', 'rows');
     var emptyEl = D.h('div', 'empty-state hidden');
-    el.appendChild(heroEl); el.appendChild(rowsEl); el.appendChild(emptyEl);
+    // Card outlines while the catalog is still being read, instead of an empty screen or a spinner.
+    var skeletonEl = D.h('div', 'skeleton hidden');
+    for (var sr = 0; sr < 2; sr++) {
+      var srow = D.h('div', 'skel-row');
+      srow.appendChild(D.h('div', 'skel-title'));
+      for (var sc = 0; sc < 6; sc++) srow.appendChild(D.h('div', 'skel-card' + (sr ? ' skel-poster' : '')));
+      skeletonEl.appendChild(srow);
+    }
+    el.appendChild(heroEl); el.appendChild(rowsEl); el.appendChild(emptyEl); el.appendChild(skeletonEl);
     // Red removes a Continue Watching entry: its hint shows only while that row is focused.
     var hintsEl = D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['green', t('hint.search')], ['red', t('hint.remove')]]);
     var redHint = hintsEl.lastChild;
@@ -98,7 +106,9 @@
       build: function (keep) {
         var list = buildRows(app, s.params || {});
         rows.setRows(list, keep);
-        var empty = rows.isEmpty();
+        var empty = rows.isEmpty(), waiting = empty && (app.booting || app.loading) && !app.catalog.count();
+        skeletonEl.className = 'skeleton' + (waiting ? '' : ' hidden');
+        if (waiting) empty = false;
         emptyEl.className = 'empty-state' + (empty ? '' : ' hidden');
         emptyEl.textContent = empty ? (opts.empty ? opts.empty(app) : t('empty.noSource')) : '';
         hero.show(rows.current(), rows.rows[rows.r] && rows.rows[rows.r].heroNote ? rows.rows[rows.r].heroNote(rows.current()) : null);

@@ -40,7 +40,7 @@
           { label: t('setup.demo'), action: function () {
             var v = ITV.sources.validate({ type: 'demo' });
             app.sources.push(v.source); app.saveSources();
-            app.refresh({}, function () { app.go('home'); });
+            app.refresh({}, function () { app.goHomeFromSetup(); });
           } }
         ]);
         langs.set([{ label: 'English', action: function () { setLanguage(app, 'en'); } }, { label: 'العربية', action: function () { setLanguage(app, 'ar'); } }]);
@@ -118,7 +118,7 @@
         if (!replaced) app.sources.push(s);
         app.saveSources();
         app.cache.remove('epg');
-        app.refresh({}, function () { app.go('home'); });
+        app.refresh({}, function () { app.goHomeFromSetup(); });
       });
     }
 
@@ -190,7 +190,7 @@
     var secEl = D.h('div', 'set-sections'), rowsEl = D.h('div', 'set-rows');
     el.appendChild(head); el.appendChild(secEl); el.appendChild(rowsEl);
     var zone = 'sec';
-    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'personal', 'about'];
+    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'display', 'personal', 'about'];
     var sections = new UI.VList(secEl, {
       rowH: 84, height: 840,
       render: function (s) { return D.h('div', 'set-sec', t('set.' + s)); },
@@ -219,22 +219,7 @@
       ['watchlist', 'row.watchlist'], ['newMovies', 'row.recentMovies'], ['newSeries', 'row.recentSeries'], ['topic-sports', 'topic.sports'],
       ['topic-news', 'topic.news'], ['topic-kids', 'topic.kids'], ['movies', 'row.movies'], ['series', 'row.series'], ['live', 'row.live']];
 
-    // New PIN: entered twice. Setting one also hides adult categories, which is what it protects.
-    function newPin() {
-      var first = '';
-      UI.pin({ title: t('pin.new'), onEnter: function (code) {
-        first = code;
-        setTimeout(function () {
-          UI.pin({ title: t('pin.confirm'), onEnter: function (again) {
-            if (again !== first) { setTimeout(function () { app.toast(t('pin.mismatch')); }, 0); return true; }
-            app.lib.setPin(first); app.lib.setPref('hideAdult', true); app.pinOkAt = Date.now();
-            app.toast(t('pin.set')); refill(); app.refreshScreens();
-            return true;
-          } });
-        }, 0);
-        return true;
-      } });
-    }
+    function newPin() { app.newPin(function () { refill(); }); }
     function pinMenu() {
       if (!app.lib.hasPin()) { newPin(); return; }
       guard(function () {
@@ -270,6 +255,9 @@
         out.push({ label: t('set.audioLang'), value: langName(pref('audioLang')), action: function () { setPref('audioLang', cycle(AUDIO_LANGS, pref('audioLang'))); } });
         out.push({ label: t('set.subLang'), value: langName(pref('subLang')), action: function () { setPref('subLang', cycle(SUB_LANGS, pref('subLang'))); } });
         out.push({ label: t('set.aspect'), value: t('aspect.' + pref('aspect')), action: function () { var a = cycle(['contain', 'cover', 'fill'], pref('aspect')); app.engine.setAspect(a); setPref('aspect', a); } });
+        out.push({ label: t('set.chnum'), value: L.channelNumberCount() ? t('set.chnumReset', { n: L.channelNumberCount() }) : t('set.chnumNone'), action: function () {
+          if (L.channelNumberCount()) UI.confirm(t('set.chnum'), function () { app.resetChannelNumbers(); refill(); }, t('set.chnumReset', { n: L.channelNumberCount() }), { safe: true });
+        } });
         out.push({ label: t('set.refreshEvery'), value: pref('refreshHours') ? t('set.hours', { n: pref('refreshHours') }) : t('set.manualOnly'), action: function () { setPref('refreshHours', cycle(REFRESH, pref('refreshHours'))); } });
       } else if (sec === 'home') {
         out.push({ label: t('set.homeHint'), info: true });
@@ -277,6 +265,15 @@
           out.push({ label: t(r[1]), value: L.isHomeRowHidden(r[0]) ? t('set.hidden') : t('set.visible'),
             action: function () { L.toggleHomeRow(r[0]); refill(); app.refreshScreens(); } });
         });
+      } else if (sec === 'display') {
+        out.push({ label: t('set.textSize'), value: pref('textSize') === 'large' ? t('set.textLarge') : t('set.textNormal'), action: function () {
+          setPref('textSize', pref('textSize') === 'large' ? 'normal' : 'large'); app.applyTextSize();
+        } });
+        out.push({ label: t('set.saver'), value: pref('saverMin') ? t('common.minutes', { n: pref('saverMin') }) : t('common.off'), note: t('set.saverHint'),
+          action: function () { setPref('saverMin', cycle([0, 5, 10, 20, 30], pref('saverMin'))); } });
+        out.push({ label: t('set.still'), value: pref('stillHours') ? t('set.hours', { n: pref('stillHours') }) : t('common.off'), note: t('set.stillHint'),
+          action: function () { setPref('stillHours', cycle([0, 2, 3, 4, 6], pref('stillHours'))); } });
+        out.push({ label: t('set.tips'), action: function () { app.showTips(0); } });
       } else if (sec === 'language') {
         [['', t('set.langAuto')], ['en', 'English'], ['ar', 'العربية']].forEach(function (l) {
           out.push({ label: l[1], value: (pref('lang') || '') === l[0] ? '✓' : '', action: function () { setLanguage(app, l[0]); } });
