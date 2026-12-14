@@ -215,7 +215,11 @@
       app.requirePin(function () { app.play(item, U.extend(U.extend({}, opts), { pinned: true })); });
       return;
     }
-    if (item.kind === 'live') app.liveContext = opts.context || app.liveContext || app.visibleLive();
+    if (item.kind === 'live') {
+      // Zapping and the channel list never reach hidden channels, even from a list kept from earlier.
+      var h = app.hidden();
+      app.liveContext = (opts.context || app.liveContext || app.visibleLive()).filter(function (c) { return c === item || !app.isBlocked(c, h); });
+    }
     var startAt = opts.startAt != null ? opts.startAt : (opts.restart ? 0 : app.lib.resumePosition(item.id));
     app.lib.addHistory(item);
     app.go('player', { item: item, startAt: startAt, urls: opts.urls, catchup: opts.catchup });
@@ -478,10 +482,11 @@
     if (!app.lib.hasPin() || Date.now() - (app.pinOkAt || 0) < PIN_UNLOCK_MS) return fn();
     UI.pin({ title: t('pin.enter'), onEnter: function (code) {
       var now = Date.now();
-      if (now < (app.pinLockUntil || 0)) return t('pin.locked');
+      // The lock survives a restart, so closing the app does not reset the count of wrong tries.
+      if (now < (app.store.get('pinLock') || 0)) return t('pin.locked');
       if (!app.lib.checkPin(code)) {
         app.pinFails = (app.pinFails || 0) + 1;
-        if (app.pinFails >= PIN_TRIES) { app.pinFails = 0; app.pinLockUntil = now + PIN_LOCK_MS; return t('pin.locked'); }
+        if (app.pinFails >= PIN_TRIES) { app.pinFails = 0; app.store.set('pinLock', now + PIN_LOCK_MS); return t('pin.locked'); }
         return false;
       }
       app.pinFails = 0;

@@ -238,7 +238,10 @@ a black screen, pointer focus blanked the first cards of a row, hover rebuilt wh
 mouseover) and 5 low (hover refused in the middle of long lists, sleep warning closing another dialog,
 wrong message when every Home row is hidden, no limit on PIN tries, Search not refreshed when the guide
 loads). All were fixed: lists kept by id skip hidden titles, `app.play` asks for the PIN for any hidden
-title, five wrong PINs lock the pad for a minute, and hover only acts on a real pointer move.
+title, five wrong PINs lock the pad for a minute, and hover only acts on a real pointer move. A second
+pass confirmed every fix and found one more medium (a channel list kept from before a category was
+hidden could still zap to it); the live zapping list now always drops hidden channels, and the PIN
+lock survives a restart.
 
 `test/e2e/council-r2.js [en|ar]` covers each of these. Not done, and why: M3U catch-up templates need
 real provider samples to test against; restoring a settings code still uses the TV's own text prompt,

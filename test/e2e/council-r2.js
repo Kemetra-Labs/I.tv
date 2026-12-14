@@ -125,7 +125,7 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   await press('1'); await press('2'); await press('3'); await press('4'); await p.waitForTimeout(300);
   check('lockedIgnoresRightPin', await ev(() => !!document.querySelector('.pin-box')));
   await press('BACK');
-  await ev(() => { var a = ITV.app, L = a.lib; a.pinLockUntil = 0; L.toggleHidden('live', 'Sports | AR'); L.setPin(''); a.go('home'); });
+  await ev(() => { var a = ITV.app, L = a.lib; a.store.set('pinLock', 0); L.toggleHidden('live', 'Sports | AR'); L.setPin(''); a.go('home'); });
   await p.waitForTimeout(300);
 
   /* A zap that lands while the channel list is open closes it */
