@@ -159,6 +159,13 @@ findings; the plan is in the project files (`itv/council-round-1.md`). Shipped:
   scrolled-away art cancelled, hero backdrop loaded after focus settles, ring-only focus shadow, hidden
   browse/search screens skip refresh work, minute-aligned clock.
 
+Independent review (read-only reviewer, two passes): no high findings; 1 medium (hero backdrop could
+stay hidden after a quick back-and-forth) and 11 low (guide header overlap, Search overlay dropped from
+the Back path, stale hidden screens after a background refresh, banner number substring match, error-box
+zap with one channel, series focus reset on any Back, overlapping guide reloads and retry timing,
+reminders lost or hidden under the busy overlay, Live rows not refreshed, Search hints) were fixed and
+re-verified; `test/e2e/council-r1.js` covers the remote fixes, reminders, hero and Search path.
+
 Deferred to the next round: quick channel list over video, guide as picture-in-picture, M3U catch-up
 templates, sleep timer, parental PIN, guide search, Home customization, Magic Remote hover focus, TMDB
 artwork size rewriting, on-screen keyboard for settings import (window.prompt on TVs).
