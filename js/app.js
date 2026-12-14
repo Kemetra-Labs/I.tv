@@ -794,6 +794,7 @@
     // The startup picker kept the current profile: go Home and run the startup steps.
     app.startupKept = function () {
       startupPicked = true;
+      if (app.screens.profiles) app.screens.profiles.params = {}; // opened later from the rail, it is a normal screen
       app.go('home');
       var s = startupSteps; startupSteps = null;
       if (s) s();

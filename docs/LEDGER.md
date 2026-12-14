@@ -298,6 +298,8 @@ startup steps, an unanswered "Still watching?" left the Live TV preview or the g
 black but open, and cancelling the PIN after removing the current Kids profile left I.tv in it). Back
 on the startup picker now keeps the last profile through the same PIN rule, the preview and corner
 window close properly, and removing the current profile switches without asking again.
+A third pass confirmed these and found one medium: after startup, the picker opened from the rail kept
+the startup rules (Back asked for the PIN). Keeping the profile at startup now clears them.
 
 `test/e2e/council-r3.js [en|ar]` covers each of these; unit tests cover the profile store, PIN
 migration, channel renumbering (including duplicates) and the channels-first Xtream load.

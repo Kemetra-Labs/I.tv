@@ -223,6 +223,11 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   check('startAdultNeedsPin', await ev(() => !!document.querySelector('.pin-box') && ITV.app.top().name === 'profiles'));
   await press('1'); await press('2'); await press('3'); await press('4'); await p.waitForTimeout(500);
   check('startAdultAfterPin', (await top()) === 'home' && !(await ev(() => ITV.app.isKids())));
+  // Opened later from the rail, the picker is a normal screen again: Back just leaves it.
+  await ev(() => { ITV.app.pinOkAt = 0; ITV.app.go('profiles'); }); await p.waitForTimeout(200);
+  r.railPicker = await ev(() => document.querySelector('.scr-profiles') ? document.querySelector('.scr-profiles').getAttribute('data-startup') : ITV.app.top().el.getAttribute('data-startup'));
+  await press('BACK'); await p.waitForTimeout(200);
+  check('railPickerBackNoPin', r.railPicker === '0' && (await top()) !== 'profiles' && !(await ev(() => !!document.querySelector('.pin-box'))));
 
   console.log(JSON.stringify({ lang, r, fail, errors }, null, 1));
   await b.close();
