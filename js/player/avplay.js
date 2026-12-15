@@ -53,7 +53,7 @@
       av.setListener({
         onbufferingstart: function () { if (id === self.loadId) self.onEvent('waiting'); },
         onbufferingcomplete: function () { if (id === self.loadId && !self.isPaused) self.onEvent('playing'); },
-        oncurrentplaytime: function (ms) { if (id === self.loadId) { self.pos = ms / 1000; self.onEvent('time'); } },
+        oncurrentplaytime: function (ms) { if (id === self.loadId) { if (!self.seeking) self.pos = ms / 1000; self.onEvent('time'); } },
         onstreamcompleted: function () { if (id === self.loadId) self.onEvent('ended'); },
         onerror: function (type) {
           if (id !== self.loadId) return;
@@ -88,12 +88,40 @@
   AvplayAdapter.prototype.pause = function () {
     try { this.av.pause(); this.isPaused = true; this.onEvent('paused'); } catch (e) { /* wrong state */ }
   };
+  // One seek at a time. AVPlay reports the new position only when seekTo's success callback (or the
+  // next oncurrentplaytime) arrives, and a seekTo issued while another is still in flight may be refused
+  // (InvalidStateError) or dropped. So: position() answers the requested target at once (the player's
+  // FF / RW ramp and Go to time build on it), and a seek asked for while one is in flight is queued; only
+  // the latest queued target is sent once the first one completes or fails. SEEK_GUARD_MS frees the queue
+  // if neither callback ever comes. DEVICE VALIDATION REQUIRED: the in-flight behaviour of seekTo and the
+  // play-time events during a seek are taken from the API reference, not measured on a Samsung TV.
+  var SEEK_GUARD_MS = 5000;
+  AvplayAdapter.SEEK_GUARD_MS = SEEK_GUARD_MS;
   AvplayAdapter.prototype.seek = function (sec) {
-    var self = this;
-    try { this.av.seekTo(Math.floor(sec * 1000), function () { self.pos = sec; }, function () {}); } catch (e) { /* not seekable */ }
+    this.pos = sec;
+    if (this.seeking) { this.seekQueued = sec; return; }
+    this._seekNow(sec);
+  };
+  AvplayAdapter.prototype._seekNow = function (sec) {
+    var self = this, id = this.loadId, seekId = (this.seekId = (this.seekId || 0) + 1), finished = false;
+    this.seeking = true; this.seekQueued = null; this.pos = sec;
+    function done(ok) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(self.seekGuard);
+      if (id !== self.loadId || seekId !== self.seekId) return;
+      self.seeking = false;
+      var q = self.seekQueued;
+      if (q != null) self._seekNow(q);
+      else if (ok) self.pos = sec;
+    }
+    clearTimeout(this.seekGuard);
+    this.seekGuard = setTimeout(function () { done(false); }, SEEK_GUARD_MS);
+    try { this.av.seekTo(Math.floor(sec * 1000), function () { done(true); }, function () { done(false); }); } catch (e) { done(false); /* not seekable */ }
   };
   AvplayAdapter.prototype.stop = function () {
     this.loadId++;
+    this.seeking = false; this.seekQueued = null; clearTimeout(this.seekGuard);
     var st = this._state();
     try { if (st !== 'NONE' && st !== 'IDLE') this.av.stop(); } catch (e) { /* ignore */ }
     try { if (st !== 'NONE') this.av.close(); } catch (e) { /* ignore */ }

@@ -288,7 +288,15 @@
       'xfer.makeFailed': 'The code could not be created. Choose fewer items and try again.',
       'xfer.lines': 'Lines {a}-{b} of {n}.', 'xfer.linesAll': 'All {n} lines are shown.', 'xfer.scrollHint': 'Up / Down shows more lines.',
       'xfer.editCode': 'Correct the code', 'xfer.discard': 'Discard the code you typed?', 'xfer.discardYes': 'Discard', 'xfer.keepTyping': 'Keep typing',
-      'kb.clearAgain': 'Press again to clear'
+      'kb.clearAgain': 'Press again to clear',
+      // Player controls PR: episodes panel, previous / next episode, FF / RW, pause indicator, Go to time.
+      'player.pause': 'Pause', 'player.rewind': 'Rewind', 'player.forward': 'Fast forward', 'player.prevEp': 'Previous Episode',
+      'player.episodes': 'Episodes', 'player.goto': 'Go to time', 'player.left': '{t} left', 'unit.min': '{n} min',
+      'player.noNextEp': 'This is the last episode', 'player.noPrevEp': 'This is the first episode',
+      'player.hintEpisode': 'Next / previous episode', 'player.hintSeason': 'Season', 'player.epPlaying': 'Playing now',
+      'goto.h': 'hours', 'goto.m': 'minutes', 'goto.s': 'seconds',
+      'goto.note': 'Number keys or the keypad (Down). Left / Right move between hours, minutes and seconds; typing the minutes sets the seconds to 00. OK goes there.',
+      'goto.err.range': 'Choose a time before {d}.', 'goto.err.field': 'Minutes and seconds go up to 59.', 'goto.err.empty': 'Enter a time.'
     },
     ar: {
       'nav.home': 'الرئيسية', 'nav.live': 'البث المباشر', 'nav.movies': 'الأفلام', 'nav.series': 'المسلسلات', 'nav.search': 'بحث',
@@ -571,7 +579,15 @@
       'xfer.makeFailed': 'تعذّر إنشاء الرمز. اختر عناصر أقل وحاول مرة أخرى.',
       'xfer.lines': 'الأسطر {a}-{b} من {n}.', 'xfer.linesAll': 'تظهر الأسطر كلها ({n}).', 'xfer.scrollHint': 'استخدم الأعلى / الأسفل لرؤية بقية الأسطر.',
       'xfer.editCode': 'تصحيح الرمز', 'xfer.discard': 'هل تريد تجاهل الرمز الذي كتبته؟', 'xfer.discardYes': 'تجاهل', 'xfer.keepTyping': 'متابعة الكتابة',
-      'kb.clearAgain': 'اضغط مرة أخرى للمسح'
+      'kb.clearAgain': 'اضغط مرة أخرى للمسح',
+      // Player controls PR
+      'player.pause': 'إيقاف مؤقت', 'player.rewind': 'ترجيع', 'player.forward': 'تقديم سريع', 'player.prevEp': 'الحلقة السابقة',
+      'player.episodes': 'الحلقات', 'player.goto': 'الانتقال إلى وقت', 'player.left': 'متبقٍ {t}', 'unit.min': '{n} د',
+      'player.noNextEp': 'هذه آخر حلقة', 'player.noPrevEp': 'هذه أول حلقة',
+      'player.hintEpisode': 'الحلقة التالية / السابقة', 'player.hintSeason': 'الموسم', 'player.epPlaying': 'تُعرض الآن',
+      'goto.h': 'ساعات', 'goto.m': 'دقائق', 'goto.s': 'ثوانٍ',
+      'goto.note': 'استخدم أزرار الأرقام أو لوحة الأرقام (للأسفل). يمين / يسار للتنقل بين الساعات والدقائق والثواني، وكتابة الدقائق تجعل الثواني 00. موافق للانتقال.',
+      'goto.err.range': 'اختر وقتًا قبل {d}.', 'goto.err.field': 'الدقائق والثواني حتى 59 فقط.', 'goto.err.empty': 'أدخل وقتًا.'
     }
   };
 

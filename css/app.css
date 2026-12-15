@@ -867,3 +867,85 @@ body.intro-on:not(.theme-contrast) .scr-welcome { background-image: radial-gradi
 /* High contrast: no decorative backgrounds, glows or watermarks (the logo stays). */
 .theme-contrast .scr-welcome, .theme-contrast .hero-bg.brand-bg { background-image: none; }
 .theme-contrast .scr-settings:before, .theme-contrast .empty-state:before, .theme-contrast .intro-sweep, .theme-contrast .intro-glow { display: none; }
+
+/* ---------- player controls PR: episodes panel, skip indicator, paused badge, Go to time ---------- */
+/* The time left sits before the length, on the bar's end side (the bar reads left to right everywhere). */
+.osd-tleft { float: right; margin-right: 34px; color: #9aa3b5; }
+.osd-tleft:empty { display: none; }
+.osd-bar-tip { position: absolute; bottom: 30px; display: none; min-width: 100px; margin-left: -50px; padding: 4px 10px; border-radius: 8px;
+  background: rgba(18,20,25,.92); color: #fff; font-size: 26px; text-align: center; white-space: nowrap; }
+/* "»» +30 s" in the middle of the picture, above where the paused badge sits. */
+.osd-skip { position: absolute; left: 760px; top: 300px; width: 400px; height: 96px; line-height: 96px; border-radius: 48px; z-index: 5;
+  background: rgba(18,20,25,.88); color: #fff; font-size: 44px; font-weight: 800; text-align: center; direction: ltr; display: none; }
+.osd-skip.show { display: block; }
+.osd-pause { position: absolute; left: 560px; top: 410px; width: 800px; text-align: center; display: none; z-index: 3; }
+.osd-pause.show { display: block; }
+.osd-pause-icon { display: inline-block; width: 140px; height: 140px; line-height: 140px; border-radius: 70px; background: rgba(18,20,25,.82);
+  color: #fff; font-size: 56px; letter-spacing: -6px; direction: ltr; }
+.osd-pause-text { margin-top: 18px; font-size: 36px; font-weight: 800; color: #fff; text-shadow: 0 2px 6px #000; }
+html .osd-pause-times[dir=auto] { text-align: center; }
+.osd-pause-times { margin-top: 6px; font-size: 28px; color: #eef1f6; text-shadow: 0 2px 6px #000; white-space: nowrap; }
+
+/* Episodes panel: on the end side (the channel list uses the start side), over the video. */
+.ep-panel { position: absolute; right: 0; top: 0; bottom: 0; width: 820px; z-index: 6; padding: 36px 40px 0 70px;
+  background: -webkit-linear-gradient(right, rgba(0,0,0,.95) 78%, rgba(0,0,0,0)); background: linear-gradient(270deg, rgba(0,0,0,.95) 78%, rgba(0,0,0,0)); }
+.ep-panel.hidden { display: none; }
+.ep-panel-head { font-size: 32px; font-weight: 800; height: 52px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-panel-seasons { height: 86px; white-space: nowrap; overflow: hidden; }
+.ep-panel-seasons .btn { height: 58px; line-height: 52px; font-size: 24px; padding: 0 24px; margin-right: 12px; }
+.ep-panel-body { position: relative; height: 816px; width: 710px; }
+.ep-panel-body.vlist .empty { font-size: 28px; color: #9aa3b5; padding-top: 20px; }
+.epp-row { height: 124px; margin-bottom: 12px; border-radius: 14px; padding: 0 14px; display: -webkit-flex; display: flex;
+  -webkit-align-items: center; align-items: center; position: relative; }
+.epp-row.focused { background: #262a33; box-shadow: inset 0 0 0 4px #fff; }
+.epp-row.selected { background: #1a1d24; }
+.epp-thumb { width: 168px; height: 94px; -webkit-flex-shrink: 0; flex-shrink: 0; margin-right: 20px; border-radius: 10px; overflow: hidden;
+  background: #1d2028; text-align: center; line-height: 94px; }
+.epp-thumb .art { width: 168px; height: 94px; }
+.epp-num { font-size: 36px; font-weight: 800; color: #8a93a6; }
+.epp-text { min-width: 0; -webkit-flex: 1; flex: 1; }
+.epp-title { font-size: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.epp-meta { font-size: 24px; color: #9aa3b5; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.epp-text .pbar { margin-top: 10px; height: 5px; }
+.epp-row.playing .epp-title { color: #ff6f93; font-weight: 700; }
+.epp-row.playing { box-shadow: inset 4px 0 0 #ff3d6e; }
+.epp-row.playing.focused { box-shadow: inset 0 0 0 4px #fff, inset 10px 0 0 #ff3d6e; }
+.epp-done { width: 44px; -webkit-flex-shrink: 0; flex-shrink: 0; font-size: 30px; color: #2fbf71; text-align: center; }
+.ep-panel-hint { left: 70px; }
+[dir=rtl] .ep-panel { right: auto; left: 0; padding: 36px 70px 0 40px;
+  background: -webkit-linear-gradient(left, rgba(0,0,0,.95) 78%, rgba(0,0,0,0)); background: linear-gradient(90deg, rgba(0,0,0,.95) 78%, rgba(0,0,0,0)); }
+[dir=rtl] .ep-panel-seasons .btn { margin-right: 0; margin-left: 12px; }
+[dir=rtl] .epp-thumb { margin-right: 0; margin-left: 20px; }
+[dir=rtl] .epp-row.playing { box-shadow: inset -4px 0 0 #ff3d6e; }
+[dir=rtl] .epp-row.playing.focused { box-shadow: inset 0 0 0 4px #fff, inset -10px 0 0 #ff3d6e; }
+[dir=rtl] .ep-panel-hint { left: auto; right: 70px; }
+.theme-midnight .ep-panel { background: linear-gradient(270deg, rgba(11,18,32,.95) 78%, rgba(11,18,32,0)); }
+[dir=rtl] .theme-midnight .ep-panel { background: linear-gradient(90deg, rgba(11,18,32,.95) 78%, rgba(11,18,32,0)); }
+.theme-midnight .epp-row.focused { background-color: #2a3a58; }
+.theme-contrast .ep-panel { background: #000; }
+.theme-contrast .epp-meta, .theme-contrast .osd-tleft { color: #fff; }
+
+/* Channel keys hint ("CH ▲▼"), drawn like OK and Back. */
+.key-ch { border: 2px solid #3a4256; border-radius: 8px; padding: 0 8px; color: #c6ccd8; font-size: 22px; vertical-align: 0; }
+.theme-contrast .key-ch { border-color: #fff; color: #fff; }
+
+/* Go to time: fields and keypad read left to right in every language. */
+.te-box { top: 200px; }
+.te-fields { direction: ltr; white-space: nowrap; margin: 10px 0 18px; }
+.te-cell { display: inline-block; vertical-align: top; text-align: center; }
+.te-field { display: block; min-width: 110px; height: 92px; line-height: 92px; padding: 0 10px; border-radius: 14px; background: #1d2028;
+  font-size: 56px; font-weight: 800; color: #c6ccd8; }
+.te-field.focused { background: #3a3f4b; color: #fff; box-shadow: 0 0 0 4px #fff; }
+.te-field.selected { color: #fff; box-shadow: 0 0 0 2px #5a6378; }
+.te-unit { display: block; margin-top: 6px; font-size: 22px; color: #9aa3b5; }
+.te-sep { display: inline-block; vertical-align: top; width: 34px; height: 92px; line-height: 88px; font-size: 52px; font-weight: 800; color: #9aa3b5; }
+.te-bar { position: relative; direction: ltr; height: 10px; margin: 6px 20px 0; border-radius: 5px; background: rgba(255,255,255,.22); }
+.te-fill { height: 100%; border-radius: 5px; background: #ff3d6e; }
+.te-mark { position: absolute; top: -11px; width: 8px; height: 32px; margin-left: -4px; border-radius: 4px; background: #fff; display: none; }
+.te-preview { height: 40px; margin-top: 14px; font-size: 28px; color: #eef1f6; }
+.te-note { margin-top: 16px; font-size: 22px; line-height: 1.4; color: #9aa3b5; white-space: normal; }
+.theme-midnight .te-field { background-color: #1b2640; }
+.theme-midnight .te-field.focused { background-color: #34486d; }
+.theme-contrast .te-field.focused { background: #fff; color: #000; }
+.text-large .epp-title { font-size: 31px; }
+.text-large .epp-meta, .text-large .te-note { font-size: 26px; }

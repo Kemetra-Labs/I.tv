@@ -2,8 +2,9 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-15, branch `claude/project-thread-fcume5`: Zezo T.V branding (logo, icons, splash, launch
-intro, backdrops; see "Branding"), after the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
+_Last updated: 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
+intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
 [docs/TEST-MATRIX.md](TEST-MATRIX.md). Nothing in this ledger has been observed on a television._
 
@@ -47,6 +48,7 @@ js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EP
            tmdb      (R5) optional enrichment client (EXPERIMENTAL, off by default; user's own key)
            health    (R8) diagnostics recorder, StartTracker, GuideStatsJob (final TV-5), sanitized report
            transfer  (R10, lazy) transfer codes: encode/decode/validate/merge
+           playctl   (player controls PR) FF/RW skip ramp, Go to time fields and checks, previous/next episode
 js/m3u.js       M3U parser (HLS-manifest detection, catch-up attributes behind one cheap test: final TV-3)
 js/storage.js   Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
 js/player/ engine (state machine, retries, offline wait, diag events, suspend/restore) · subs (R4: subtitle look,
@@ -134,6 +136,11 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Live TV | MultiView / picture-in-picture (two streams) | NOT SUPPORTED on webOS; DEFERRED on Tizen (Tizen 7.0+, second provider connection) | docs/EXPERIMENTS.md |
 | Live TV | Local recording | NOT SUPPORTED on webOS; DEFERRED on Tizen | docs/EXPERIMENTS.md |
 | Player | Engine: retries/backoff, alternates, timeouts, stale callbacks, suspend/restore | IMPLEMENTED AND VERIFIED (unit) | engine.test.js, engine-r4.test.js |
+| Player (PC) | Episodes panel in the player (seasons, playing episode focused, thumbnails, progress, watched; Xtream list loaded on demand) | IMPLEMENTED AND VERIFIED (unit, desktop en + ar; Xtream with stubbed responses); TV look and speed DEVICE VALIDATION REQUIRED | playctl.test.js, player-controls.js; TEST-MATRIX PC-6 |
+| Player (PC) | Previous / next episode (controls, NEXT / PREV keys, CH+ / CH- on episodes) across seasons | IMPLEMENTED AND VERIFIED (unit, desktop with synthetic key events); which remotes send NEXT / PREV DEVICE VALIDATION REQUIRED | player-controls.js; PC-2, PC-3 |
+| Player (PC) | FF / RW skip steps 10 s → 30 s → 1 min → 5 min (seeking only) | IMPLEMENTED AND VERIFIED (unit, desktop HTML5); HTML5 on webOS and AVPlay on Tizen DEVICE VALIDATION REQUIRED | PC-4, PC-5 |
+| Player (PC) | Pause / resume keys and the paused badge | IMPLEMENTED AND VERIFIED (desktop) | PC-1 |
+| Player (PC) | Go to time (fields, keypad, range check, preview on the time bar) | IMPLEMENTED AND VERIFIED (unit, desktop); seek precision on HLS DEVICE VALIDATION REQUIRED | PC-7 |
 | Player | HTML5 playback on LG webOS (HLS, TS, MP4) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | not run on a TV |
 | Player | AVPlay playback on Samsung Tizen | IMPLEMENTED — DEVICE VALIDATION REQUIRED | written to Samsung API docs; never executed |
 | Player (R4) | Diagnostics (`diag` events, error classes, format guess, source n of m) | IMPLEMENTED AND VERIFIED (unit, desktop); AVPlay error names DEVICE VALIDATION REQUIRED | engine-r4.test.js, r4.js |
@@ -301,7 +308,7 @@ first thing to measure on a TV (TEST-MATRIX row 2, R8-4, FR-3). Desktop Chromium
 1. Run docs/TEST-MATRIX.md on the owner's TV(s); fix what fails (expect AVPlay, track and network-event details).
 2. **Branding:** IMPLEMENTED (see "Branding" below); next is TEST-MATRIX BR-1 to BR-7 on a TV and the owner's
    review of the artwork.
-3. **Player controls PR (planned):** an episodes panel in the player, previous / next episode, jump to a time.
+3. **Player controls:** IMPLEMENTED (see "Player controls" below); next is TEST-MATRIX PC-1 to PC-8 on a TV.
 4. Measure start-up on an old TV; if slow, move more rarely used modules (profiles, sports, recommend) to `app.need`.
 5. Version bump to 2.0.0 once the owner agrees.
 6. Xtream per-category lazy loading, only if TV measurements show the download or JSON parse is the bottleneck.
@@ -391,6 +398,94 @@ prefix (`ITV1`), the diagnostics report name (`itv-diagnostics`) and code commen
   backdrop; splash rendered from the intro stage, logo still from the first frame (the rise-in animation is gone:
   it made the logo blink out after the splash). brand.test.js 15 tests; branding.js adds slow boot, splash match,
   deferred backdrop and Arabic mirror checks.
+
+## Player controls (2026-12-15)
+
+Owner request (translated): inside playback, a list of upcoming and previous episodes, fast forward and rewind, next
+and previous episode, pause and resume, and jump to a specific minute. Pure logic in `js/core/playctl.js` (Node
+tests), UI in `js/ui/screen-player.js`, the time dialog in `js/ui/components.js` (`UI.timeEntry`), the Xtream
+episode request shared by the detail page and the player (`app.loadSeriesInfo` / `app.needsSeriesInfo` in js/app.js).
+Nothing here has run on a TV.
+
+- **Controls row (videos):** Play/Pause (label follows the state), «« Rewind, Fast forward »», ▕◀ Previous episode,
+  Next episode ▶▏ (each hidden at its end of the series; seasons are crossed), ≡ Episodes, Go to time, Start Over, then
+  Audio, Subtitles, Picture, Switch source, Stream info, Sleep (still last). Each control has a fixed `data-act`
+  (playpause, rw, ff, prev, next, episodes, goto, restart) for tests. Media glyphs sit in LRE/PDF so they are not
+  mirrored in Arabic. The row is rebuilt whenever the video OSD shows (it used to keep the last list) and keeps focus on
+  the same control when the list changes; a switch made from the row keeps the row up. Live channels: unchanged.
+- **Remote keys (videos):** OK and PLAY_PAUSE toggle, PLAY resumes, PAUSE pauses (also with the controls row up and
+  in the episodes panel). FF / RW step through 10 s → 30 s → 1 min → 5 min while presses come within 1.5 s; the step
+  grows at most once per 400 ms and presses closer than 200 ms to the last counted one (a held key's auto-repeat) are
+  ignored, so holding FF climbs over about 1.2 s instead of one level per repeat; a pause or the other direction
+  starts again at 10 s; the target shows as "»» +30 s" in the
+  middle, a mark and a time tip on the bar, and the seek is applied 650 ms after the last press (one seek, not one per
+  press). Seeking only: no `playbackRate` anywhere. LEFT / RIGHT keep ±10 s with acceleration (unchanged).
+  **Episodes:** NEXT / PREV and **CH+ / CH-** open the next / previous episode (toast "S1 E3 · title"); quick presses
+  add up and only the last one opens (600 ms after the last press; desktop: two CH+ presses = one load). CH keys still
+  zap on live channels and still return a catch-up programme to live; that is the only change to CH. Blue opens the
+  episodes panel, Green opens Go to time (films: Green too; Blue does nothing). **Films:** NEXT / PREV act as FF / RW
+  (was ±60 s). Digits keep their existing meaning in videos (channel number entry), so they do not open Go to time:
+  the control and Green do. Live channels: FF does nothing and RW keeps rewinding archive channels one minute through
+  the provider (unchanged); no seeking controls on live.
+- **Hints:** episodes show OK Play/pause, ◀▶ Seek, ▲▼ Controls, CH ▲▼ Next / previous episode, Blue Episodes, Green
+  Go to time; films keep their three hints (r6.js counts them).
+- **Paused badge:** ❚❚, "Paused", position / length and time left in the middle of the picture, with the title and
+  time bar kept up (as before, the OSD does not hide while paused); the time row also shows "4:55 left".
+- **Episodes panel:** over the video on the end side (right; left in Arabic), playback continues. Series title,
+  season pills (only with 2+ seasons), the season of the playing episode with that episode highlighted and focused;
+  rows show number, title, provider thumbnail (else the number), minutes when known, minutes left / progress bar,
+  watched tick, "Playing now". Left / Right change season from the pills or the list (mirrored in Arabic), Up from
+  the first row reaches the pills, CH± page, OK plays (the current episode's position is saved first, the chosen one
+  resumes where it was left), OK on the playing one or Back / Blue closes, 20 s without a key closes. Windowed
+  (`UI.VList`, 6 rows drawn): desktop, 400-episode season, open 1.3-1.5 ms, page 0.2 ms, 6 rows in the DOM. Xtream:
+  a list that is not loaded shows "Loading…" and loads through `app.loadSeriesInfo` (the detail page's request, moved
+  there unchanged).
+- **Go to time:** hours (videos of 1 h or more), minutes and seconds fields, left to right in every language; digits
+  type (first digit replaces, second appends, then the next field; the first digit in a field also sets the smaller
+  fields after it to 00, so "minute 5" from 3:47 is 5:00, and the dialog's note says so), Left / Right change field, Down reaches the
+  on-screen keypad (1-0, Delete, OK) for remotes without digits, Red deletes. A preview bar in the dialog and the OSD's
+  mark and tip show the target; OK seeks, a time past the end (or in the last 3 s) is refused with "Choose a time
+  before 5:00." and the dialog stays; minutes / seconds over 59 are refused; Back cancels without seeking. It is an
+  ARIA dialog like the other three (a11y-r11.test.js now counts four).
+- **Storage:** no new keys. Progress saving uses `lib.saveProgress` (batched as before).
+- **Sizes:** start-up JS 742,194 bytes in 36 files (was 711,367 in 35: +30,827, +4.3 %; playctl.js 6.4 KB, the rest in
+  screen-player / components); css/app.css 78,051 bytes (was 71,339).
+- **Tests:** `test/playctl.test.js` (3 tests, 5 after the review fixes: ramp schedule, reset and held key; time fields, typing, parsing and range;
+  previous / next across seasons, agreeing with `library.nextEpisode`); `test/e2e/player-controls.js [en|ar]`
+  (77 checks with fixture `test/e2e/pc.m3u`: a 2-season M3U series on the WebM clips, a stubbed Xtream series, a
+  400-episode season, a film and a live channel; NEXT / PREV / PLAY are synthetic key events with the TV key codes).
+  Measured there (desktop): three FF presses moved 100 s (10 + 30 + 60); one RW −10 s; Go to time 3:15 landed at
+  3:16 read back; progress saved before a switch 63 s, resumed at 63 s.
+- **Review fixes (2026-12-15, independently confirmed findings):**
+  - The episodes panel (z-index 6) stayed over "Up next" and the error box when an episode ended or failed while it
+    was open; keys went to the hidden buttons and auto-next ran out of sight. `showNext` / `showError` now close the
+    panel (and Go to time) first.
+  - Go to time stayed open across auto-next and its preview / target carried over to the next episode (OSD never
+    hid); a film ending with it open only closed the dialog. The dialog now closes with its preview on `start()`,
+    `leave()`, episode end and error; `onEnter` never seeks an item other than the one it was opened for; the film
+    end leaves the player.
+  - Focus after Previous / Next reached the first / last episode fell on whatever slid into the index (Next, so a
+    second OK jumped forward). It now rests on Play/Pause; rewind / FF / Go to time / restart, which only hide while
+    the next video loads, get focus back when they return.
+  - FF / RW counted each key repeat as a press (0.4 s held at 10 Hz jumped 700 s): paced by time now (see above).
+  - Every seek / skip press and engine state change rebuilt the unfocused controls row and forced a layout. The row
+    is now rebuilt only when what it shows changes (item, play / pause, seekable, sources, sleep, language,
+    previous / next), `setFocused` only runs when focus changes, and the flat episode list is cached per series.
+    Desktop: 0 row mutations over six seek presses (was 26 per press).
+  - The 'time' handler no longer redraws the hidden OSD under the episodes panel or the channel list; the
+    "time left" text is written only when it changes.
+  - AVPlay (DEVICE VALIDATION REQUIRED): a second seek during an in-flight `seekTo` built on the stale pre-seek
+    position and could be refused. `AvplayAdapter.seek` now answers the requested target from `position()` at once,
+    queues a seek asked for during another (only the latest is sent after the success / error callback, or after a
+    5 s guard), and ignores play-time events while a seek is in flight. Unit-tested against a fake `webapis.avplay`.
+  - Tests: playctl.test.js (held-key pacing, fields cleared after a typed field), avplay.test.js (seek queue),
+    player-controls.js section 10 (panel vs Up next / error, Go to time across auto-next and film end, no row
+    rebuild while seeking, no OSD redraw under the panel, focus after Previous at the first episode and while
+    loading, hours field with a stubbed 2 h length, Red deletes, CH+ from a failed episode, held FF).
+- **Not done / limits:** digits do not open Go to time (they tune channels, see above); no playbackRate fast
+  forward (deliberately); no thumbnails on the time bar (no source supplies trick-play images); AVPlay seeking,
+  NEXT / PREV key codes on LG remotes, and the panel's speed on old TVs are DEVICE VALIDATION REQUIRED
+  (TEST-MATRIX PC-1 to PC-8).
 
 ---
 
