@@ -38,8 +38,12 @@ html .prof-name[dir=auto] { text-align: center; }
   background: linear-gradient(90deg, rgba(0,0,0,.98) 0%, rgba(0,0,0,.92) 70%, rgba(0,0,0,0) 100%);
   -webkit-transition: width .18s ease-out; transition: width .18s ease-out; overflow: hidden; }
 .rail.open { width: 400px; background: linear-gradient(90deg, rgba(0,0,0,1) 0%, rgba(0,0,0,.97) 80%, rgba(0,0,0,0) 100%); }
-.rail-brand { font-size: 46px; font-weight: 800; letter-spacing: 1px; padding: 0 0 40px 40px; white-space: nowrap; }
-.rail-brand span { color: #ff3d6e; }
+/* Brand: the Zezo T.V mark over the icon column; the wordmark beside it appears with the labels. */
+.rail-brand { height: 96px; padding: 0 0 40px 38px; white-space: nowrap; }
+.rail-mark { display: inline-block; width: 56px; height: 56px; vertical-align: middle; }
+.rail-word { display: inline-block; width: 149px; height: 44px; margin-left: 18px; vertical-align: middle; opacity: 0;
+  -webkit-transition: opacity .15s; transition: opacity .15s; }
+.rail.open .rail-word { opacity: 1; }
 .rail-item { height: 78px; margin: 0 20px 6px; padding: 0 22px; border-radius: 16px; display: -webkit-flex; display: flex;
   -webkit-align-items: center; align-items: center; white-space: nowrap; color: #9aa3b5; cursor: pointer; }
 .rail-icon { width: 48px; height: 36px; text-align: center; -webkit-flex-shrink: 0; flex-shrink: 0; }
@@ -311,10 +315,13 @@ html .prof-name[dir=auto] { text-align: center; }
 .form-msg { margin-top: 26px; min-height: 40px; color: #ffb347; font-size: 26px; line-height: 1.4; }
 .form-msg.ok { color: #5fd38d; }
 .form-note { margin-top: 14px; color: #8a93a6; font-size: 24px; }
-.scr-welcome { background: radial-gradient(circle at 75% 20%, #2a1430 0%, #000 55%); }
+/* Branded backdrop (assets/bg-brand.jpg, dark on the reading side; Arabic uses the mirrored bg-brand-rtl.jpg, see
+   the Branding section); the gradient is the fallback while it loads. */
+.scr-welcome { background: url(../assets/bg-brand.jpg) no-repeat 0 0, radial-gradient(circle at 75% 20%, #2a1430 0%, #000 55%);
+  background-size: 1920px 1080px, auto; }
 .welcome-box { width: 1100px; margin: 140px auto 0; }
-.welcome-brand { font-size: 110px; font-weight: 800; }
-.welcome-brand span { color: #ff3d6e; }
+.welcome-brand { height: 132px; }
+.welcome-logo { display: block; width: 613px; height: 132px; }
 .welcome-title { font-size: 56px; font-weight: 800; margin-top: 10px; }
 .welcome-intro { font-size: 30px; color: #9aa3b5; margin: 18px 0 40px; line-height: 1.45; }
 .welcome-actions { height: 300px; width: 760px; }
@@ -382,7 +389,8 @@ html .prof-name[dir=auto] { text-align: center; }
 /* ---------- right-to-left (Arabic) ---------- */
 [dir=rtl] .rail { left: auto; right: 0; background: linear-gradient(270deg, rgba(0,0,0,.98) 0%, rgba(0,0,0,.92) 70%, rgba(0,0,0,0) 100%); }
 [dir=rtl] .rail.open { background: linear-gradient(270deg, rgba(0,0,0,1) 0%, rgba(0,0,0,.97) 80%, rgba(0,0,0,0) 100%); }
-[dir=rtl] .rail-brand { padding: 0 40px 40px 0; direction: ltr; text-align: right; }
+[dir=rtl] .rail-brand { padding: 0 38px 40px 0; text-align: right; }
+[dir=rtl] .rail-word { margin-left: 0; margin-right: 18px; }
 [dir=rtl] .rail-label { margin-left: 0; margin-right: 22px; }
 [dir=rtl] .rail-clock { left: auto; right: 0; }
 [dir=rtl] .scr-rows { padding-left: 0; padding-right: 160px; }
@@ -791,3 +799,71 @@ body.theme-contrast { color: #fff; }
 .reduce-motion *, .reduce-motion *:before, .reduce-motion *:after { -webkit-transition: none !important; transition: none !important; -webkit-animation: none !important; animation: none !important; }
 .reduce-motion .spinner, .reduce-motion .player-spinner { -webkit-animation: spin 1s linear infinite !important; animation: spin 1s linear infinite !important; }
 .reduce-motion .card.focused, .reduce-motion .btn.focused, .reduce-motion .kb-key.focused { -webkit-transform: none; transform: none; }
+
+/* ===================== Branding: Zezo T.V ===================== */
+/* Launch intro (js/ui/brand.js). Above everything (the screensaver is 90). The logo is still and in place from
+   the first frame, exactly as on the webOS splash (scripts/brand/build.js draws assets/splash.png from these
+   rules), so the splash hands over without a blink. A soft light sweeps across it with transform and opacity
+   only; no filters, no blur. Layers: the light, and the stage while it fades. The stage itself is flat black;
+   the glow is a static child no larger than the ellipse (less to rasterize than a full-screen gradient).
+   The safety fade hides the stage after 6 s if the scripts never took it over (they replace the class at boot;
+   a boot later than INTRO.LATE_MS removes the stage instead, so it never comes back after this fade). */
+.intro { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 95; overflow: hidden; opacity: 1;
+  background: #000;
+  -webkit-transition: opacity .4s ease-out; transition: opacity .4s ease-out;
+  -webkit-animation: introSafety .4s linear 6s both; animation: introSafety .4s linear 6s both; }
+@-webkit-keyframes introSafety { from { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
+@keyframes introSafety { from { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
+.intro.play, .intro.still { -webkit-animation: none; animation: none; }
+.intro.out { opacity: 0; pointer-events: none; }
+/* The glow: the ellipse 820 x 400 (radii) centred at 960, 560, in a box of exactly its size. */
+.intro-glow { position: absolute; left: 140px; top: 160px; width: 1640px; height: 800px;
+  background: radial-gradient(ellipse 820px 400px at 820px 400px, rgba(150,18,66,.36) 0%, rgba(80,10,40,.15) 46%, rgba(0,0,0,0) 100%); }
+/* logo.svg is 557 x 120: drawn at 1.6x, centred (ITV.brand.INTRO.LOCKUP). Still in every mode. */
+.intro-logo { position: absolute; left: 514px; top: 444px; width: 891px; height: 192px; }
+/* The light: a soft elliptical glow that crosses behind the logo once. */
+.intro-sweep { position: absolute; left: 0; top: 300px; width: 560px; height: 480px; opacity: 0;
+  background: radial-gradient(ellipse closest-side at 50% 50%, rgba(255,110,150,.34) 0%, rgba(255,60,110,.14) 50%, rgba(255,60,110,0) 100%);
+  -webkit-transform: translate(-600px,0) skewX(-16deg); transform: translate(-600px,0) skewX(-16deg); }
+.intro.play .intro-sweep { -webkit-animation: introSweep .8s ease-in-out .1s both; animation: introSweep .8s ease-in-out .1s both; }
+@-webkit-keyframes introSweep {
+  0% { opacity: 0; -webkit-transform: translate(-600px,0) skewX(-16deg); } 25% { opacity: 1; } 75% { opacity: 1; }
+  100% { opacity: 0; -webkit-transform: translate(1960px,0) skewX(-16deg); } }
+@keyframes introSweep {
+  0% { opacity: 0; transform: translate(-600px,0) skewX(-16deg); } 25% { opacity: 1; } 75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(1960px,0) skewX(-16deg); } }
+/* Reduce motion: nothing moves; the still logo only fades out quickly (overrides the rule that stops transitions). */
+.reduce-motion .intro.out { -webkit-transition: opacity .2s linear !important; transition: opacity .2s linear !important; }
+
+/* Home spotlight / hero without artwork: the brand backdrop instead of a flat panel (inline art replaces it). */
+.hero-bg.brand-bg { background-image: url(../assets/bg-brand.jpg); background-size: 1920px 1080px; background-position: right top; }
+/* Arabic: the reading side is on the right, so the mirrored backdrop (glow and glyph on the left, dark on the
+   right) is anchored to the left edge, where [dir=rtl] .hero-bg sits. */
+[dir=rtl] .hero-bg.brand-bg { background-image: url(../assets/bg-brand-rtl.jpg); background-position: left top; }
+[dir=rtl] .scr-welcome { background-image: url(../assets/bg-brand-rtl.jpg), radial-gradient(circle at 25% 20%, #2a1430 0%, #000 55%); }
+/* While the launch intro is up (body.intro-on, js/ui/brand.js) the 1920 x 1080 backdrop JPEG is neither fetched
+   nor decoded: that work waits until the stage is gone instead of competing with the animation and Home's first
+   frame. The welcome screen keeps its gradient meanwhile. */
+body.intro-on .hero-bg.brand-bg { background-image: none; }
+body.intro-on:not(.theme-contrast) .scr-welcome { background-image: radial-gradient(circle at 75% 20%, #2a1430 0%, #000 55%); }
+[dir=rtl] body.intro-on:not(.theme-contrast) .scr-welcome { background-image: radial-gradient(circle at 25% 20%, #2a1430 0%, #000 55%); }
+
+/* Empty states: a faint brand glyph above the message. */
+.empty-state:before { content: ''; display: block; width: 88px; height: 88px; margin-bottom: 24px; opacity: .22;
+  background: url(../assets/watermark.svg) no-repeat 0 0; background-size: 88px 88px; }
+
+/* Settings and Health Center: a dark brand light behind the title (static CSS gradients; no image to decode). */
+.scr-settings:before { content: ''; position: absolute; left: 0; top: 0; width: 1920px; height: 340px; pointer-events: none;
+  background: radial-gradient(ellipse 980px 300px at 1560px 0, rgba(140,16,62,.30) 0%, rgba(140,16,62,0) 100%),
+    linear-gradient(180deg, rgba(42,8,26,.50) 0%, rgba(0,0,0,0) 100%); }
+[dir=rtl] .scr-settings:before { background: radial-gradient(ellipse 980px 300px at 360px 0, rgba(140,16,62,.30) 0%, rgba(140,16,62,0) 100%),
+    linear-gradient(180deg, rgba(42,8,26,.50) 0%, rgba(0,0,0,0) 100%); }
+/* Settings > About: the mark on the version row. */
+.set-row.brand { padding-left: 104px; }
+.set-brand { position: absolute; left: 26px; top: 18px; width: 60px; height: 60px; }
+[dir=rtl] .set-row.brand { padding-left: 26px; padding-right: 104px; }
+[dir=rtl] .set-brand { left: auto; right: 26px; }
+
+/* High contrast: no decorative backgrounds, glows or watermarks (the logo stays). */
+.theme-contrast .scr-welcome, .theme-contrast .hero-bg.brand-bg { background-image: none; }
+.theme-contrast .scr-settings:before, .theme-contrast .empty-state:before, .theme-contrast .intro-sweep, .theme-contrast .intro-glow { display: none; }

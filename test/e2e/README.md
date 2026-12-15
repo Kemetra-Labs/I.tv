@@ -36,9 +36,14 @@ SHOTS=/tmp/shots node test/e2e/r6.js [en|ar]                    # round 6: Home 
 SHOTS=/tmp/shots node test/e2e/r10.js [en|ar]                   # round 10 (uses r9.m3u): transfer code export in profile A, rejected bad/mistyped codes, typed import with preview + merge in B, pasted re-import adds nothing, Kids PIN + filter, gzip round trip
 SHOTS=/tmp/shots node test/e2e/r11.js [en|ar]                   # round 11 (uses r6 fixtures): spoken focus live region (cards, rail, dialogs, one write per held key), dialog roles, focus kept after background refresh, Reduce motion (no transitions/zoom/rotation/crossfade, survives reload), Read focused item off, High contrast WCAG ratios
 SHOTS=/tmp/shots node test/e2e/final.js [en|ar]                 # final review fixes (uses r5.m3u and r7.m3u): played version becomes the group card with Resume, Sports focus kept after Remind me, offline flag resync, settings restore applied at once, High contrast marker in Arabic, TMDB key keyboard LTR, Health Center / transfer codes loaded on first use
+SHOTS=/tmp/shots node test/e2e/branding.js [en|ar]              # Zezo T.V branding: launch intro (minimum time, any key skips and is used up, hard cap with IndexedDB that never answers, Reduce motion, once per session, play last channel and "Who's watching?" under it, slow boot with app.js held 6.8 s never brings it back, script-less stage matches splash.png, backdrop JPEG only after the stage), logo in rail / welcome / About, branded backdrops (mirrored in Arabic) and none in High contrast, measured text contrast; with SHOTS also the browser-preview screenshots (intro, Home, rail, welcome, About, Health, empty state, icons)
 node test/e2e/r6-shots.js [en|ar] [outDir]                      # round 6: browser-preview screenshots of every main screen (default /mnt/project-files/itv/screens)
 node test/e2e/r6-perf.js [entries] [cpuSlowdown]                # round 6: DOM nodes, composited layers and key -> frame latency on Home and Movies
 ```
+
+The launch intro (js/ui/brand.js) plays once per browser session: the suites' first `goto` shows it and the
+`reload` after their set-up does not (sessionStorage flag `itv.intro`), so they never wait for it. To see it again
+in a test, clear that flag before reloading (`branding.js` does).
 
 The server only serves files that existed when it started: after adding a fixture file, restart it
 (`pkill -f "test/e2e/serve.js"; node test/e2e/serve.js /tmp/fx &`).

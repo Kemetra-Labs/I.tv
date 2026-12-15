@@ -15,7 +15,7 @@ both an old and a new TV where possible: see the platform matrix in docs/REPORT-
 
 Suggested order: 1, FR-1 (does the app start at all on webOS 3), 2, 7, 8, 14, then the rest by round.
 
-Rows: 86 (86 apply to LG webOS, 82 to Samsung Tizen). Ids are stable: earlier notes and the ledger refer to them.
+Rows: 93 (93 apply to LG webOS, 88 to Samsung Tizen; the 7 BR rows were added with the branding work). Ids are stable: earlier notes and the ledger refer to them.
 
 | ID | Round | Area | Test | LG webOS | Samsung Tizen |
 | --- | --- | --- | --- | --- | --- |
@@ -105,9 +105,20 @@ Rows: 86 (86 apply to LG webOS, 82 to Samsung Tizen). Ids are stable: earlier no
 | FR-4 | Final | Restore | Settings > Personal > Restore settings from code with High contrast / Reduce motion / subtitle look: applied at once, no restart | pending | pending |
 | FR-5 | Final | Saved version groups | Provider that lists several versions of each film: record start time to Home on the first start after a refresh and on the next start from the saved catalog (the second reuses the saved groups) | pending | pending |
 | FR-6 | Final | Idle jobs | Play a channel full screen right after a catalog or guide load: no stutter while background work (alternatives, guide statistics, indexes) waits for the player to close | pending | pending |
+| BR-1 | Branding | Launcher icon | The Zezo T.V icon shows in the launcher, sharp and uncropped, with readable edges on the launcher's own background (webOS: `assets/icon.png` 80×80 and `largeIcon.png` 130×130, transparent corners; Tizen: `icon.png` from `assets/tizen-icon.png`, 512×423) | pending | pending |
+| BR-2 | Branding | Splash | webOS: launching shows `assets/splash.png` (appinfo.json `splashBackground`) full screen, not stretched or cropped, then the app; no white flash between them, and at the hand-off the logo neither blinks out nor jumps in size or place (the intro's first frame is drawn to match the splash) | pending | n/a |
+| BR-3 | Branding | Intro timing | Cold start on the slowest TV available, saved catalog present: record seconds from pressing the icon to the intro, and from the intro to a usable Home. The intro must be gone within 2.5 s of the app's scripts starting and must not stutter (light sweep, fade). Expected cost: a Home that is ready sooner stays covered until 0.9 s and is visible at about 1.3 s; count it in boot-to-usable. Also cold start under memory pressure (other apps open): if boot takes longer than about 5.5 s the intro must not appear at all (no logo coming back after the black stage faded) | pending | pending |
+| BR-4 | Branding | Intro skip | During the intro press OK, Back, an arrow or a colour key: the intro ends at once and that key does nothing else; the next key works normally. With "When Zezo T.V starts: Play last channel" the channel plays after the intro | pending | pending |
+| BR-5 | Branding | Intro + Reduce motion | Settings > Display > Reduce motion on, restart the app: the logo shows still and fades quickly once Home is ready (no sweep) | pending | pending |
+| BR-6 | Branding | Intro once per launch | Switch profile and change the language (both reload the app): no intro. Close the app fully and open it again: the intro plays again (sessionStorage cleared on exit) | pending | pending |
+| BR-7 | Branding | Look on the panel | Rail logo (mark, wordmark when the rail opens), welcome screen backdrop, Settings / Health Center header light, Home spotlight without artwork, empty My List glyph: no visible banding or blocking in the dark gradients on OLED and LCD; text readable; High contrast shows none of the decoration | pending | pending |
 
 ## Automated evidence available today (not device evidence)
 
+- Branding: `test/brand.test.js` (intro timing and skip rules, icon / splash / backdrop sizes, logo SVGs, strings) and
+  `test/e2e/branding.js [en|ar]` (intro shows, minimum time, key skip, hard cap with storage that never answers,
+  Reduce motion, once per session, play last channel and "Who's watching?" under the intro, logos, backdrops,
+  measured text contrast). Desktop Chromium; not device evidence for BR-1 to BR-7.
 - `npm run test:all`: 33 unit and integration test files (176 node:test tests) for parsing, Xtream, guide,
   catalog, versions, library, sources, player engine, subtitles, capabilities, Health, transfer codes,
   channels, catch-up, Sports, recommendations, accessibility, lazy loading, i18n parity and an ES5 scan

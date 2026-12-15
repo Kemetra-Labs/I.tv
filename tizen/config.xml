@@ -4,6 +4,7 @@
   <tizen:application id="KmtItvApp1.ITV" package="KmtItvApp1" required_version="3.0"/>
   <tizen:profile name="tv-samsung"/>
   <content src="index.html"/>
+  <!-- icon.png is assets/tizen-icon.png (512 x 423), copied by scripts/package-tizen.sh. -->
   <icon src="icon.png"/>
   <name>Zezo T.V</name>
   <description>Personal player for IPTV sources you are entitled to.</description>

@@ -12,7 +12,8 @@
   var FEATURE_EVERY = 9000;
   function Hero(el, app) {
     this.el = el; this.app = app; this.url = ''; this.pending = null; this.timer = null;
-    this.bg = D.h('div', 'hero-bg');
+    // Without artwork the backdrop is the Zezo T.V brand image (css: .hero-bg.brand-bg; none in High contrast).
+    this.bg = D.h('div', 'hero-bg brand-bg');
     el.appendChild(this.bg);
     el.appendChild(D.h('div', 'hero-shade'));
     this.box = null;
@@ -27,7 +28,8 @@
     this.timer = setTimeout(function () {
       self.pending = null;
       self.url = url;
-      self.bg.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : 'none';
+      self.bg.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : '';
+      self.bg.className = url ? 'hero-bg' : 'hero-bg brand-bg';
       self.bg.style.opacity = '';
     }, url ? HERO_BG_DELAY : 0);
   };

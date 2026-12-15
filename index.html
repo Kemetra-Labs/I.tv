@@ -22,6 +22,9 @@
   <!-- Round 11: the focused item's title, for TV screen readers (visually hidden; see js/ui/a11y.js). -->
   <div id="a11yLive" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <div id="busy" class="busy"><div class="spinner"></div><div id="busyText"></div></div>
+  <!-- Launch intro (js/ui/brand.js): on screen while the scripts load; boot animates it, or removes it at once
+       when it was already shown in this session. Decorative only. -->
+  <div id="intro" class="intro" aria-hidden="true"><div class="intro-glow"></div><div class="intro-sweep"></div><img class="intro-logo" src="assets/logo.svg" alt=""></div>
 
   <script src="js/core/util.js"></script>
   <script src="js/m3u.js"></script>
@@ -49,6 +52,7 @@
   <script src="js/ui/i18n.js"></script>
   <script src="js/ui/dom.js"></script>
   <script src="js/ui/a11y.js"></script>
+  <script src="js/ui/brand.js"></script>
   <script src="js/ui/components.js"></script>
   <script src="js/ui/screens-browse.js"></script>
   <script src="js/ui/screen-detail.js"></script>
