@@ -1,8 +1,15 @@
-# I.tv execution ledger
+# I.tv execution ledger (launcher name: Zezo T.V)
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-15, branch `claude/project-thread-fcume5` (final whole-branch review fixes; round 11: experiments feasibility and accessibility; round 10: transfer codes and companion feasibility; round 6: premium visual system; round 9: personalization; round 5: smart library; round 8: performance and Health Center; round 4: playback reliability)._
+_Last updated: 2026-12-15, branch `claude/project-thread-fcume5`, close-out of rounds 4-11 (documentation and
+packaging only; no feature work). Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
+round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
+[docs/TEST-MATRIX.md](TEST-MATRIX.md). Nothing in this ledger has been observed on a television._
+
+The top half of this file is current: architecture, the one capability table, the final review, performance,
+limitations, blockers, owner actions and next tasks. The "History" half below keeps each round's notes as written
+at the time (stale statements there are marked); where the two differ, the top half wins.
 
 ## Objective
 
@@ -11,100 +18,305 @@ app for LG webOS and Samsung Tizen: live TV with a guide, movies, series, Contin
 and Arabic, from user-provided M3U / Xtream / XMLTV sources. Lean: ES5, no build step, no
 dependencies, no backend.
 
-## Architecture (as built)
-
-```
-index.html ─ scripts in order: core → player → platform → ui → app
-js/core/      util · xtream (API client + normalizers) · xmltv (parser + Guide) · catalog (items, ids,
-              topics, search) · chanstats (channel time by time of day) · library (progress, favorites,
-              watchlist, history, prefs) · recommend (local, explainable) ·
-              sources (validation, loading, cache fallback, EPG) · transfer (round 10: transfer codes)
-js/m3u.js     M3U parser (also detects HLS manifests)
-js/storage.js Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
-js/player/    engine (state machine, retries, stale-callback guard, suspend/restore) +
-              html5 adapter (webOS/browser) + avplay adapter (Tizen)
-js/platform.js keys per platform, Tizen key registration, exit, lifecycle, adapter choice
-js/ui/        i18n (en/ar) · dom · components (Rows, Grid, VList, Buttons, Keyboard, menu) · screens
-js/app.js     shell: navigation stack, nav rail, key dispatch, data loading, playback glue
-```
-
-Decisions:
-- **Stable ids** never contain URLs or credentials: Xtream `source:kind:streamId`; M3U
-  `source:kind:hash(tvg-id + normalized name [+ group])`. Sources get a random id at creation.
-- **One player instance** for preview and full screen (no second provider connection).
-- **Windowed rendering** everywhere (rows, grids, lists): DOM stays ~560 nodes at 50k items.
-- **Writes batched**: progress persists every 15 s of playback (engine) and at most every 10 s (store),
-  plus on pause, stop, exit and app suspension.
-- Series in M3U are grouped only from explicit `SxxEyy` titles; nothing is invented.
-- Topical sections (Sports, Kids, News, Music, Docs) come from provider category names via a bounded
-  EN/AR keyword list; the original categories stay intact.
-
 ## Status words
 
 Every status in these docs is one of seven: **IMPLEMENTED AND VERIFIED** (always with where: unit, Node, desktop
 Chromium; never a TV unless a TV is named), **IMPLEMENTED** (built, not verified beyond code review),
 **PARTIALLY IMPLEMENTED**, **EXPERIMENTAL** (shipped off by default behind a setting), **DEFERRED**,
 **NOT SUPPORTED** (the platform does not allow it) and **BLOCKED**. **DEVICE VALIDATION REQUIRED** is added to
-anything no TV has confirmed. Words such as FIXED, CHECKED, CHANGED or MEASURED are not statuses (final review DOC-2).
+anything no TV has confirmed, which today is everything. Words such as FIXED, CHECKED, CHANGED or MEASURED are not
+statuses (final review DOC-2).
 
-## Capability status
+## Architecture (as built, through round 11)
 
-| Capability | Status | Evidence |
-| --- | --- | --- |
-| M3U / M3U8 parsing, malformed entries, HLS-manifest detection | IMPLEMENTED AND VERIFIED | test/m3u*.test.js |
-| Xtream auth, live/VOD/series catalogs, series info, short EPG, partial providers | IMPLEMENTED AND VERIFIED (synthetic responses) | test/xtream.test.js; no real provider tested |
-| XMLTV guide: parse, time zones, now/next, name fallback, window filter | IMPLEMENTED AND VERIFIED | test/xmltv.test.js |
-| Multiple sources, isolation, cache fallback, diagnostics | IMPLEMENTED AND VERIFIED | test/sources.test.js |
-| Stable ids, dedup with backup URLs, topics, search (Arabic-aware), sort | IMPLEMENTED AND VERIFIED | test/catalog.test.js |
-| Favorites, watchlist, history, hidden categories, prefs export/import | IMPLEMENTED AND VERIFIED | test/library.test.js |
-| Hide adult content (category names and the provider's per-title flag) | IMPLEMENTED AND VERIFIED (unit) | test/catalog.test.js |
-| Continue Watching, resume, restart persistence, watched status | IMPLEMENTED AND VERIFIED in desktop Chromium | test/library.test.js, test/e2e/playback.js |
-| Series progression, next-episode countdown | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/playback.js |
-| Playback engine: retries/backoff, alternates, timeouts, stale callbacks, suspend/restore | IMPLEMENTED AND VERIFIED (unit) | test/engine.test.js |
-| HTML5 playback on LG webOS (HLS, TS, MP4) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | webOS docs say HLS is native; not run on a TV |
-| AVPlay playback on Samsung Tizen | IMPLEMENTED — DEVICE VALIDATION REQUIRED | written to Samsung API docs; never executed |
-| Audio / subtitle track selection, preferred languages | IMPLEMENTED — DEVICE VALIDATION REQUIRED | engine unit test; track APIs vary per TV |
-| External subtitles | PARTIALLY IMPLEMENTED | HTML5 adapter takes WebVTT and (round 4) SRT URLs, converted to WebVTT; no source supplies subtitle URLs (Xtream `get_vod_info` and M3U attributes as parsed carry none), so there is no UI; Tizen deferred (AVPlay takes local paths only) |
-| Playback diagnostics ('diag' events, error classes, format guess, source n of m) | IMPLEMENTED AND VERIFIED (unit, desktop Chromium) | test/engine-r4.test.js, test/e2e/r4.js; AVPlay error names DEVICE VALIDATION REQUIRED |
-| Offline wait and recovery (no retries spent, 2 min cap) | IMPLEMENTED AND VERIFIED in desktop Chromium (emulated offline) | test/e2e/r4.js; TV online/offline events DEVICE VALIDATION REQUIRED |
-| Reconnect attempts / start timeout settings | IMPLEMENTED AND VERIFIED in desktop Chromium | test/library.test.js, test/e2e/r4.js |
-| Switch source (item.alts), "Source n of m" | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/r4.js |
-| Capability report (ITV.caps) | IMPLEMENTED AND VERIFIED (reports desktop Chromium's answers) | test/caps.test.js; TV answers DEVICE VALIDATION REQUIRED |
-| Stream info | IMPLEMENTED AND VERIFIED in desktop Chromium (HTML5) / IMPLEMENTED — DEVICE VALIDATION REQUIRED (AVPlay) | test/avplay.test.js uses the reference's example shape |
-| Subtitle look (size, colour, background, position) | IMPLEMENTED AND VERIFIED in desktop Chromium; TV rendering DEVICE VALIDATION REQUIRED | test/subs.test.js, test/e2e/r4.js |
-| Subtitle timing | IMPLEMENTED AND VERIFIED in desktop Chromium (HTML5 cues); not offered on Tizen | AVPlay setSubtitlePosition is for external subtitles only |
-| Audio sync | NOT SUPPORTED | no platform API (HTMLMediaElement or AVPlay) |
-| Aspect ratio (Fit / Zoom / Stretch) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | |
-| Live TV: categories, now/next, preview reuse, zapping, number entry | IMPLEMENTED AND VERIFIED in desktop Chromium (WebM) | test/e2e/playback.js |
-| TV guide grid | IMPLEMENTED AND VERIFIED in desktop Chromium | screenshots |
-| Catch-up / restart programme (Xtream archive) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | URL format community-documented; server time zone via Intl |
-| M3U catch-up templates (catchup default/append/shift/flussonic/xc, catchup-source placeholders) | IMPLEMENTED AND VERIFIED (unit, desktop Chromium URL building); provider/TV behaviour DEVICE VALIDATION REQUIRED | Round 7: js/core/catchup.js, test/catchup.test.js, test/e2e/r7.js |
-| Programme reminders (while the app runs or is suspended) | IMPLEMENTED AND VERIFIED in desktop Chromium | test/library.test.js, test/e2e/council-r1.js |
-| Last channel (Red, Samsung PRE-CH), start on last channel, Live opens on last channel | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/council-r1.js; PRE-CH key DEVICE VALIDATION REQUIRED |
-| Programme details card (Info, guide OK) | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/council-r1.js |
-| Background catalog refresh and guide reload while the app stays open | IMPLEMENTED — DEVICE VALIDATION REQUIRED (not covered by an automated test) | app.js upkeep (15 min, on resume; skipped during full-screen playback) |
-| Timeshift / recording | Live pause/rewind over a provider archive (Xtream since round 3, M3U catch-up since round 7): IMPLEMENTED — DEVICE VALIDATION REQUIRED; local recording DEFERRED (not simulated) | test/e2e/r7.js builds the M3U URL |
-| Home, Movies, Series, Search, My List, Settings, Sports/Kids, detail pages | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/walkthrough.js screenshots |
-| Remote-only navigation, Back behaviour, exit confirmation | IMPLEMENTED — DEVICE VALIDATION REQUIRED | verified with keyboard keys in Chromium |
-| Arabic + RTL | IMPLEMENTED AND VERIFIED in desktop Chromium | test/i18n.test.js, Arabic screenshots |
-| Onboarding, source forms, test connection, settings reset | IMPLEMENTED AND VERIFIED in desktop Chromium | |
-| Local recommendations (category affinity, explainable) | IMPLEMENTED AND VERIFIED (unit) | "Because you watch …" row; no AI |
-| Round 9 personalization (Because you watched, More like this, genres, Up next, channels now, private session) | IMPLEMENTED AND VERIFIED in desktop Chromium + Node | see "Round 9" below; TV speed DEVICE VALIDATION REQUIRED |
-| Round 6 visual system (OLED black default, Midnight / High contrast themes, one focus ring, Home spotlight, quality tags, next-episode action, player hints) | IMPLEMENTED AND VERIFIED in desktop Chromium + Node | see "Round 6" below; look on a TV panel DEVICE VALIDATION REQUIRED |
-| Local profiles | DEFERRED | library is already namespaced per profile |
-| Mobile companion / pairing | NOT SUPPORTED as a direct phone-to-TV link; local bridge DEFERRED (owner decision) | round 10: docs/COMPANION.md (no listening sockets or discovery for web apps) |
-| Transfer codes between TVs and profiles (no network) | IMPLEMENTED AND VERIFIED in Node + desktop Chromium; typing on a TV remote DEVICE VALIDATION REQUIRED | round 10: test/transfer.test.js, test/e2e/r10.js [en, ar] |
-| webOS package (.ipk) | IMPLEMENTED AND VERIFIED (build) | `npm run package:webos` → 63 KB ipk; install DEVICE VALIDATION REQUIRED |
-| Tizen package (.wgt) | BLOCKED | needs Tizen Studio CLI + Samsung certificate with the TV's DUID |
-| Health Center (Settings > Health Center): sources, guide, playback, app, report | IMPLEMENTED AND VERIFIED in desktop Chromium | test/health.test.js, test/e2e/r8.js [en, ar]; TV behaviour DEVICE VALIDATION REQUIRED |
-| Diagnostics recorder (js/core/health.js), bounded, local only | IMPLEMENTED AND VERIFIED (unit) | test/health.test.js (bounds, malformed data, sanitization) |
-| Sanitized diagnostic report (on screen; download in desktop browsers only) | IMPLEMENTED AND VERIFIED | test/health.test.js, test/e2e/r8.js |
-| Compressed XMLTV guides (.xml.gz) via DecompressionStream | IMPLEMENTED AND VERIFIED in Node and desktop Chromium; on TVs: only engines with Chromium 80+ (webOS 22+, Tizen 2022+), DEVICE VALIDATION REQUIRED | test/gz.test.js, test/e2e/r8.js; older engines skip and the Health Center says so |
-| MultiView / picture-in-picture (two streams) | NOT SUPPORTED on webOS (LG FAQ: one video at a time); DEFERRED on Tizen (AVPlayStore + IN_APP_MULTIVIEW, Tizen 7.0+, second provider connection) | round 11: docs/EXPERIMENTS.md |
-| Local recording | NOT SUPPORTED on webOS (no file writes for web apps); DEFERRED on Tizen (filesystem.write privilege, second connection) | round 11: docs/EXPERIMENTS.md; provider archive remains the route |
-| Voice search | NOT SUPPORTED in I.tv Search on webOS (system voice fills native text fields only, e.g. the source forms; no app API); Tizen VoiceInteraction DEFERRED (privilege = owner action, 2021+ TVs) | round 11: docs/EXPERIMENTS.md |
-| Reduce motion, spoken focus (live region), dialog ARIA roles, focus kept after background updates | IMPLEMENTED AND VERIFIED in Node + desktop Chromium; TV screen-reader reading DEVICE VALIDATION REQUIRED | round 11: test/a11y-r11.test.js, test/e2e/r11.js [en, ar] |
-| v1.0 → v2 data migration (favorites/recent by URL, single source) | IMPLEMENTED AND VERIFIED (unit) | app.js migrateV1, sources.migrateLegacy (tested) |
+```
+index.html ─ scripts in order: core → player → platform → ui → app
+             34 app files load at start (700,171 bytes); 3 load on first use (66,633 bytes, see "Lazy modules")
+js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EPG matching, refresh rules)
+           titles    (R5) title parser (year, quality, codec, HDR, language tags), Arabic search keys, typo index
+           featured  (R6) Home spotlight picks
+           channels  (R7) station alternatives (AltJob), country/quality facets, live sorts, "+N" timeshift tags
+           catchup   (R7) M3U catch-up templates (default/append/shift/flussonic/xc), scheme allowlist
+           sports    (R7) Sports Center classification and the sliced Collector
+           catalog   items, stable ids, topics, search, version groups (R5), facets, saved vgroups (final TV-2)
+           chanstats (R9) channel minutes by time of day, decayed
+           library   progress, favorites, watchlist, history, prefs + choice lists (prefOk), collections (R5),
+                     channel groups (R7), private session (R9), played version per group (final F1)
+           recommend (R9) Because you watched, More like this, genres, Up next; index built in idle slices
+           sources   validation, loading, cache fallback, EPG, gzip guides (R8)
+           tmdb      (R5) optional enrichment client (EXPERIMENTAL, off by default; user's own key)
+           health    (R8) diagnostics recorder, StartTracker, GuideStatsJob (final TV-5), sanitized report
+           transfer  (R10, lazy) transfer codes: encode/decode/validate/merge
+js/m3u.js       M3U parser (HLS-manifest detection, catch-up attributes behind one cheap test: final TV-3)
+js/storage.js   Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
+js/player/ engine (state machine, retries, offline wait, diag events, suspend/restore) · subs (R4: subtitle look,
+           SRT → WebVTT) · html5 adapter (webOS/browser) · avplay adapter (Tizen, DEVICE VALIDATION REQUIRED) ·
+           caps (R4: capability probe shown in Settings > About)
+js/platform.js  keys per platform, Tizen key registration, exit, lifecycle, network events, adapter choice
+js/ui/     i18n (en/ar, plural forms) · dom · a11y (R11: live-region announcer) · components (Rows, Grid, VList,
+           Buttons, Keyboard incl. code/key layouts, prompt, menu, dialogs with ARIA) · screens-browse (Home,
+           Movies, Series, Search, My List, Sports, similar) · screen-detail · screen-live · screen-player ·
+           screen-settings · screen-profiles · screen-health (R8, lazy) · screen-transfer (R10, lazy)
+js/app.js  shell: navigation stack, nav rail, key dispatch, data loading, playback glue, lazy loader `app.need`,
+           `app.applyPrefs()` (final F4), idle jobs (search index, rec index, Sports, alternatives, guide stats),
+           upkeep (background refresh)
+```
+
+**Lazy modules (final review TV-6).** `js/core/transfer.js` + `js/ui/screen-transfer.js` and
+`js/ui/screen-health.js` are injected as plain `<script>` tags the first time their screen opens (`app.need`, a
+failed load can be retried, `common.loadFailed` toast). `test/lazy.test.js` checks that every file in `js/` is
+loaded exactly once, either from index.html or from the lazy table. `tmdb.js` stays eager (used synchronously).
+
+**Idle jobs.** Word index (R5), recommendation index (R9), Sports collection (R6/R7), station alternatives (R7) and
+Health guide statistics (final TV-5) run in small slices after a catalog or guide load and back off while the
+full-screen player is on top; a screen that needs a result now finishes the job at once.
+
+Decisions (unchanged since round 1 unless noted):
+- **Stable ids** never contain URLs or credentials: Xtream `source:kind:streamId`; M3U
+  `source:kind:hash(tvg-id + normalized name [+ group])`. Sources get a random id at creation. Round 5 search keys
+  are a separate field (`_s`); ids are pinned by tests recorded from the older code.
+- **One player instance** for preview, full screen and the guide's corner window (no second provider connection).
+  Station alternatives and backup URLs are tried one after another, never together.
+- **Windowed rendering** everywhere (rows, grids, lists, the transfer code panel): DOM stays ~560-870 nodes at 50k
+  items.
+- **Writes batched**: progress persists every 15 s of playback (engine) and at most every 10 s (store), plus on
+  pause, stop, exit and app suspension; Health writes batched every 5 s.
+- **Local only**: no accounts, analytics, cloud or AI. Recommendations carry their reason. TMDB is the only
+  optional network call besides the user's providers, off by default.
+- **Storage stays backward compatible**: every new key has a default; old prefs outside the offered choices fall
+  back to defaults (`library.prefOk`).
+- Series in M3U are grouped only from explicit `SxxEyy` titles; versions are grouped only on evidence (same base and
+  year, or the same TMDB id); stations merge only on evidence (strict mode by default).
+
+## Capability status (current, through round 11)
+
+Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in desktop Chromium with WebM/MP4 fixtures
+(`test/e2e/`). Desktop Chromium plays no HLS/TS, so no row is evidence of TV playback.
+
+| Area | Capability | Status | Evidence |
+| --- | --- | --- | --- |
+| Sources | M3U / M3U8 parsing, malformed entries, HLS-manifest detection | IMPLEMENTED AND VERIFIED (unit) | test/m3u*.test.js |
+| Sources | Xtream auth, live/VOD/series catalogs, series info, short EPG, partial providers, channels-first load | IMPLEMENTED AND VERIFIED (unit, synthetic responses); no real provider tested | test/xtream.test.js |
+| Sources | XMLTV guide: parse, time zones, now/next, name fallback, window filter, refresh rules | IMPLEMENTED AND VERIFIED (unit) | test/xmltv.test.js |
+| Sources | Compressed guides (.xml.gz) via DecompressionStream | IMPLEMENTED AND VERIFIED (unit, desktop); on TVs only Chromium 80+ engines (webOS 22+, Tizen 2022+), DEVICE VALIDATION REQUIRED | test/gz.test.js, r8.js; older engines skip and the Health Center says so |
+| Sources | Multiple sources, isolation, cache fallback, background refresh (upkeep) | IMPLEMENTED AND VERIFIED (unit) for loading and fallback; upkeep timing IMPLEMENTED, DEVICE VALIDATION REQUIRED | test/sources.test.js |
+| Sources | Xtream per-category lazy loading | DEFERRED (round 8 investigation, see history) | |
+| Library | Stable ids, dedup with backup URLs, topics, search, sort | IMPLEMENTED AND VERIFIED (unit) | test/catalog.test.js |
+| Library | Favorites, watchlist, history, hidden categories, Hide adult (categories and per-title flag) | IMPLEMENTED AND VERIFIED (unit, desktop) | test/library.test.js, test/catalog.test.js |
+| Library | Continue Watching, resume, restart persistence, watched status, series progression, next-episode countdown | IMPLEMENTED AND VERIFIED (unit, desktop) | test/e2e/playback.js |
+| Library (R5) | Arabic-aware search folds, typo tolerance | IMPLEMENTED AND VERIFIED (unit, desktop); speed on TV DEVICE VALIDATION REQUIRED | test/titles.test.js, r5.js |
+| Library (R5) | Arabic ↔ Latin spelling match | EXPERIMENTAL (off by default); IMPLEMENTED AND VERIFIED (unit, desktop) | r5.js |
+| Library (R5) | Title parser; Clean titles option (off by default) | IMPLEMENTED AND VERIFIED (unit) / IMPLEMENTED (option) | test/titles.test.js |
+| Library (R5) | Quality version grouping, Versions menu, played version becomes the card (final F1), saved groups on cold start (final TV-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | catalog-r5, library-r5, r5.js, final.js |
+| Library (R5) | Custom collections | IMPLEMENTED AND VERIFIED (unit, desktop) | r5.js |
+| Library (R5) | Sort and filter in Movies / Series (only options the data supports) | IMPLEMENTED AND VERIFIED (desktop) | r5.js |
+| Library (R5) | TMDB enrichment with the user's key | EXPERIMENTAL (off by default); IMPLEMENTED AND VERIFIED (unit, desktop with a stubbed API); real API never reached here, DEVICE VALIDATION REQUIRED | test/tmdb.test.js |
+| Library (R5) | Intro / recap / credits skip | NOT SUPPORTED (no source supplies markers) | round 5 notes |
+| Personal (R9) | Because you watched, More like this, recommended genres, Unfinished series, Up next | IMPLEMENTED AND VERIFIED (unit, desktop); Xtream lazy episode lists Node only | recommend-r9, r9.js |
+| Personal (R9) | Channel time by time of day, "Your channels now", Most watched | IMPLEMENTED AND VERIFIED (unit, desktop) | chanstats.test.js, r9.js |
+| Personal (R9) | Private session, Reset recommendations | IMPLEMENTED AND VERIFIED (unit, desktop) | r9.js |
+| Personal | Local recommendations (category affinity, "Suggested for You") | IMPLEMENTED AND VERIFIED (unit) | round 1-3 |
+| Personal (R3) | Profiles (up to 6), Kids profile, TV-wide parental PIN | IMPLEMENTED AND VERIFIED (unit, desktop) | council-r3.js |
+| Personal (R10) | Transfer codes between TVs and profiles (no network) | IMPLEMENTED AND VERIFIED (unit, desktop en + ar); typing on a TV remote DEVICE VALIDATION REQUIRED | test/transfer.test.js, r10.js |
+| Personal (R10) | Shorter (gzip) transfer codes | IMPLEMENTED AND VERIFIED (unit, desktop); offered only with CompressionStream (Chromium 80+), DEVICE VALIDATION REQUIRED | transfer.test.js |
+| Personal | Settings backup code (restore applied at once: final F4) | IMPLEMENTED AND VERIFIED (unit, desktop); restore still types into the TV's own text prompt | final.js |
+| Personal (R10) | Mobile companion / pairing | NOT SUPPORTED as a direct phone-to-TV link; local bridge (Android first) DEFERRED, owner decision | docs/COMPANION.md |
+| Live TV | Categories, now/next, preview reuse, zapping, number entry, channel list over video, guide corner window, last channel, reminders, programme card | IMPLEMENTED AND VERIFIED (desktop, WebM) | playback.js, council-r1/r2.js |
+| Live TV | TV guide grid, "On TV" search | IMPLEMENTED AND VERIFIED (desktop) | council-r2.js, screenshots |
+| Live TV | Catch-up / restart programme / live pause and rewind (Xtream archive) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | URL format community-documented; server time zone via `toLocaleString(timeZone)`, UTC fallback |
+| Live TV (R7) | M3U catch-up templates (default, append, shift, flussonic, xc) and live pause on M3U archive channels | IMPLEMENTED AND VERIFIED (unit, desktop URL building); provider behaviour DEVICE VALIDATION REQUIRED | catchup.test.js, r7.js |
+| Live TV (R7) | Custom channel groups, live sorts, country/language and quality filters | IMPLEMENTED AND VERIFIED (unit, desktop) | channels.test.js, r7.js |
+| Live TV (R7) | Station alternatives ("n sources", Switch source, preferred quality, merge modes) | IMPLEMENTED AND VERIFIED (unit, desktop) | channels.test.js, r7-fixes, r7.js |
+| Live TV (R7) | EPG matching (ids, names, quality-stripped names, country guard), match ratio in Health | IMPLEMENTED AND VERIFIED (unit, desktop); manual per-channel override DEFERRED | xmltv.test.js, r7.js |
+| Live TV (R7) | Sports Center (chips, Live now, Today, Tomorrow, Later, Remind me with focus kept: final F2) | IMPLEMENTED AND VERIFIED (unit, desktop) | sports.test.js, r7.js, final.js |
+| Live TV | CH+/CH- zap path speed | IMPLEMENTED AND VERIFIED (desktop: same speed, 2.1 → 0.2 storage writes per zap); TV speed DEVICE VALIDATION REQUIRED | zap-perf.js |
+| Live TV | MultiView / picture-in-picture (two streams) | NOT SUPPORTED on webOS; DEFERRED on Tizen (Tizen 7.0+, second provider connection) | docs/EXPERIMENTS.md |
+| Live TV | Local recording | NOT SUPPORTED on webOS; DEFERRED on Tizen | docs/EXPERIMENTS.md |
+| Player | Engine: retries/backoff, alternates, timeouts, stale callbacks, suspend/restore | IMPLEMENTED AND VERIFIED (unit) | engine.test.js, engine-r4.test.js |
+| Player | HTML5 playback on LG webOS (HLS, TS, MP4) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | not run on a TV |
+| Player | AVPlay playback on Samsung Tizen | IMPLEMENTED — DEVICE VALIDATION REQUIRED | written to Samsung API docs; never executed |
+| Player (R4) | Diagnostics (`diag` events, error classes, format guess, source n of m) | IMPLEMENTED AND VERIFIED (unit, desktop); AVPlay error names DEVICE VALIDATION REQUIRED | engine-r4.test.js, r4.js |
+| Player (R4) | Offline wait and recovery (no retries spent, 2 min cap, flag resyncs from `navigator.onLine`: final F3) | IMPLEMENTED AND VERIFIED (unit, desktop with emulated offline); TV network events DEVICE VALIDATION REQUIRED | r4.js, final.js |
+| Player (R4) | Reconnect attempts / start timeout settings, Switch source, Stream info | IMPLEMENTED AND VERIFIED (desktop, HTML5); AVPlay stream info DEVICE VALIDATION REQUIRED | r4.js, avplay.test.js |
+| Player | Audio / subtitle track selection, preferred languages | IMPLEMENTED — DEVICE VALIDATION REQUIRED | track APIs vary per TV |
+| Player (R4) | Subtitle look (size, colour, background, position) | IMPLEMENTED AND VERIFIED (unit, desktop); TV rendering DEVICE VALIDATION REQUIRED | subs.test.js, html5-cues.test.js |
+| Player (R4) | Subtitle timing | IMPLEMENTED AND VERIFIED (desktop, HTML5 cues); not offered on Tizen | AVPlay setSubtitlePosition is for external subtitles only |
+| Player | External subtitles (WebVTT, SRT converted) | PARTIALLY IMPLEMENTED | HTML5 path only; no source supplies subtitle URLs, so no UI; Tizen DEFERRED |
+| Player | Audio sync | NOT SUPPORTED | no platform API |
+| Player | Aspect ratio (Fit / Zoom / Stretch), sleep timer, "Still watching?" | IMPLEMENTED — DEVICE VALIDATION REQUIRED (aspect); sleep timer and Still watching IMPLEMENTED AND VERIFIED (desktop) | council-r2/r3.js |
+| Player (R4) | Capability report (ITV.caps) | IMPLEMENTED AND VERIFIED (reports desktop Chromium's answers) | caps.test.js |
+| Look (R6) | Visual system, OLED black default, Midnight and High contrast themes, one focus style, 24 px text floor | IMPLEMENTED AND VERIFIED (unit, desktop); look on a TV panel DEVICE VALIDATION REQUIRED | r6.test.js, r6.js |
+| Look (R6) | Home spotlight with slow idle rotation, quality tags, next-episode action | IMPLEMENTED AND VERIFIED (unit, desktop) | r6.js |
+| Look | Arabic + RTL (incl. High contrast marker: final RTL-1; LTR code and key keyboards: R10, final RTL-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | i18n.test.js, every e2e suite in ar |
+| Look | Home, Movies, Series, Search, My List, Settings, Sports/Kids, detail pages; Home rows on/off; Magic Remote pointer | IMPLEMENTED AND VERIFIED (desktop); pointer on a Magic Remote DEVICE VALIDATION REQUIRED | walkthrough.js, council-r2.js |
+| Look | Remote-only navigation, Back behaviour, exit confirmation | IMPLEMENTED — DEVICE VALIDATION REQUIRED | keyboard keys in desktop Chromium |
+| Access (R11) | Reduce motion (setting; follows prefers-reduced-motion on Chromium 74+) | IMPLEMENTED AND VERIFIED (unit, desktop); TV behaviour DEVICE VALIDATION REQUIRED | a11y-r11.test.js, r11.js |
+| Access (R11) | Read focused item (live region), dialog ARIA roles, `supportsAudioGuidance` | IMPLEMENTED AND VERIFIED (unit, desktop: the region's text and roles); whether a TV screen reader reads them DEVICE VALIDATION REQUIRED | r11.js |
+| Access (R11) | Focus kept after background updates | IMPLEMENTED AND VERIFIED (desktop) | r11.js |
+| Access (R11) | Voice search | NOT SUPPORTED in I.tv Search on webOS; Tizen VoiceInteraction DEFERRED (privilege, 2021+) | docs/EXPERIMENTS.md |
+| Health (R8) | Health Center (Sources, TV guide, Playback, App, Report), recorder, sanitized report | IMPLEMENTED AND VERIFIED (unit, desktop en + ar); TV behaviour DEVICE VALIDATION REQUIRED | health.test.js, r8.js |
+| App | Onboarding, source forms, test connection, settings reset, screensaver, large text, tips | IMPLEMENTED AND VERIFIED (desktop) | walkthrough.js, council-r3.js |
+| App | Lazy modules (Health Center, transfer codes) | IMPLEMENTED AND VERIFIED (unit, desktop); TV load time DEVICE VALIDATION REQUIRED | lazy.test.js, final.js |
+| App | v1.0 → v2 data migration | IMPLEMENTED AND VERIFIED (unit) | app.js migrateV1, sources.migrateLegacy |
+| Package | webOS package (.ipk) | IMPLEMENTED AND VERIFIED (build only: 164,464 bytes, 2026-12-15); install DEVICE VALIDATION REQUIRED | `npm run package:webos` |
+| Package | Tizen package (.wgt) | BLOCKED (Tizen CLI + Samsung certificate with the TV's DUID: owner action); staging folder builds | `npm run package:tizen` |
+
+## Final whole-branch review (2026-12-15)
+
+The final independent review of rounds 4-11 reported 19 entries; F2 and UX-1 are the same defect, so 18 distinct
+findings. All 18 are fixed at the root cause. Evidence: `npm run test:all` (33 files incl. the new
+`test/lazy.test.js`) and every e2e suite in test/e2e/README.md, en and ar, plus the new `test/e2e/final.js [en|ar]`
+(27 runs, all exit 0; desktop Chromium, not TV evidence).
+
+| Id | Finding | Fix | Status / evidence |
+| --- | --- | --- | --- |
+| TV-1 | Duplicate `live.noFavorites` key in a strict-mode literal: SyntaxError on ES5-strict engines, app blank on webOS 3 (pre-existing on main) | duplicates removed (the longer text kept, en + ar); `test/es5.test.js` parses every file as ES5 with acorn when present and always scans the string tables for duplicate keys | IMPLEMENTED AND VERIFIED (unit: the old file fails the new check at 98:86); webOS 3 start DEVICE VALIDATION REQUIRED (TEST-MATRIX FR-1) |
+| SEC-1 | Channel-number import: one full live-list pass per link of a clash chain (about 50 s for 3000 links on 20k channels) | counts built once, worklist re-checks only the number a dropped candidate falls back to; same result (least fixed point) | IMPLEMENTED AND VERIFIED (unit: 3000-link chain on 20k channels 65 ms in Node; 300 random cases equal to the old algorithm) |
+| F1 | A version played outside the Versions menu was never remembered: group card and detail showed another copy, no Resume (regression from main) | `app.play` records the played movie/series version (`lib.playedVersion`, not in a private session); `collapse` puts the group's chosen version in the card when the list holds it (not in a quality-sorted grid); Home's first rows too | IMPLEMENTED AND VERIFIED (unit, desktop `final.js`: card, detail id and Resume) |
+| F2 / UX-1 | Sports Center / On TV programme cards shared the channel id, so focus kept by id jumped to the channel's first programme | programme cards have their own id (`channel@start`); channel actions and the favourite star use `_ch` | IMPLEMENTED AND VERIFIED (desktop `final.js`: Remind me and a background refresh keep "Football C") |
+| F3 | Engine offline flag sticky after a missed `online` event | `navigator.onLine` (the platform check) wins and clears the flag; the offline wait polls it every 3 s; resync on lifecycle resume | IMPLEMENTED AND VERIFIED (unit, desktop); TV events DEVICE VALIDATION REQUIRED (FR-2, R4-3) |
+| F4 | Restore settings from code applied nothing until restart | `app.applyPrefs()` (theme, motion, speech, text size, subtitle look, engine options, clean titles) shared with transfer import, plus `refreshScreens`; a changed language reloads | IMPLEMENTED AND VERIFIED (desktop `final.js`: High contrast + Reduce motion applied at once) |
+| TV-2 | Cold restore slower on lists with many versions per title | version groups saved as `vgroups` (IndexedDB) with a signature of the saved sources; a start from those same copies applies them and skips grouping; anything that does not fit is ignored | IMPLEMENTED AND VERIFIED (unit; desktop start reuses them); bench below |
+| TV-3 | M3U parse 35-40% slower (catch-up attribute scans on every entry) | one `/catchup|tvg-rec|timeshift/i` test per entry skips those lookups; attribute patterns compiled once | IMPLEMENTED AND VERIFIED (unit); bench below (parse now faster than main) |
+| TV-4 | Alternatives job ran in slices under the full-screen player | backs off 10 s while the player is on top, like the other idle jobs | IMPLEMENTED (code review only; no test covers it directly) |
+| TV-5 | Health guide stats resolved every channel synchronously after every guide load | `GuideStatsJob` in 8 ms idle slices (not under the player); the Health Center finishes it when opened; the last counts stay until then | IMPLEMENTED AND VERIFIED (unit, desktop r8) |
+| TV-6 | Start-up script payload doubled | transfer + screen-transfer and screen-health (66,633 bytes) load on first use (`app.need`) | IMPLEMENTED AND VERIFIED (unit, desktop); TV load time DEVICE VALIDATION REQUIRED (FR-3) |
+| RTL-1 | High contrast selected-row marker on the trailing edge in Arabic | `[dir=rtl] .theme-contrast .vrow.selected` mirror rule | IMPLEMENTED AND VERIFIED (desktop `final.js`, en + ar) |
+| RTL-2 | TMDB key keyboard mirrored in Arabic | `ltr: true` on the key prompt | IMPLEMENTED AND VERIFIED (desktop `final.js`: 'a' left of 's' in ar) |
+| AR-1 | Arabic wording inconsistent in accessibility and health strings | التلفاز throughout, الدليل الصوتي added, week counts reworded without number agreement | IMPLEMENTED (i18n parity test; wording by review) |
+| DOC-1 | TEST-MATRIX lacked device rows for rounds 5, 6, 7, 9, 10, 11 | rows added; matrix consolidated into one table in the close-out | IMPLEMENTED (docs/TEST-MATRIX.md) |
+| DOC-2 | Status words outside the vocabulary | "Status words" section; history entries reworded | IMPLEMENTED (docs) |
+| DOC-3 | Reduce motion / Read focused item claimed verified with no scope | scoped to unit + desktop; TV reading DEVICE VALIDATION REQUIRED | IMPLEMENTED (docs) |
+| DOC-4 | Stale and contradictory ledger entries | this consolidation (capability table above, stale history lines marked) | IMPLEMENTED (docs) |
+
+Review batches on rounds 4-11, confirmed findings fixed: A (rounds 4 + 8) 12, B (5 + 9) 14, C (7 + 6) 20, D (10 + 11)
+18, final 18; 82 in total. Per-batch tables are in the history below; the security summary is in
+docs/REPORT-R4-R11.md section 7.
+
+## Performance: main vs this branch (Node, server CPU; desktop numbers are not TV numbers)
+
+`npm run bench` (`test/perf.js`, synthetic playlists). Main: `bench-before.txt` (main's own harness, 1k-50k) and a
+run of main's code under the round 8 harness for 100k and cold restore. Branch: two fresh runs on 2026-12-15
+(range shown; single values when both runs agree). One machine, one process per run; run-to-run noise is about
+±10-20 %, and isolated spikes are GC.
+
+| Entries | Metric | main | branch (close-out) |
+| --- | --- | --- | --- |
+| 10,000 | M3U parse | 38.1 ms | 20.3-22.5 ms |
+| 10,000 | → items / catalog build | 20.5 / 24.5 ms | 18.7-20.2 / 24.0-26.1 ms |
+| 10,000 | Search median (Latin) | 0.23 ms | 0.21-0.24 ms |
+| 10,000 | Cache size / cold restore | 1,836 KB / 33.1 ms | 1,939 KB / 34.6-41.7 ms |
+| 50,000 | M3U parse | 121.6 ms | 71-81 ms |
+| 50,000 | → items / catalog build | 86.5 / 105.8 ms | 83.5-153.8 (GC spike in one run) / 117-127 ms |
+| 50,000 | Search median Latin / Arabic | 0.93 / 0.99 ms | 1.25-1.33 / 1.0-1.48 ms |
+| 50,000 | Cache size / cold restore | 9,296 KB / 130.7 ms | 9,810 KB / 134-178 ms |
+| 100,000 | M3U parse | 229.3 ms | 136-142 ms |
+| 100,000 | → items / catalog build | 171.1 / 205.1 ms | 125-133 / 245-251 ms |
+| 100,000 | Search median Latin / Arabic | 1.74 / 1.89 ms | 1.86-2.07 / 1.80-1.94 ms |
+| 100,000 | Cache size / cold restore | 18,681 KB / 283.9 ms | 19,709 KB / 275-294 ms |
+| 24,000 programmes | XMLTV parse | 101-108 ms | 107-115 ms (one 133-143 ms reading at the 10k row, warm-up) |
+
+Branch-only cases (no main equivalent): duplicate-heavy catalog (a third extra versions) build 218-332 ms (50k) /
+437-452 ms (100k); its cold restore without / with the saved version groups (final TV-2) 178-234 → 106-133 ms (50k)
+and 297-375 → 200-264 ms (100k); recommendation index 200-346 ms whole (built in idle slices); Home personal rows
+16-23 ms; station alternatives 30 / 53-62 ms (15k / 30k live channels, in idle slices); guide matching cold 46-55 ms
+(50k) / 95-99 ms (100k); Sports collection 23-35 ms; typo search median 2.1 / 4.0 ms (50k / 100k). Heap figures are
+not comparable (the branch bench builds many more structures per run: 363 MB vs 133 MB at 50k).
+
+Start-up payload: main 323,886 bytes in 23 app files; branch 700,171 bytes in 34 files at start plus 66,633 bytes in
+3 files on first use (766,804 total, 37 files). Parse time of the larger payload on a webOS 3 / Tizen 2017 CPU is the
+first thing to measure on a TV (TEST-MATRIX row 2, R8-4, FR-3). Desktop Chromium (round 8, `test/e2e/perf-dom.js`,
+50k entries): warm start about 250 ms, DOM bounded (Home 438 → Settings 866 elements); round 6 key → frame medians
+20-28 ms with CPU 1× and 6× throttle. These were not re-measured in the close-out.
+
+## Security and privacy notes
+
+- Provider metadata is only ever inserted with `textContent`; image URLs pass `safeUrl` (http/https
+  or data:image only); CSS `url()` values are sanitized. Catch-up templates pass a stream-scheme allowlist (R7).
+- Ids, logs, diagnostics, the Health report and error messages never contain stream URLs or credentials
+  (`util.redact`, `health.sanitize`); settings backup and transfer codes exclude sources, logins, the PIN, the TMDB
+  key, health data and artwork URLs.
+- Credentials are stored unencrypted in localStorage and the catalog cache (IndexedDB) holds
+  credential-bearing stream URLs; the UI says so. Neither webOS nor Tizen web apps offer secure storage without
+  native services. The TMDB key (optional) is stored on the TV only, outside profiles and codes.
+- http providers are flagged as unencrypted in the form and in Settings.
+- Imported codes are validated strictly (version, checksum, size, types, reserved names such as `__proto__`,
+  offered values only); gzip output is capped (bomb guard).
+- The original `npm run package` script shipped `.git` and tests inside the .ipk; use `npm run package:webos`
+  (staged folder; the close-out package holds only the app files, checked by listing it).
+
+## Known limitations
+
+- Nothing has run on a TV. Desktop browsers cannot play HLS/TS; only WebM/MP4 flows were exercised.
+- `.xml.gz` guides and "Shorter code" (gzip transfer codes) need Chromium 80+ engines (webOS 22+, Tizen 2022+);
+  older TVs skip compressed guides (the Health Center says so) and refuse gzip codes with their own message.
+- Start-up script payload is about 2.2× main's (700 KB eager); its parse time on old TVs is unmeasured.
+- Version grouping still roughly doubles catalog build on providers that list several versions of each title
+  (cold restores reuse saved groups since TV-2; a network refresh regroups).
+- Very large Xtream panels download full lists (channels first; no per-category paging).
+- Live pause resumes through the provider's archive; after a very short pause, panels whose archive lags
+  behind live may not have that moment yet.
+- Restoring a settings backup code still types into the TV's own text prompt (transfer codes have the app keyboard).
+- External subtitles: no source supplies URLs, so there is no UI; Tizen external subtitles DEFERRED.
+- Genre chips and the genre filter use the provider's exact spelling; Live category counts are raw counts.
+- TMDB enrichment never reached the real API here (tests stub XHR).
+- On desktop keyboards the Search screen's older keypress path deletes a letter on R and B (pre-existing).
+- Transfer-code collection matching is by name (case-insensitive).
+- `ares-package` warns that appinfo.json has no `requiredACG` field; it matters only for LG store submission
+  (not planned); left unchanged.
+- Arabic shaping and fonts depend on the TV's system fonts.
+
+## Blockers
+
+- **Tizen signing:** Tizen Studio CLI and a Samsung author/distributor certificate tied to the TV's DUID (owner
+  action). The tizen CLI is not installed here; `npm run package:tizen` stages `dist/tizen-app/` only.
+- **Device validation:** no LG or Samsung TV is reachable from the build environment.
+- **Network:** external hosts are mostly blocked here, so TMDB, real providers and real catch-up archives were never
+  reached (npm registry access worked for `@webos-tools/cli`).
+
+## Owner actions
+
+1. Install `/mnt/project-files/itv/com.kemetralabs.itv_1.0.0_all.ipk` (164,464 bytes, built 2026-12-15) on the LG TV
+   (Developer Mode, `ares-setup-device`, `ares-install --device tv <ipk>`), then run docs/TEST-MATRIX.md, starting
+   with FR-1 on a webOS 3 TV if one is available, and record model, firmware and results.
+2. For Samsung: Tizen Studio + certificate profile with the TV's DUID, `ITV_TIZEN_PROFILE=<profile> npm run
+   package:tizen`, install, run the matrix's Tizen column (AVPlay has never executed).
+3. Review and merge the rounds 4-11 PR (owner decision: one PR, merged after independent review).
+4. Approve or decline the 2.0.0 version bump (appinfo.json, tizen/config.xml, js/app.js and the `install-tv`
+   script's file name change together).
+5. Optional: a TMDB key to try enrichment (EXPERIMENTAL, off by default); a provider with a real catch-up archive
+   for R7-1 / R7-2.
+6. Supply branding assets (logo, launcher icons, launch screen, backgrounds) for the branding PR.
+7. Decide whether a phone may ever send provider logins (companion bridge, Android first); recommended: no, or a
+   one-shot action confirmed on the TV with the PIN.
+
+## Next highest-value tasks
+
+1. Run docs/TEST-MATRIX.md on the owner's TV(s); fix what fails (expect AVPlay, track and network-event details).
+2. **Branding PR (planned):** "Zezo T.V" logo and in-app wordmark, launcher icons, launch / splash screen,
+   backgrounds; the strings that still say I.tv ("This is not an I.tv transfer code", "I.tv restarts") follow.
+3. **Player controls PR (planned):** an episodes panel in the player, previous / next episode, jump to a time.
+4. Measure start-up on an old TV; if slow, move more rarely used modules (profiles, sports, recommend) to `app.need`.
+5. Version bump to 2.0.0 once the owner agrees.
+6. Xtream per-category lazy loading, only if TV measurements show the download or JSON parse is the bottleneck.
+7. Companion bridge (Android), only after the owner decision in owner action 7.
+
+## Owner decisions (2026-12-15)
+
+- **Launcher name:** the app is listed as **"Zezo T.V"** on both TVs (`appinfo.json` title, `tizen/config.xml`
+  name, `index.html` title). The owner chose this spelling; the in-app wordmark is updated with the new logo
+  in a separate branding PR. Package id and repository stay `com.kemetralabs.itv`.
+- **Phone companion:** Android only; iOS is not needed (see docs/COMPANION.md). No bridge or app is built yet.
+- **Delivery:** rounds 4–11 ship as one PR, merged after an independent review. Branding (logo, icons, launch
+  screen, backgrounds) and the new player controls (episodes panel, previous/next episode, jump to a time)
+  follow as separate PRs.
+
+---
+
+# History
+
+Each round's notes as written at the time, kept for reference. Status words and counts below describe that moment;
+the tables above are current. Lines made stale by later rounds carry a "(Later: …)" note.
 
 ## Validation results (2026-12-14)
 
@@ -197,9 +409,10 @@ re-verified; `test/e2e/council-r1.js` covers the remote fixes, reminders, hero a
 
 Deferred to the next round: quick channel list over video, guide as picture-in-picture, M3U catch-up
 templates, sleep timer, parental PIN, guide search, Home customization, Magic Remote hover focus, TMDB
-artwork size rewriting, on-screen keyboard for settings import (window.prompt on TVs).
+artwork size rewriting, on-screen keyboard for settings import (window.prompt on TVs). (Later: all built in
+round 2, M3U catch-up in round 7; the settings import still uses the TV's prompt.)
 
-## Performance (synthetic data; server CPU, not TV hardware)
+## Performance at council round 1 (synthetic data; server CPU; superseded by the table at the top)
 
 Node (`npm run bench`):
 
@@ -220,19 +433,6 @@ Desktop Chromium, 50,000 entries (35,750 top-level titles after grouping episode
 
 Key latency is measured to the second animation frame, so 33 ms means the work fits in one frame.
 TV CPUs are slower than a throttled desktop; real numbers need DEVICE VALIDATION.
-
-## Security and privacy notes
-
-- Provider metadata is only ever inserted with `textContent`; image URLs pass `safeUrl` (http/https
-  or data:image only); CSS `url()` values are sanitized.
-- Ids, logs and error messages never contain stream URLs or credentials (`util.redact` for logs);
-  settings export excludes sources.
-- Credentials are stored unencrypted in localStorage and the catalog cache (IndexedDB) holds
-  credential-bearing stream URLs; the UI says so. No platform secure storage is used: neither webOS
-  nor Tizen web apps offer one without native services.
-- http providers are flagged as unencrypted in the form and in Settings.
-- The original `npm run package` script shipped `.git` and tests inside the .ipk; use
-  `npm run package:webos`.
 
 ## Council round 2 (2026-12-14)
 
@@ -273,7 +473,7 @@ hidden could still zap to it); the live zapping list now always drops hidden cha
 lock survives a restart.
 
 `test/e2e/council-r2.js [en|ar]` covers each of these. Not done, and why: M3U catch-up templates need
-real provider samples to test against; restoring a settings code still uses the TV's own text prompt,
+real provider samples to test against (Later: built in round 7, provider check DEVICE VALIDATION REQUIRED); restoring a settings code still uses the TV's own text prompt,
 because typing a long code on an on-screen keyboard is not practical.
 
 ## Council round 3 (2026-12-14)
@@ -333,39 +533,13 @@ the startup rules (Back asked for the PIN). Keeping the profile at startup now c
 `test/e2e/council-r3.js [en|ar]` covers each of these; unit tests cover the profile store, PIN
 migration, channel renumbering (including duplicates) and the channels-first Xtream load.
 
-## Known limitations
-
-- Desktop browsers cannot play HLS/TS; only WebM/MP4 flows were exercised.
-- `.xml.gz` guides are read only where the engine has `DecompressionStream` (Chromium 80+); older TVs
-  skip them and the Health Center tells the user to use an uncompressed guide link.
-- Very large Xtream panels download full lists (channels first; no per-category paging yet).
-- Live pause resumes through the provider's archive; after a very short pause, panels whose archive lags
-  behind live may not have that moment yet.
-- Arabic shaping and fonts depend on the TV's system fonts.
-
-## Blockers
-
-- **Tizen signing:** Tizen Studio CLI and a Samsung author/distributor certificate tied to the TV's
-  DUID (owner action).
-- **Device validation:** no LG or Samsung TV is reachable from the build environment.
-
-## Next highest-value tasks
-
-1. Run docs/TEST-MATRIX.md on the owner's TV(s); fix what fails (expect AVPlay and track details).
-2. Version bump to 2.0.0: `appinfo.json`, `tizen/config.xml`, `js/app.js` and the `install-tv`
-   script's file name together (the script change needs the owner's OK).
-3. Xtream per-category lazy loading for very large panels: investigated in round 8, deferred (see there).
-4. M3U catch-up templates and live pause on M3U archive channels: built in round 7 (IMPLEMENTED AND VERIFIED in
-   unit tests and desktop Chromium); what remains is checking them against real provider archives (TEST-MATRIX
-   R7-1, R7-2, DEVICE VALIDATION REQUIRED).
-
 ## Round 4: playback reliability and device compatibility (2026-12-15)
 
 - **Diagnostics.** The engine emits `diag` (shape documented at the top of `js/player/engine.js`) on every
   failure: class (network, timeout, unsupported, unavailable, init, offline), the adapter's raw detail
   (HTML5 MediaError code + readyState + networkState; AVPlay error name), a format guess from the URL
   path (`formatOf`, never storing the URL), source n of m, retry number and the action taken. Kept as
-  `engine.lastDiag` for the error box and for `js/core/health.js` (next, by another engineer).
+  `engine.lastDiag` for the error box and for `js/core/health.js` (Later: built in round 8).
   An `unavailable` (AVPlay INVALID_URI) is no longer retried on the same URL.
 - **Error box.** Offline says the TV is offline. "Unsupported" names the format only when the platform
   really refused it (HTML5 error 3, error 4 after metadata, AVPlay NOT_SUPPORTED_*); an HTML5 error 4
@@ -565,7 +739,7 @@ group, hidden versions never stand in).
 | "Unfinished series" and "Up next" | IMPLEMENTED AND VERIFIED (Node + desktop, M3U series); Xtream lazy lists: IMPLEMENTED, verified in Node only | From progress entries and history (episode history entries now keep season/episode). Up next = series whose latest activity finished an episode; loaded lists show the next episode (OK plays it), unloaded Xtream lists show the series and OK opens its page with `playNext`, which loads the list and starts `seriesTarget` (as Continue Watching does). Fully watched series drop out |
 | Recently added | IMPLEMENTED AND VERIFIED (unit), not changed this round | only with provider timestamps |
 | Channel time by time of day | IMPLEMENTED AND VERIFIED (Node + desktop) | `js/core/chanstats.js`: one minute per minute of full-screen (or guide corner) live playback, previews not counted; buckets morning 05–12, afternoon 12–17, evening 17–22, night 22–05 (TV local time); exponential decay, mean life 30 days; ≤100 channels (~8 KB), 0.1-min rounding, malformed data rebuilt. Home "Your Channels Now" (≥3 decayed min in this bucket), Live TV categories "Your channels now" and "Most watched" (shown only when non-empty), label "You often watch this in the evening" (bucket ≥50 % of the time) else "You watch this channel often" |
-| TMDB / own collection recommendations | IMPLEMENTED (Node-verified; TMDB fields DEVICE/NETWORK VALIDATION REQUIRED) | TMDB collection / similar ids exist only after enrichment opened a title (they are not kept in the catalog cache) |
+| TMDB / own collection recommendations | IMPLEMENTED AND VERIFIED (Node); TMDB fields from the real API DEVICE VALIDATION REQUIRED | TMDB collection / similar ids exist only after enrichment opened a title (they are not kept in the catalog cache) |
 | Reset recommendations | IMPLEMENTED AND VERIFIED (Node + desktop) | Settings > Personal. Sets `recs.resetAt` (signals before it are ignored) and clears channel times; favorites, My List, progress and history stay; the second choice also clears history and Continue Watching. Cancel is focused first |
 | Private session | IMPLEMENTED AND VERIFIED (Node + desktop) | Settings > Personal (first row). Memory only (`lib.privateSession`): ends when turned off, on restart, on a profile switch or a language change (both reload). While on: no history, recent channels, progress, watched-by-playing or channel minutes are written; TMDB answers only from its saved cache: no request, no cache write and no `tmdbKeys` entry (that list names titles); explicit actions (favorites, Mark watched, collections) still work; "previous channel" works from memory. Badge in the top corner on every screen but full-screen video, where the controls' second line says "Private session". Resume positions are not kept for titles played in the session. Health counters (anonymous play counts) still count |
 
@@ -630,7 +804,7 @@ Bench after these fixes (Node 22, server CPU, two runs): catalog build on the un
 (100k), versus 506–620 ms → 403–435 ms for the same 100k data before the `buildVariants` rewrite in a
 scratch run (the rest is title parsing, normalization and GC). Grouping therefore still roughly doubles
 catalog build when a third of the titles are extra versions: on a TV expect seconds added per build on such
-providers; DEVICE VALIDATION REQUIRED. Rec index 157–165 ms (50k) / 308–327 ms (100k), one "More like this"
+providers; DEVICE VALIDATION REQUIRED (Later: cold restores reuse saved groups, final review TV-2). Rec index 157–165 ms (50k) / 308–327 ms (100k), one "More like this"
 5–12 ms.
 
 Not changed: the Movies/Series subtitle and the source row still use `common.items` ("1 titles" for a single
@@ -648,7 +822,7 @@ Evidence is Node unit tests and desktop Chromium (WebM fixtures). Nothing here w
 | Country/language and quality filters | IMPLEMENTED AND VERIFIED (Node + desktop) | `js/core/channels.js` facets: offered only when ≥4 channels carry a value and they cover ≥20 % of the list with ≥2 values; persisted (`liveCountry`, `liveQuality`), Clear filters; country from name tags (`UK:`, `[AR]`…) or group words (bounded EN/AR list) |
 | Alternative sources ("n sources" entry, Switch source menu with quality labels, backup order with preferred quality) | IMPLEMENTED AND VERIFIED (Node + desktop) | Evidence: same tvg-id; same normalized name; same name without quality tags. Never links different tvg-ids or different countries; channels keep their own ids. Merge modes: strict (default), all, off; preferred quality pref `altQuality`. Computed lazily (1.5 s after a catalog build or when Live opens), never on the zap path |
 | CH+/CH- zap path | IMPLEMENTED AND VERIFIED in desktop Chromium (measured: same speed, fewer storage writes); TV speed DEVICE VALIDATION REQUIRED | `test/e2e/zap-perf.js`: median key handling ≈1 ms (6× CPU throttle ≈5 ms), total to play() 351–357 ms of which 350 ms is the deliberate zap debounce (kept); storage writes per zap 2.1 → 0.2 (recentLive batched). Desktop Chromium; TV numbers DEVICE VALIDATION REQUIRED |
-| EPG matching (case-insensitive ids, display-name/tvg-name keys, quality-stripped names), match ratio in Health | IMPLEMENTED AND VERIFIED (Node + desktop) | resolve memo per channel; manual per-channel override NOT DONE (optional) |
+| EPG matching (case-insensitive ids, display-name/tvg-name keys, quality-stripped names), match ratio in Health | IMPLEMENTED AND VERIFIED (Node + desktop) | resolve memo per channel; manual per-channel override DEFERRED (optional) |
 | Guide refresh | IMPLEMENTED AND VERIFIED (unit) | a cached guide no longer counts as fresh; upkeep refreshes when older than min(12 h, refresh setting) or when the guide ends within 3 h, at most once an hour (`XMLTV.refreshDue`) |
 | M3U catch-up (default, append, shift, flussonic, xc; header defaults; catchup-correction; all Kodi placeholders) | IMPLEMENTED AND VERIFIED (unit + desktop URL); provider behaviour DEVICE VALIDATION REQUIRED | Watch from start, Start over and live pause/rewind use it. Wall-clock placeholders use TV local time (Kodi convention). No archive is assumed without catchup-days/timeshift; `vod` mode not supported |
 | Catch-up marker on channels and past guide programmes | IMPLEMENTED AND VERIFIED (desktop) | only with a usable template and days > 0 (Xtream: tv_archive) |
@@ -753,8 +927,9 @@ counts unchanged; per-channel guide override from round 7 not touched.
 | ux F9 | Toasts covered Sort & filter | button moved beside the Live title; toasts on Live TV sit above the preview box (`.toast-side`, mirrored in RTL) | r7 `toastClearOfOpts` en + ar |
 
 Not changed: guide matching is still about 5x slower on the cold first sweep than warm (`guideMatchMs` vs
-`guideMatchWarmMs`), and `health.guideStats` still resolves every live channel at once after a guide load;
-DEVICE VALIDATION REQUIRED for the slice sizes on TV CPUs.
+`guideMatchWarmMs`), and `health.guideStats` still resolves every live channel at once after a guide load
+(Later: guide statistics run in idle slices since the final review, TV-5); DEVICE VALIDATION REQUIRED for the
+slice sizes on TV CPUs.
 
 Bench after these fixes (Node 22, server CPU, `npm run bench`, 1k / 10k / 50k / 100k entries): alternatives on
 unique tvg-ids 3.5 / 7.3 / 28 / 54 ms; on the merge-heavy list (`altsDupMs`, 5 copies per station) 1.9 / 16 /
@@ -860,46 +1035,8 @@ Independent review of the uncommitted round 10/11 work. Fixed:
 | Code keyboard mirrored in Arabic | `prompt({ltr})` sets dir=ltr on the keyboard and field for codes | r10 e2e `codeKeyboardLtr` (ar: 0 left of 9) |
 | Voice search verdict "IMPLEMENTED by the platform" (not a status word; Search has no text field) | EXPERIMENTS.md and this ledger: NOT SUPPORTED in I.tv Search on webOS; hidden-input route DEFERRED | docs |
 
-**App name (resolved: see "Owner decisions (2026-12-15)" below, the owner chose "Zezo T.V").** Original note: the working tree renames the launcher title to "Zezo T.V" (appinfo.json
-`title`, tizen/config.xml `<name>`, index.html `<title>`). No round 10/11 task asked for it and nothing in the
-repository records the decision; the rail logo, i18n strings ("This is not an I.tv transfer code", "I.tv
-restarts") and docs still say I.tv. The review fix round did not revert it (it may be the owner's own edit) and
-did not spread it. The in-app brand and strings follow in the separate branding PR.
+**App name:** the round 10/11 working tree renamed the launcher title to "Zezo T.V" without a recorded
+decision; the owner later confirmed it (see "Owner decisions" at the top). In-app strings follow in the branding PR.
 
 New strings (en + ar): xfer.emptyParts, xfer.makeFailed, xfer.lines, xfer.linesAll, xfer.scrollHint,
 xfer.editCode, xfer.discard, xfer.discardYes, xfer.keepTyping, kb.clearAgain.
-
-
-## Owner decisions (2026-12-15)
-
-- **Launcher name:** the app is listed as **"Zezo T.V"** on both TVs (`appinfo.json` title, `tizen/config.xml`
-  name, `index.html` title). The owner chose this spelling; the in-app wordmark is updated with the new logo
-  in a separate branding PR.
-- **Phone companion:** Android only; iOS is not needed (see docs/COMPANION.md). No bridge or app is built yet.
-- **Delivery:** rounds 4–11 ship as one PR, merged after an independent review. Branding (logo, icons, launch
-  screen, backgrounds) and the new player controls (episodes panel, previous/next episode, jump to a time)
-  follow as separate PRs.
-
-## Final whole-branch review fixes (2026-12-15)
-
-Independently confirmed findings from the final review of rounds 4-11, fixed at the root cause. Evidence: `npm run
-test:all` (33 files incl. the new `test/lazy.test.js`) and every e2e suite in test/e2e/README.md, en and ar, all
-passing (desktop Chromium; not TV evidence). New suite: `test/e2e/final.js [en|ar]`.
-
-| Id | Finding | Fix | Status / evidence |
-| --- | --- | --- | --- |
-| TV-1 | Duplicate `live.noFavorites` key in a strict-mode literal: SyntaxError on Chromium 38, app blank on webOS 3 (pre-existing on main) | duplicates removed (the longer text kept, en + ar); `test/es5.test.js` now parses every file as ES5 with acorn when present and always scans the string tables for duplicate keys | IMPLEMENTED AND VERIFIED (unit: the old file fails the new check at 98:86); webOS 3 start DEVICE VALIDATION REQUIRED (TEST-MATRIX FR-1) |
-| SEC-1 | Channel-number import: one full live-list pass per link of a clash chain (about 50 s for 3000 links on 20k channels) | counts built once, worklist re-checks only the number a dropped candidate falls back to; same result (least fixed point) | IMPLEMENTED AND VERIFIED (unit: 3000-link chain on 20k channels 65 ms in Node; 300 random cases equal to the old algorithm) |
-| F1 | A version played outside the Versions menu was never remembered: group card and detail showed another copy, no Resume | `app.play` records the played movie/series version (`lib.playedVersion`, not in a private session); `collapse` puts the group's chosen version in the card when the list holds it (not in a quality-sorted grid); Home's first rows too | IMPLEMENTED AND VERIFIED (unit, desktop Chromium `final.js`: card, detail id and Resume) |
-| F2 / UX-1 | Sports Center / On TV programme cards shared the channel id, so focus kept by id jumped to the channel's first programme | programme cards have their own id (`channel@start`); channel actions and the favourite star use `_ch` | IMPLEMENTED AND VERIFIED in desktop Chromium (`final.js`: Remind me and a background refresh keep "Football C") |
-| F3 | Engine offline flag sticky after a missed `online` event | `navigator.onLine` (the platform check) wins and clears the flag; the offline wait polls it every 3 s; resync on lifecycle resume | IMPLEMENTED AND VERIFIED (unit, desktop Chromium); TV events DEVICE VALIDATION REQUIRED (FR-2, R4-3) |
-| F4 | Restore settings from code applied nothing until restart | `app.applyPrefs()` (theme, motion, speech, text size, subtitle look, engine options, clean titles) shared with transfer import, plus `refreshScreens`; a changed language reloads | IMPLEMENTED AND VERIFIED in desktop Chromium (`final.js`: High contrast + Reduce motion applied at once) |
-| TV-2 | Cold restore slower on lists with many versions per title | version groups saved as `vgroups` (IndexedDB) with a signature of the saved sources (snapshot time and count per source); a start from those same copies applies them and skips grouping; anything that does not fit is ignored | IMPLEMENTED AND VERIFIED (unit; desktop Chromium start reuses them); bench dup cold restore 100k: 308 -> 211 ms, 50k: 155 -> 99 ms (new columns dupColdRestoreMs / dupColdRestoreSavedMs) |
-| TV-3 | M3U parse 35-40% slower (catch-up attribute scans on every entry) | one `/catchup|tvg-rec|timeshift/i` test per entry skips those lookups; attribute patterns compiled once, no line copy | IMPLEMENTED AND VERIFIED (unit); 100k parse in Node: HEAD 306 ms -> 136 ms (main 233 ms); bench parseMs 50k 69 ms |
-| TV-4 | Alternatives job ran in slices under the full-screen player | backs off 10 s while the player is on top, like the other idle jobs | IMPLEMENTED (code review; e2e suites unchanged) |
-| TV-5 | Health guide stats resolved every channel synchronously after every guide load | `GuideStatsJob` in 8 ms idle slices (not under the player); the Health Center finishes it when opened; the last counts stay until then | IMPLEMENTED AND VERIFIED (unit, desktop Chromium r8 guide counts) |
-| TV-6 | Start-up script payload doubled | transfer.js + screen-transfer.js and screen-health.js (about 66 KB) load on first use (`app.need`, plain `<script>` injection, retry after a failure, string `common.loadFailed`); `test/lazy.test.js` checks every script is loaded exactly once. tmdb.js stays eager (used synchronously when on) | IMPLEMENTED AND VERIFIED in desktop Chromium; TV load time DEVICE VALIDATION REQUIRED (FR-3) |
-| RTL-1 | High contrast selected-row marker on the trailing edge in Arabic | `[dir=rtl] .theme-contrast .vrow.selected` mirror rule | IMPLEMENTED AND VERIFIED in desktop Chromium (`final.js` computed box-shadow, en + ar) |
-| RTL-2 | TMDB key keyboard mirrored in Arabic | `ltr: true` on the key prompt | IMPLEMENTED AND VERIFIED in desktop Chromium (`final.js`: 'a' left of 's' in ar) |
-| AR-1 | Arabic wording | التلفاز throughout, الدليل الصوتي added, week counts reworded without number agreement | IMPLEMENTED |
-| DOC-1..4 | Missing matrix rows, status words, unscoped claims, stale entries | TEST-MATRIX rows R5-R11 + FR; "Status words" section above; scoped claims; stale lines updated | docs |

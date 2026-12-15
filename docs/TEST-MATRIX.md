@@ -1,162 +1,120 @@
-# Real-device validation matrix
+# Real-device validation matrix (rounds 1-11 and the final review)
 
-Nothing in this table has been run on a television yet. Every row is **DEVICE VALIDATION REQUIRED**
-until someone runs it on the hardware and records the result, model and firmware here.
+One consolidated checklist. **Nothing in this table has been run on a television.** Every row is
+**DEVICE VALIDATION REQUIRED** and every result cell says `pending` until someone runs the check on the hardware.
+`n/a` marks a check that does not apply to that platform (for example the Magic Remote on Samsung).
 
-Record: TV model, OS version (webOS x / Tizen x), date, result (pass / fail + note).
+Package under test: `com.kemetralabs.itv_1.0.0_all.ipk` (164,464 bytes, built 2026-12-15 from branch
+`claude/project-thread-fcume5`; launcher name "Zezo T.V"). Tizen: no signed .wgt exists yet (BLOCKED on the owner's
+Samsung certificate; see docs/INSTALL.md).
 
-| # | Area | Test | LG webOS | Samsung Tizen |
-| --- | --- | --- | --- | --- |
-| 1 | Install | Package installs and the app appears in the launcher with its icon | | |
-| 2 | Launch | Cold start to Home with a cached catalog in under 3 s | | |
-| 3 | Launch | First run: welcome screen, add M3U, add Xtream, demo | | |
-| 4 | Remote | Arrows, OK, Back on every screen; no dead ends; Back from Home asks before exiting | | |
-| 5 | Remote | Color keys, CH+/CH−, digits, Play/Pause/Stop/FF/RW reach the app (Tizen: registered keys) | | |
-| 6 | Remote | Magic Remote pointer: click to focus, click again to open; wheel scrolls | | n/a |
-| 7 | Live | HLS (.m3u8) channel plays full screen | | |
-| 8 | Live | MPEG-TS (.ts) channel plays full screen | | |
-| 9 | Live | Preview in Live TV, then OK: full screen without reconnecting | | |
-| 10 | Live | Channel up/down zapping 10× quickly: lands on the last channel, no stuck player | | |
-| 11 | Live | Number entry jumps to the channel | | |
-| 12 | Live | Guide shows now/next and the grid; times correct for the TV's time zone | | |
-| 13 | Live | Catch-up (Xtream, archive channel): past programme plays from its start | | |
-| 14 | VOD | MP4 movie plays; seek ±10 s / accelerated; FF/RW ±60 s | | |
-| 15 | VOD | MKV movie plays (container support varies by model) | | |
-| 16 | VOD | Resume: stop at 10 min, reopen, Resume starts at ~10 min | | |
-| 17 | VOD | Restart the TV, reopen: Continue Watching and position survive | | |
-| 18 | Series | Episode ends, countdown, next episode plays; Cancel works | | |
-| 19 | Tracks | Audio track menu lists and switches languages (multi-audio stream) | | |
-| 20 | Tracks | Subtitle menu lists embedded subtitles; Off works | | |
-| 21 | Tracks | Preferred audio/subtitle language applied automatically | | |
-| 22 | Picture | Fit / Zoom / Stretch change the picture | | |
-| 23 | Network | Unplug network for 20 s during live: reconnecting, then resumes (≤ 5 retries) | | |
-| 24 | Network | Unreachable stream: clear error, Try Again / Next channel / Back | | |
-| 25 | Lifecycle | Home button during playback, return: playback resumes (VOD at same position) | | |
-| 26 | Lifecycle | Relaunch from the launcher while running (webOS) | | n/a |
-| 27 | Stability | 4 hours continuous live playback: no crash, no growing lag | | |
-| 28 | Memory | 4 hours of browsing a 50k-item catalog: no slowdown (Web Inspector memory) | | |
-| 29 | Arabic | Switch to Arabic: layout mirrors, focus moves logically, mixed titles read correctly | | |
-| 30 | Sources | Two sources, one offline: the other still loads; offline one shows the cached copy | | |
+How to record a result: replace `pending` with `pass` or `fail`, followed by the TV model, OS version
+(webOS x / Tizen x), firmware and date, plus a short note for any failure, for example
+`pass, OLED55C1 webOS 6.0 03.33.85, 2026-12-20`. Record the engine-dependent rows (R8-6, R10-3, R11-2) on
+both an old and a new TV where possible: see the platform matrix in docs/REPORT-R4-R11.md, section 8.
 
-## Round 4: playback reliability checks (DEVICE VALIDATION REQUIRED)
+Suggested order: 1, FR-1 (does the app start at all on webOS 3), 2, 7, 8, 14, then the rest by round.
 
-| # | Area | Test | LG webOS | Samsung Tizen |
-| --- | --- | --- | --- | --- |
-| R4-1 | Offline | Pull the network cable (or turn Wi-Fi off) while a live channel plays: the player shows "Waiting for the network…", no reconnect counter runs; reconnect the network: the channel starts again within a few seconds | | |
-| R4-2 | Offline | Start a channel with no network: "Waiting for the network…" at once; leave it 2 minutes: error "This TV is offline…" with Retry | | |
-| R4-3 | Offline | Does the TV fire the browser `offline` / `online` events and update `navigator.onLine`? (If not, recovery falls back to the normal bounded retries.) | | |
-| R4-4 | Reconnect | Settings > Playback > Reconnect attempts 3 / 5 / 8 and Wait for picture 10–45 s: a dead live URL shows "Reconnecting (n/m)" with the chosen m, then the error | | |
-| R4-5 | Backup | M3U with the same channel twice (same tvg-id, name and group, different URLs): player shows "Source 1 of 2"; Switch source plays the second URL; the provider never sees two connections at once (check on a 1-connection account) | | |
-| R4-6 | Stream info | Stream info on an HLS channel, a TS channel and an MP4/MKV film: resolution present (HTML5 videoWidth/Height; AVPlay getCurrentStreamInfo), codec and bitrate only on Tizen | | |
-| R4-7 | Errors | Xtream live channel in a format the TV refuses: message names the format and suggests the other Live format; HTML5 error code / AVPlay error name appear in `engine.lastDiag` | | |
-| R4-8 | Subtitle look | Size S/M/L, colour white/yellow, background none/shadow/box, position bottom/raised: applied to embedded subtitles (webOS ::cue, cue.line) and to AVPlay's subtitle line (Tizen) | | |
-| R4-9 | Subtitle timing | webOS only: Subtitles > Subtitle timing appears for a track with loaded cues; ±0.5 s steps visibly move the text. Not offered on Tizen (by design) | | n/a |
-| R4-10 | Lifecycle | Home button while "Waiting for the network…" or while reconnecting, then return: the player starts again (or waits again), no leftover spinner or timer | | |
-| R4-11 | Capabilities | Settings > About > Formats this TV reports: record the list per model next to what actually plays (rows 7, 8, 14, 15) | | |
+Rows: 86 (86 apply to LG webOS, 82 to Samsung Tizen). Ids are stable: earlier notes and the ledger refer to them.
 
-## Round 8: Health Center and performance checks (DEVICE VALIDATION REQUIRED)
-
-| # | Area | Test | LG webOS | Samsung Tizen |
-| --- | --- | --- | --- | --- |
-| R8-1 | Health Center | Settings > Health Center opens; every section (Sources, TV guide, Playback, App, Report) and both buttons are reachable with the remote, in English and Arabic | | |
-| R8-2 | Health Center | A source with a wrong password shows "The provider refused the login"; OK opens its edit form | | |
-| R8-3 | Health Center | After a few plays: start time, failures by class and reconnects look plausible against what you saw | | |
-| R8-4 | Health Center | App > startup timings: record "Start to Home" and "Start to Home with your catalog" per model (target row 2: under 3 s) | | |
-| R8-5 | Health Center | App > storage: record whether the TV reports a storage estimate ("Storage used") or only the approximation | | |
-| R8-6 | Compressed guide | A guide link ending in .xml.gz: on engines before Chromium 80 the guide section says this TV cannot read compressed guides; on newer engines the guide loads | | |
-| R8-7 | Report | Report page scrolls with Up/Down; the text holds no server address, login or title; Include viewing counts adds only counts | | |
-| R8-8 | Performance | 50k-entry playlist: Home, Movies, Live and Search stay responsive; record warm start time | | |
-
-## Round 5: smart library checks (DEVICE VALIDATION REQUIRED)
-
-| # | Area | Test | LG webOS | Samsung Tizen |
-| --- | --- | --- | --- | --- |
-| R5-1 | Search | Typing a title with one wrong letter still finds it; Arabic spellings (أ/إ/ا, ة/ه, ى/ي) find each other; with "Match Arabic and Latin spellings" on, a Latin spelling finds the Arabic title. Record typing speed on a 50k catalog | | |
-| R5-2 | Versions | A provider list with "Film (2010) 4K", "AR: Film (2010) FHD": one card; detail shows "Versions (2)"; the chosen version plays from then on, and a version played from Favorites / a filtered grid becomes the card (with its Resume) | | |
-| R5-3 | Collections | Create, rename, add/remove titles and delete a collection with the remote keyboard; rows on Home and My List | | |
-| R5-4 | Sort & filter | Movies: sort (name, added, rating, year, quality) and filters (genre, year, language, resolution) with the remote; the red key opens the same options | | |
-| R5-5 | TMDB | Settings > Library & metadata > TMDB on with the owner's key over the TV's network: posters and plots fill in; a wrong key shows in the Health Center; the key keyboard keeps the Latin order in Arabic | | |
-
-## Round 6: visual system checks (DEVICE VALIDATION REQUIRED)
-
-| # | Area | Test | LG webOS | Samsung Tizen |
-| --- | --- | --- | --- | --- |
-| R6-1 | Themes | OLED black (default), Midnight, High contrast: readable from the sofa on the real panel; the focus ring is visible on every screen; no banding or burn-in-prone static white blocks | | |
-| R6-2 | Spotlight | Home spotlight: Up from the first row reaches it, actions work, it rotates only while focused and stops during dialogs and when Reduce motion is on; record whether rotation stutters | | |
-| R6-3 | Cards | Quality tags (HD / FHD / 4K) and the next-episode marker read at 3 m; 24 px text floor holds with Text size Large | | |
-| R6-4 | Player hints | OSD hints readable over bright and dark video in every theme | | |
-
-## Round 7: advanced Live TV and Sports Center checks (DEVICE VALIDATION REQUIRED)
-
-| # | Area | Test | LG webOS | Samsung Tizen |
-| --- | --- | --- | --- | --- |
-| R7-1 | Catch-up | M3U channel with `catchup="default"` / `append` / `shift` / `flussonic` / `xc` and the provider's real archive: Watch from start plays the right programme; record which modes the provider uses | | |
-| R7-2 | Live pause | Pause and rewind on an M3U archive channel (catch-up templates): picture resumes at the paused point | | |
-| R7-3 | Alternatives | Merged channels ("n sources"): Switch source lists the other copies by name and quality, never a URL, and plays them; only one provider connection at a time | | |
-| R7-4 | Live options | Sort, country and quality filters, merge mode and custom channel groups with the remote, English and Arabic | | |
-| R7-5 | Sports Center | Sports rail entry: chips, Live now, Today / Tomorrow / Later rows from the real guide; Remind me keeps the focus on the chosen programme when a channel has several | | |
-| R7-6 | Guide matching | Health Center > TV guide: the match count for channels with a guide id looks right against the guide grid | | |
-
-## Round 9: personalization checks (DEVICE VALIDATION REQUIRED)
-
-| # | Area | Test | LG webOS | Samsung Tizen |
-| --- | --- | --- | --- | --- |
-| R9-1 | Home | Because you watched, Up next, Unfinished and genre rows appear after a few plays; record how long Home takes to update after returning from the player on a 50k catalog | | |
-| R9-2 | Detail | More like this row on a movie and a series | | |
-| R9-3 | Private session | Settings > Personal: private session on, play something: nothing added to history, progress or recommendations; off again works | | |
-| R9-4 | Reset | Reset recommendations (only, and with history) clears the rows | | |
-
-## Round 10: transfer code checks (DEVICE VALIDATION REQUIRED)
-
-| # | Area | Test | LG webOS | Samsung Tizen |
-| --- | --- | --- | --- | --- |
-| R10-1 | Export | Settings > Personal > Create transfer code: the code shows in readable groups; record its length for a typical profile | | |
-| R10-2 | Typing | Type that code on a second TV (or profile) with the remote keyboard; a mistyped character is refused with a clear message; record the time it took | | |
-| R10-3 | Gzip codes | On a Chromium 80+ TV (webOS 22+, Tizen 2022+) the code is shorter (gzip); an older TV refuses a gzip code with the "made on a newer TV" message | | |
-| R10-4 | Import | Preview lists what will be added; Kids profile import adds only Kids titles and asks for the PIN when set | | |
-
-## Round 11: accessibility checks (DEVICE VALIDATION REQUIRED)
-
-| # | Area | Test | LG webOS | Samsung Tizen |
-| --- | --- | --- | --- | --- |
-| R11-1 | Screen reader | webOS Audio Guidance / Tizen Voice Guide on, Settings > Display > Read focused item on: focused cards, rail entries and dialogs are read once per stop, in English and Arabic | | |
-| R11-2 | Reduce motion | Settings > Display > Reduce motion: no zoom, no slide, no spotlight rotation, no crossfade; "On (TV setting)" appears when the TV reports prefers-reduced-motion (Chromium 74+ engines only) | | |
-| R11-3 | Dialogs | Dialog titles and items are read when a dialog opens; Back closes it | | |
-| R11-4 | Background updates | A catalog refresh or guide reload while browsing keeps the focus on the same card | | |
-
-## Final review fixes (DEVICE VALIDATION REQUIRED)
-
-| # | Area | Test | LG webOS | Samsung Tizen |
-| --- | --- | --- | --- | --- |
-| FR-1 | Start | webOS 3.x (Chromium 38) TV: the app starts at all (a duplicate string key used to stop js/ui/i18n.js from loading on ES5-strict engines) | | n/a |
-| FR-2 | Offline | Turn Wi-Fi off, press Home, turn Wi-Fi on, return to the app: channels play again without restarting the app | | |
-| FR-3 | Lazy modules | Settings > Health Center and Settings > Personal > transfer codes open on first use without a visible delay | | |
-| FR-4 | Restore | Settings > Personal > Restore settings from code with High contrast / Reduce motion / subtitle look: applied at once, no restart | | |
+| ID | Round | Area | Test | LG webOS | Samsung Tizen |
+| --- | --- | --- | --- | --- | --- |
+| 1 | R1-3 | Install | Package installs and the app appears in the launcher with its icon | pending | pending |
+| 2 | R1-3 | Launch | Cold start to Home with a cached catalog in under 3 s | pending | pending |
+| 3 | R1-3 | Launch | First run: welcome screen, add M3U, add Xtream, demo | pending | pending |
+| 4 | R1-3 | Remote | Arrows, OK, Back on every screen; no dead ends; Back from Home asks before exiting | pending | pending |
+| 5 | R1-3 | Remote | Color keys, CH+/CH−, digits, Play/Pause/Stop/FF/RW reach the app (Tizen: registered keys) | pending | pending |
+| 6 | R1-3 | Remote | Magic Remote pointer: click to focus, click again to open; wheel scrolls | pending | n/a |
+| 7 | R1-3 | Live | HLS (.m3u8) channel plays full screen | pending | pending |
+| 8 | R1-3 | Live | MPEG-TS (.ts) channel plays full screen | pending | pending |
+| 9 | R1-3 | Live | Preview in Live TV, then OK: full screen without reconnecting | pending | pending |
+| 10 | R1-3 | Live | Channel up/down zapping 10× quickly: lands on the last channel, no stuck player | pending | pending |
+| 11 | R1-3 | Live | Number entry jumps to the channel | pending | pending |
+| 12 | R1-3 | Live | Guide shows now/next and the grid; times correct for the TV's time zone | pending | pending |
+| 13 | R1-3 | Live | Catch-up (Xtream, archive channel): past programme plays from its start | pending | pending |
+| 14 | R1-3 | VOD | MP4 movie plays; seek ±10 s / accelerated; FF/RW ±60 s | pending | pending |
+| 15 | R1-3 | VOD | MKV movie plays (container support varies by model) | pending | pending |
+| 16 | R1-3 | VOD | Resume: stop at 10 min, reopen, Resume starts at ~10 min | pending | pending |
+| 17 | R1-3 | VOD | Restart the TV, reopen: Continue Watching and position survive | pending | pending |
+| 18 | R1-3 | Series | Episode ends, countdown, next episode plays; Cancel works | pending | pending |
+| 19 | R1-3 | Tracks | Audio track menu lists and switches languages (multi-audio stream) | pending | pending |
+| 20 | R1-3 | Tracks | Subtitle menu lists embedded subtitles; Off works | pending | pending |
+| 21 | R1-3 | Tracks | Preferred audio/subtitle language applied automatically | pending | pending |
+| 22 | R1-3 | Picture | Fit / Zoom / Stretch change the picture | pending | pending |
+| 23 | R1-3 | Network | Unplug network for 20 s during live: reconnecting, then resumes (≤ 5 retries) | pending | pending |
+| 24 | R1-3 | Network | Unreachable stream: clear error, Try Again / Next channel / Back | pending | pending |
+| 25 | R1-3 | Lifecycle | Home button during playback, return: playback resumes (VOD at same position) | pending | pending |
+| 26 | R1-3 | Lifecycle | Relaunch from the launcher while running (webOS) | pending | n/a |
+| 27 | R1-3 | Stability | 4 hours continuous live playback: no crash, no growing lag | pending | pending |
+| 28 | R1-3 | Memory | 4 hours of browsing a 50k-item catalog: no slowdown (Web Inspector memory) | pending | pending |
+| 29 | R1-3 | Arabic | Switch to Arabic: layout mirrors, focus moves logically, mixed titles read correctly | pending | pending |
+| 30 | R1-3 | Sources | Two sources, one offline: the other still loads; offline one shows the cached copy | pending | pending |
+| 31 | R1-3 | Upkeep | Leave the app open on Home for longer than the refresh interval (Settings > Playback): catalog and guide refresh in the background, no freeze, focus stays where it was | pending | pending |
+| R4-1 | R4 | Offline | Pull the network cable (or turn Wi-Fi off) while a live channel plays: the player shows "Waiting for the network…", no reconnect counter runs; reconnect the network: the channel starts again within a few seconds | pending | pending |
+| R4-2 | R4 | Offline | Start a channel with no network: "Waiting for the network…" at once; leave it 2 minutes: error "This TV is offline…" with Retry | pending | pending |
+| R4-3 | R4 | Offline | Does the TV fire the browser `offline` / `online` events and update `navigator.onLine`? (If not, recovery falls back to the normal bounded retries.) | pending | pending |
+| R4-4 | R4 | Reconnect | Settings > Playback > Reconnect attempts 3 / 5 / 8 and Wait for picture 10–45 s: a dead live URL shows "Reconnecting (n/m)" with the chosen m, then the error | pending | pending |
+| R4-5 | R4 | Backup | M3U with the same channel twice (same tvg-id, name and group, different URLs): player shows "Source 1 of 2"; Switch source plays the second URL; the provider never sees two connections at once (check on a 1-connection account) | pending | pending |
+| R4-6 | R4 | Stream info | Stream info on an HLS channel, a TS channel and an MP4/MKV film: resolution present (HTML5 videoWidth/Height; AVPlay getCurrentStreamInfo), codec and bitrate only on Tizen | pending | pending |
+| R4-7 | R4 | Errors | Xtream live channel in a format the TV refuses: message names the format and suggests the other Live format; HTML5 error code / AVPlay error name appear in `engine.lastDiag` | pending | pending |
+| R4-8 | R4 | Subtitle look | Size S/M/L, colour white/yellow, background none/shadow/box, position bottom/raised: applied to embedded subtitles (webOS ::cue, cue.line) and to AVPlay's subtitle line (Tizen) | pending | pending |
+| R4-9 | R4 | Subtitle timing | webOS only: Subtitles > Subtitle timing appears for a track with loaded cues; ±0.5 s steps visibly move the text. Not offered on Tizen (by design) | pending | n/a |
+| R4-10 | R4 | Lifecycle | Home button while "Waiting for the network…" or while reconnecting, then return: the player starts again (or waits again), no leftover spinner or timer | pending | pending |
+| R4-11 | R4 | Capabilities | Settings > About > Formats this TV reports: record the list per model next to what actually plays (rows 7, 8, 14, 15) | pending | pending |
+| R5-1 | R5 | Search | Typing a title with one wrong letter still finds it; Arabic spellings (أ/إ/ا, ة/ه, ى/ي) find each other; with "Match Arabic and Latin spellings" on, a Latin spelling finds the Arabic title. Record typing speed on a 50k catalog | pending | pending |
+| R5-2 | R5 | Versions | A provider list with "Film (2010) 4K", "AR: Film (2010) FHD": one card; detail shows "Versions (2)"; the chosen version plays from then on, and a version played from Favorites / a filtered grid becomes the card (with its Resume) | pending | pending |
+| R5-3 | R5 | Collections | Create, rename, add/remove titles and delete a collection with the remote keyboard; rows on Home and My List | pending | pending |
+| R5-4 | R5 | Sort & filter | Movies: sort (name, added, rating, year, quality) and filters (genre, year, language, resolution) with the remote; the red key opens the same options | pending | pending |
+| R5-5 | R5 | TMDB | Settings > Library & metadata > TMDB on with the owner's key over the TV's network: posters and plots fill in; a wrong key shows in the Health Center; the key keyboard keeps the Latin order in Arabic | pending | pending |
+| R5-6 | R5 | Clean titles | Settings > Library & metadata > Clean titles on: movie and series cards show names without quality and language tags; search still finds the provider spelling | pending | pending |
+| R6-1 | R6 | Themes | OLED black (default), Midnight, High contrast: readable from the sofa on the real panel; the focus ring is visible on every screen; no banding or burn-in-prone static white blocks | pending | pending |
+| R6-2 | R6 | Spotlight | Home spotlight: Up from the first row reaches it, actions work, it rotates only while focused and stops during dialogs and when Reduce motion is on; record whether rotation stutters | pending | pending |
+| R6-3 | R6 | Cards | Quality tags (HD / FHD / 4K) and the next-episode marker read at 3 m; 24 px text floor holds with Text size Large | pending | pending |
+| R6-4 | R6 | Player hints | OSD hints readable over bright and dark video in every theme | pending | pending |
+| R7-1 | R7 | Catch-up | M3U channel with `catchup="default"` / `append` / `shift` / `flussonic` / `xc` and the provider's real archive: Watch from start plays the right programme; record which modes the provider uses | pending | pending |
+| R7-2 | R7 | Live pause | Pause and rewind on an M3U archive channel (catch-up templates): picture resumes at the paused point | pending | pending |
+| R7-3 | R7 | Alternatives | Merged channels ("n sources"): Switch source lists the other copies by name and quality, never a URL, and plays them; only one provider connection at a time | pending | pending |
+| R7-4 | R7 | Live options | Sort, country and quality filters, merge mode and custom channel groups with the remote, English and Arabic | pending | pending |
+| R7-5 | R7 | Sports Center | Sports rail entry: chips, Live now, Today / Tomorrow / Later rows from the real guide; Remind me keeps the focus on the chosen programme when a channel has several | pending | pending |
+| R7-6 | R7 | Guide matching | Health Center > TV guide: the match count for channels with a guide id looks right against the guide grid | pending | pending |
+| R7-7 | R7 | Zap speed | On a list of about 3,000 channels, CH+ / CH− 20 times: record the time from the last key to picture; no stuck player (the app waits 350 ms after the last key on purpose) | pending | pending |
+| R8-1 | R8 | Health Center | Settings > Health Center opens; every section (Sources, TV guide, Playback, App, Report) and both buttons are reachable with the remote, in English and Arabic | pending | pending |
+| R8-2 | R8 | Health Center | A source with a wrong password shows "The provider refused the login"; OK opens its edit form | pending | pending |
+| R8-3 | R8 | Health Center | After a few plays: start time, failures by class and reconnects look plausible against what you saw | pending | pending |
+| R8-4 | R8 | Health Center | App > startup timings: record "Start to Home" and "Start to Home with your catalog" per model (target row 2: under 3 s) | pending | pending |
+| R8-5 | R8 | Health Center | App > storage: record whether the TV reports a storage estimate ("Storage used") or only the approximation | pending | pending |
+| R8-6 | R8 | Compressed guide | A guide link ending in .xml.gz: on engines before Chromium 80 the guide section says this TV cannot read compressed guides; on newer engines the guide loads | pending | pending |
+| R8-7 | R8 | Report | Report page scrolls with Up/Down; the text holds no server address, login or title; Include viewing counts adds only counts | pending | pending |
+| R8-8 | R8 | Performance | 50k-entry playlist: Home, Movies, Live and Search stay responsive; record warm start time | pending | pending |
+| R9-1 | R9 | Home | Because you watched, Up next, Unfinished and genre rows appear after a few plays; record how long Home takes to update after returning from the player on a 50k catalog | pending | pending |
+| R9-2 | R9 | Detail | More like this row on a movie and a series | pending | pending |
+| R9-3 | R9 | Private session | Settings > Personal: private session on, play something: nothing added to history, progress or recommendations; off again works | pending | pending |
+| R9-4 | R9 | Reset | Reset recommendations (only, and with history) clears the rows | pending | pending |
+| R9-5 | R9 | Channels now | After several full-screen sessions on one channel at the same time of day: Home "Your Channels Now" and Live TV "Your channels now" / "Most watched" appear; previews do not count | pending | pending |
+| R10-1 | R10 | Export | Settings > Personal > Create transfer code: the code shows in readable groups; record its length for a typical profile | pending | pending |
+| R10-2 | R10 | Typing | Type that code on a second TV (or profile) with the remote keyboard; a mistyped character is refused with a clear message; record the time it took | pending | pending |
+| R10-3 | R10 | Gzip codes | On a Chromium 80+ TV (webOS 22+, Tizen 2022+) the code is shorter (gzip); an older TV refuses a gzip code with the "made on a newer TV" message | pending | pending |
+| R10-4 | R10 | Import | Preview lists what will be added; Kids profile import adds only Kids titles and asks for the PIN when set | pending | pending |
+| R11-1 | R11 | Screen reader | webOS Audio Guidance / Tizen Voice Guide on, Settings > Display > Read focused item on: focused cards, rail entries and dialogs are read once per stop, in English and Arabic | pending | pending |
+| R11-2 | R11 | Reduce motion | Settings > Display > Reduce motion: no zoom, no slide, no spotlight rotation, no crossfade; "On (TV setting)" appears when the TV reports prefers-reduced-motion (Chromium 74+ engines only) | pending | pending |
+| R11-3 | R11 | Dialogs | Dialog titles and items are read when a dialog opens; Back closes it | pending | pending |
+| R11-4 | R11 | Background updates | A catalog refresh or guide reload while browsing keeps the focus on the same card | pending | pending |
+| FR-1 | Final | Start | webOS 3.x (Chromium 38) TV: the app starts at all (a duplicate string key used to stop js/ui/i18n.js from loading on ES5-strict engines) | pending | n/a |
+| FR-2 | Final | Offline | Turn Wi-Fi off, press Home, turn Wi-Fi on, return to the app: channels play again without restarting the app | pending | pending |
+| FR-3 | Final | Lazy modules | Settings > Health Center and Settings > Personal > transfer codes open on first use without a visible delay | pending | pending |
+| FR-4 | Final | Restore | Settings > Personal > Restore settings from code with High contrast / Reduce motion / subtitle look: applied at once, no restart | pending | pending |
+| FR-5 | Final | Saved version groups | Provider that lists several versions of each film: record start time to Home on the first start after a refresh and on the next start from the saved catalog (the second reuses the saved groups) | pending | pending |
+| FR-6 | Final | Idle jobs | Play a channel full screen right after a catalog or guide load: no stutter while background work (alternatives, guide statistics, indexes) waits for the player to close | pending | pending |
 
 ## Automated evidence available today (not device evidence)
 
-- `npm run test:all`: unit and integration tests for parsing, Xtream, guide, catalog, library,
-  sources, player engine, i18n and an ES5 compatibility scan.
-- Desktop Chromium run-through with WebM test media (movie resume, restart persistence, next
-  episode, error state, preview reuse). Desktop Chromium does not play HLS/TS, so live formats are
-  untested there.
-- `test/e2e/r4.js [en|ar]` (desktop Chromium, WebM only, emulated offline): offline wait and
-  recovery in the player and the Live TV preview, capped wait error, switch source, stream info
-  (320×180 WebM), SRT → WebVTT and cue timing shifts, playback and subtitle settings that persist,
-  error box for a file the browser refuses.
-- `test/e2e/r8.js [en|ar]` (desktop Chromium): Health Center sections, remote reach of every row and
-  button, Refresh guide / Refresh now / Clear diagnostics, a gzip guide decompressed with
-  DecompressionStream, and a report (on screen and downloaded) that contains no fixture path,
-  host:port, login, source name or title.
-- `test/e2e/r5.js [en|ar]` (desktop Chromium): search typo / Arabic / transliteration, versions chooser,
-  collections, sort & filter.
-- `test/e2e/r6.js [en|ar]` (desktop Chromium): Home spotlight, quality tags, next-episode action, themes, focus
-  ring, player hints, RTL.
-- `test/e2e/r7.js [en|ar]` (desktop Chromium, WebM): Live options, custom groups, Switch source, M3U catch-up URL
-  building, Sports Center.
-- `test/e2e/r9.js [en|ar]` (desktop Chromium): personalization rows, private session, reset.
-- `test/e2e/r10.js [en|ar]` (desktop Chromium): transfer code export, typed and pasted import, Kids rules, gzip.
-- `test/e2e/r11.js [en|ar]` (desktop Chromium): live region, dialog roles, focus kept after refresh, Reduce motion.
-- `test/e2e/final.js [en|ar]` (desktop Chromium): the final review fixes (played version as group card, Sports
-  focus after Remind me, offline flag resync, settings restore applied at once, High contrast marker in Arabic,
-  TMDB key keyboard, lazy modules).
+- `npm run test:all`: 33 unit and integration test files (176 node:test tests) for parsing, Xtream, guide,
+  catalog, versions, library, sources, player engine, subtitles, capabilities, Health, transfer codes,
+  channels, catch-up, Sports, recommendations, accessibility, lazy loading, i18n parity and an ES5 scan
+  (acorn ES5 parse when installed, duplicate string keys always).
+- Desktop Chromium (Playwright) with WebM/MP4 fixtures, every suite in `test/e2e/README.md`: walkthrough en/ar,
+  playback, review-fixes, council-r1, and council-r2, council-r3, r4, r8, r5, r9, r7, r6, r10, r11, final in en
+  and ar (27 runs, all exit 0 on 2026-12-15). Desktop Chromium does not play HLS/TS, has no AVPlay, no TV remote,
+  no TV screen reader and a much faster CPU, so these runs say nothing about the rows above.
+- `npm run bench` (Node, server CPU) and `test/e2e/perf-dom.js`, `r6-perf.js`, `zap-perf.js` (desktop Chromium):
+  timings for comparison between versions, not TV timings.
