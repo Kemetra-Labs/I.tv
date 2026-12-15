@@ -142,6 +142,7 @@
     app.zone = 'content';
     s.enter(s.params, !!isBack);
     renderRail();
+    if (app.isPrivate()) syncPrivateBadge();
   }
 
   // go(name, params): push a screen. Root destinations replace the stack (one level, like a TV app),
@@ -263,8 +264,92 @@
     if (item.unavailable) { app.toast(t('detail.unavailable')); return; }
     if (item.kind === 'live') return app.play(item, opts);
     if (item.kind === 'episode') return app.play(item, opts);
-    app.go('detail', { item: item });
+    // A card standing for a group of versions (grids, rows, search: one card per group) opens the version
+    // chosen last time (when it is still visible). A card that already is one exact version opens that
+    // version: Continue Watching (direct, the copy with the resume point), lists kept by id (favorites,
+    // My List, history, the viewer's collections; opts.exact) and grids filtered by resolution (exact).
+    var exact = opts && (opts.exact || opts.direct);
+    app.go('detail', { item: exact ? item : app.versionFor(item) });
   };
+
+  /* Quality versions (round 5): the catalog groups them; the choice is remembered per group. */
+  app.versionsOf = function (item) {
+    var h = app.hidden();
+    return app.catalog.variantsOf(item).filter(function (v) { return !app.isBlocked(v, h); });
+  };
+  app.versionFor = function (item) {
+    if (!item || !item._g) return item;
+    var id = app.lib.versionFor(item._g);
+    if (!id || id === item.id) return item;
+    var v = app.catalog.get(id);
+    return v && v._g === item._g && !app.isBlocked(v) ? v : item;
+  };
+  // Grids and rows: one card per group (after hidden titles are filtered out).
+  app.collapse = function (list) { return app.catalog.collapse(list); };
+
+  /* TMDB metadata (round 5): optional, off by default, the user's own key, kept on this TV only
+     ('tmdb' in the store, outside every profile and outside the settings backup code). */
+  app.tmdbConf = function () { var c = app.store.get('tmdb', null); return c && typeof c === 'object' ? { on: !!c.on, key: String(c.key || '') } : { on: false, key: '' }; };
+  app.setTmdbConf = function (c) { app.store.set('tmdb', { on: !!c.on, key: String(c.key || '') }); app._tmdb = null; };
+  // TMDB answers live in the IndexedDB cache; their keys are listed (newest last, at most TMDB_KEEP) so
+  // Settings can clear them and the oldest answers leave first.
+  var TMDB_KEEP = 1000;
+  var tmdbCache = {
+    get: function (k, cb) { app.cache.get(k, cb); },
+    set: function (k, v, cb) {
+      // A private session keeps no trace: neither the answer nor its key (which names the title) is saved.
+      if (app.isPrivate()) { if (cb) cb(null); return; }
+      app.cache.set(k, v, cb);
+      var keys = app.store.get('tmdbKeys', []) || [];
+      var i = keys.indexOf(k);
+      if (i >= 0) keys.splice(i, 1);
+      keys.push(k);
+      while (keys.length > TMDB_KEEP) app.cache.remove(keys.shift());
+      app.store.set('tmdbKeys', keys);
+    }
+  };
+  function tmdbClient() {
+    var c = app.tmdbConf();
+    if (!c.on || !c.key || !ITV.tmdb) return null;
+    if (!app._tmdb || app._tmdb.key !== c.key) app._tmdb = new ITV.tmdb.Client({ key: c.key, cache: tmdbCache, lang: I18N.current() === 'ar' ? 'ar' : 'en-US' });
+    return app._tmdb;
+  }
+  app.tmdbState = function () { var cl = tmdbClient(); return cl ? cl.state() : 'off'; };
+  // Fills only what the provider left empty, for a title being opened. done(changed).
+  // In a private session only answers already saved are used: nothing is sent and nothing is written
+  // (the answer cache and its key list would show which titles were opened).
+  app.enrich = function (item, done) {
+    var cl = tmdbClient();
+    if (!cl || !item || (item.kind !== 'movie' && item.kind !== 'series') || item._tmdbDone) return;
+    var p = ITV.titles.parse(item.title);
+    item._tmdbDone = true;
+    cl.lookup({ kind: item.kind, title: p.base || item.title, year: p.year || item.year || 0 }, function (err, data) {
+      // Every failure but a title TMDB cannot be asked about is tried again on the next visit: a network
+      // failure, a dropped request, a 429 pause (lookup answers 'rate' until it ends), a refused key
+      // (until the key is fixed) and a private session (not asked at all).
+      if (err) { if (err.code !== 'bad') item._tmdbDone = false; return; }
+      var tid = item.tmdb || item.tmdbId, coll = item.tmdbCollection;
+      var filled = ITV.tmdb.fill(item, data);
+      // TMDB ids and collections arrive after the recommendation index was built: add this title to it.
+      if (((item.tmdb || item.tmdbId) !== tid || item.tmdbCollection !== coll) && app.catalog.get(item.id) === item) ITV.recommend.indexLate(app.catalog, item);
+      if (done) done(filled.length > 0);
+    }, { cacheOnly: app.isPrivate() });
+  };
+
+  // The search word index is built in small slices while nothing else runs, so the first search with
+  // a typo does not pause the TV (about 85 ms at 100,000 titles on a desktop CPU, far more on a TV).
+  var prepTimer = null;
+  function prepareSearch() {
+    var c = app.catalog;
+    clearTimeout(prepTimer);
+    var step = function () {
+      if (app.catalog !== c) return;
+      var top = app.top();
+      if (top && top.name === 'player') { prepTimer = setTimeout(step, 10000); return; }
+      if (!c.prepareSearch(3000)) prepTimer = setTimeout(step, 60);
+    };
+    prepTimer = setTimeout(step, 3000);
+  }
 
   /* Catch-up (Xtream archive only, and only when the channel advertises it). */
   // Fingerprint of what a source's stream URLs are built from (never stored or shown).
@@ -405,6 +490,158 @@
   // Live channels the user can see: zapping and number entry never reach hidden or adult ones.
   app.visibleLive = function () { var h = app.hidden(); return app.catalog.kinds.live.filter(function (c) { return !ITV.catalog.isHidden(c, h); }); };
 
+  /* ---------------- personalization (round 9) ---------------- */
+  // Local, explainable rows for Home, the detail page and Live TV. Computed when a screen asks (Home or
+  // a detail page being entered, never during full-screen playback) and cached per catalog, library
+  // change count, visibility rules and time-of-day bucket; nothing here is sent anywhere.
+  var REC = ITV.recommend, CS = ITV.chanstats, PERSONAL_TTL = 10 * 60000;
+  var personalCache = { cat: null, rev: -1, sig: '', bucket: -1, at: 0, val: null };
+  app.recOk = function (h) { h = h || app.hidden(); return function (it) { return !!it && !it.unavailable && !app.isBlocked(it, h); }; };
+  app.personal = function () {
+    var h = app.hidden(), sig = JSON.stringify(h), now = Date.now(), b = CS.bucketOf(now), L = app.lib, C = app.catalog;
+    var pc = personalCache;
+    if (pc.val && pc.cat === C && pc.rev === L.rev && pc.sig === sig && pc.bucket === b && now - pc.at < PERSONAL_TTL) return pc.val;
+    var t0 = Date.now(), ok = app.recOk(h), val = { because: [], genres: [], series: [], channelsNow: [], pending: false };
+    try {
+      if (C.count()) {
+        // Similar titles and genres need the catalog's index, built in idle slices; until it is ready
+        // those rows wait (Home refreshes when it is), so opening Home never stalls on a big catalog.
+        if (REC.ready(C)) {
+          var ci = REC.collectionsInfo(C, L.collections());
+          val.because = REC.because(C, L, { max: 2, limit: 20, ok: ok, userColl: ci.userColl, userLists: ci.userLists });
+          val.genres = REC.genres(C, L, { limit: 8, ok: ok, now: now });
+        } else if (L.history().length || L.favoriteIds().length || L.watchlistIds().length) { val.pending = true; prepareRecs(0); }
+        val.series = REC.seriesActivity(C, L, { ok: ok, limit: 20 });
+        val.channelsNow = app.channelsNow(h, now);
+      }
+    } catch (e) { /* a recommendation must never break Home */ }
+    val.ms = Date.now() - t0;
+    app.perf = app.perf || {};
+    app.perf.personalMs = val.ms;
+    personalCache = { cat: C, rev: L.rev, sig: sig, bucket: b, at: now, val: val };
+    return val;
+  };
+  // Channels this profile watches at this time of day: [{item, why: {bucket, minutes}}].
+  app.channelsNow = function (h, now) {
+    h = h || app.hidden(); now = now || Date.now();
+    var C = app.catalog;
+    return CS.now(app.lib.channelStats(), now, { limit: 20, ok: function (id) { var ch = C.get(id); return !!ch && ch.kind === 'live' && !app.isBlocked(ch, h); } })
+      .map(function (e) { return { item: C.get(e.id), why: CS.reason(e) }; });
+  };
+  // Live TV "Most watched": channels by watch time (all times of day).
+  app.channelsMost = function (h) {
+    h = h || app.hidden();
+    var C = app.catalog;
+    return CS.most(app.lib.channelStats(), Date.now(), { ok: function (id) { var ch = C.get(id); return !!ch && ch.kind === 'live' && !app.isBlocked(ch, h); } })
+      .map(function (e) { return { item: C.get(e.id), why: CS.reason(e) }; });
+  };
+  // "You often watch this in the evening" for a channel, or '' without enough watching.
+  app.channelWhy = function (ch) {
+    if (!ch) return '';
+    var list = CS.entries(app.lib.channelStats(), Date.now());
+    for (var i = 0; i < list.length; i++) if (list[i].id === ch.id && list[i].total >= 3) {
+      var r = CS.reason(list[i]);
+      return r.bucket ? t('why.chBucket.' + r.bucket) : t('why.chOften');
+    }
+    return '';
+  };
+  // Titles like `item` for its "More like this" page: [{item, why}].
+  app.similarTo = function (item, limit) {
+    if (!item) return [];
+    var ci = REC.collectionsInfo(app.catalog, app.lib.collections());
+    try { return REC.similar(app.catalog, item, { ok: app.recOk(), limit: limit || 30, userColl: ci.userColl, userLists: ci.userLists }); } catch (e) { return []; }
+  };
+  // Explanation of a pick, from its strongest reasons ("Same genre: Drama · Directed by …").
+  app.whyText = function (why) {
+    var parts = [];
+    for (var i = 0; i < (why || []).length && parts.length < 2; i++) {
+      var w = why[i];
+      if (w.k === 'year' && parts.length) continue; // a close year only explains when nothing stronger does
+      parts.push(t('why.' + w.k, { v: w.v }));
+    }
+    return parts.join('  ·  ');
+  };
+
+  // The recommendation index is built in slices while nothing plays full screen (like the search index).
+  // A pending step belongs to one catalog (recCat): a new catalog (refresh after a cache restore, the
+  // full list after a partial one) replaces it, so its index is always built.
+  var recTimer = null, recCat = null, recWaiters = [];
+  function prepareRecs(delay) {
+    var c = app.catalog;
+    if (REC.ready(c)) { recsReady(c); return; }
+    if (recTimer && delay && recCat === c) return;
+    clearTimeout(recTimer);
+    recCat = c;
+    var step = function () {
+      recTimer = null;
+      if (app.catalog !== c) return;
+      if (REC.ready(c)) { recsReady(c); return; }
+      var top = app.top();
+      if (top && top.name === 'player') { recTimer = setTimeout(step, 10000); return; }
+      if (!REC.prepare(c, 1500)) { recTimer = setTimeout(step, 60); return; }
+      recsReady(c);
+    };
+    recTimer = setTimeout(step, delay || 0);
+  }
+  function recsReady(c) {
+    // Ready: rows that were waiting for it appear (only the screen on view rebuilds).
+    if (personalCache.val && personalCache.val.pending) { personalCache.val = null; refreshScreens(); }
+    var w = recWaiters; recWaiters = [];
+    for (var i = 0; i < w.length; i++) if (w[i].c === c) { try { w[i].fn(); } catch (e) { /* a waiting screen must not stop the others */ } }
+  }
+  app.prepareRecs = prepareRecs;
+  app.recsReady = function () { return REC.ready(app.catalog); };
+  // fn() once the similarity index of the current catalog is complete; starts its idle build now
+  // (slices, never one long pause). Used by the detail page to add "More like this" when it can.
+  // A later call with the same key replaces the earlier one (a screen waits once).
+  app.whenRecsReady = function (fn, key) {
+    var c = app.catalog;
+    if (REC.ready(c)) { fn(); return; }
+    recWaiters = recWaiters.filter(function (w) { return w.c === c && (!key || w.key !== key); });
+    recWaiters.push({ c: c, fn: fn, key: key || '' });
+    prepareRecs(0);
+  };
+
+  // One minute of live watching is added per minute while a channel plays full screen (or in the
+  // guide's corner window). Previews while browsing do not count. Nothing is added in a private session.
+  app.chanTick = function () {
+    var E = app.engine, top = app.top(), it = E && E.item;
+    if (!it || E.state !== 'playing' || !top || (top.name !== 'player' && top.name !== 'guide')) return false;
+    var ch = it.kind === 'live' ? it : it.liveOf && it.liveOf.kind === 'live' ? it.liveOf : null; // live pause/rewind counts for its channel
+    if (!ch) return false;
+    return app.lib.addChannelMinutes(ch.id, 1, Date.now());
+  };
+
+  // Private session: while on, nothing is added to history, progress, channel time or recommendations.
+  // Kept in memory only: it ends when turned off or when the app restarts (switching profile restarts).
+  app.isPrivate = function () { return !!(app.lib && app.lib.privateSession); };
+  app.setPrivate = function (on) {
+    if (on) app.lib.flush(); // what was watched before stays; nothing after this is kept
+    app.lib.setPrivate(on);
+    syncPrivateBadge();
+    app.toast(t(on ? 'private.on' : 'private.off'), 4000);
+    refreshScreens();
+  };
+  function syncPrivateBadge() {
+    var el = $('privBadge');
+    if (!el) {
+      el = D.h('div', 'priv-badge hidden', t('private.badge'));
+      el.id = 'privBadge';
+      document.body.appendChild(el);
+    }
+    var top = app.top();
+    // Over full-screen video the badge would cover the picture: the player shows it in its own controls.
+    el.className = 'priv-badge' + (app.isPrivate() && !(top && top.name === 'player') ? '' : ' hidden');
+  }
+  app.syncPrivateBadge = syncPrivateBadge;
+  // Settings > Reset recommendations: clears the signals (and, when asked, history and Continue Watching).
+  app.resetRecommendations = function (alsoHistory) {
+    app.lib.resetRecommendations(alsoHistory);
+    personalCache.val = null;
+    app.toast(t(alsoHistory ? 'recs.resetAll' : 'recs.resetDone'));
+    refreshScreens();
+  };
+
   /* ---------------- data loading ---------------- */
 
   function saveSources() { app.store.set('sources', app.sources); }
@@ -426,6 +663,8 @@
     if (app.lib.channelNumberCount()) app.catalog.renumber(app.lib.data.chnum);
     app.perf = { catalogMs: Date.now() - t0, items: app.catalog.count() };
     migrateV1();
+    prepareSearch();
+    prepareRecs(4000);
   }
 
   // v1.0 stored favorites/recent channels by stream URL. Map them to stable ids once.
@@ -793,6 +1032,7 @@
     app.profile = PROF.get(app.store, app.store.get('profileId', plist[0].id)) || plist[0];
     app.lib = new ITV.library.Library(app.store, app.profile.id);
     I18N.setLang(app.lib.pref('lang') || I18N.detect());
+    D.cleanTitles = !!app.lib.pref('cleanTitles');
     document.body.className = 'platform-' + P.name;
 
     // Retry count and start timeout come from Settings > Playback; the engine validates them again.
@@ -836,6 +1076,7 @@
     tickClock();
     setInterval(checkReminders, 20000);
     setInterval(checkIdle, 30000);
+    setInterval(app.chanTick, 60000);
     document.addEventListener('mousemove', function () { app.lastInput = Date.now(); });
     app.applyTextSize();
     setInterval(upkeep, 15 * 60000);

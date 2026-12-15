@@ -96,6 +96,8 @@
         var nn = app.guide.nowNext(it);
         sub = nn.now ? nn.now.title + '  ' + U.timeRange(nn.now.start, nn.now.stop) + (nn.next ? '   ·   ' + t('live.next') + ': ' + nn.next.title : '') : (it.group || '');
       } else sub = [it.year || '', it.group || ''].filter(Boolean).join(' · ');
+      // Private session (round 9): the controls say so, since the corner badge stays off the video.
+      if (app.isPrivate && app.isPrivate()) sub = t('private.badge') + (sub ? '   ·   ' + sub : '');
       subEl.textContent = sub; D.dirAuto(subEl, sub);
       updateSource();
     }

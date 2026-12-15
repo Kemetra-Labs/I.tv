@@ -1,0 +1,27 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="r9news" group-title="News",News One
+http://localhost:8099/fx/clip.webm?c=1
+#EXTINF:-1 tvg-id="r9sport" group-title="Sports",Sport Two
+http://localhost:8099/fx/clip.webm?c=2
+#EXTINF:-1 tvg-id="r9kids" group-title="Kids",Kids Toon
+http://localhost:8099/fx/clip.webm?c=3
+#EXTINF:-1 group-title="Films",Heat (1995)
+http://localhost:8099/fx/movie/u/p/1.webm?m=1
+#EXTINF:-1 group-title="Films",Collateral (2004)
+http://localhost:8099/fx/movie/u/p/1.webm?m=2
+#EXTINF:-1 group-title="Films",Ronin (1998)
+http://localhost:8099/fx/movie/u/p/1.webm?m=3
+#EXTINF:-1 group-title="Classics",Thief (1981)
+http://localhost:8099/fx/movie/u/p/1.webm?m=4
+#EXTINF:-1 group-title="Classics",Casablanca (1942)
+http://localhost:8099/fx/movie/u/p/1.webm?m=5
+#EXTINF:-1 group-title="Secret",Hidden Heist (1996)
+http://localhost:8099/fx/movie/u/p/1.webm?m=6
+#EXTINF:-1 group-title="Kids Movies",Cartoon Fun (2001)
+http://localhost:8099/fx/movie/u/p/1.webm?m=7
+#EXTINF:-1 group-title="Shows",Demo Show S01E01
+http://localhost:8099/fx/series/u/p/11.webm?s=1
+#EXTINF:-1 group-title="Shows",Demo Show S01E02
+http://localhost:8099/fx/series/u/p/12.webm?s=2
+#EXTINF:-1 group-title="Shows",Demo Show S01E03
+http://localhost:8099/fx/series/u/p/12.webm?s=3

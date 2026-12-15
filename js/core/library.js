@@ -7,6 +7,7 @@
   'use strict';
   var isNode = typeof module !== 'undefined' && module.exports;
   var U = isNode ? require('./util.js') : root.ITV.util;
+  var CS = isNode ? require('./chanstats.js') : root.ITV.chanstats;
 
   var FLUSH_MS = 10000;
   var MIN_RESUME_SEC = 15;       // below this we start from the beginning
@@ -18,6 +19,8 @@
     lang: '', audioLang: '', subLang: '', subtitles: 'auto', autoNext: true, autoNextSec: 10, preview: true,
     refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home', pinHash: '', homeHidden: '',
     textSize: 'normal', saverMin: 10, stillHours: 4, tipsSeen: false,
+    // Round 5: show titles without tags ("Clean titles"), match Arabic and Latin spellings in Search.
+    cleanTitles: false, searchTranslit: false,
     // Playback reliability (round 4). Defaults equal the engine's previous fixed values.
     liveRetries: 5, startTimeoutSec: 20,
     // Subtitle look (see js/player/subs.js); the defaults are the look I.tv always had.
@@ -25,6 +28,21 @@
   };
   // Choices offered in Settings > Playback; anything else (old or hand-edited data) means the default.
   var RETRY_CHOICES = [3, 5, 8], START_TIMEOUT_CHOICES = [10, 20, 30, 45];
+
+  var COLLECTIONS_MAX = 20, COLLECTION_ITEMS_MAX = 500, COLLECTION_NAME_MAX = 30, VERSIONS_MAX = 500;
+  function plainMap(v) { return v && typeof v === 'object' && Object.prototype.toString.call(v) !== '[object Array]' ? v : {}; }
+  // Saved collections are checked on load: anything malformed is dropped, limits are enforced.
+  function cleanCollections(v) {
+    var out = [];
+    if (Object.prototype.toString.call(v) !== '[object Array]') return out;
+    for (var i = 0; i < v.length && out.length < COLLECTIONS_MAX; i++) {
+      var c = v[i];
+      if (!c || typeof c.id !== 'string' || typeof c.name !== 'string') continue;
+      var ids = Object.prototype.toString.call(c.ids) === '[object Array]' ? c.ids.filter(function (x) { return typeof x === 'string'; }).slice(0, COLLECTION_ITEMS_MAX) : [];
+      out.push({ id: c.id, name: c.name.slice(0, COLLECTION_NAME_MAX), ids: ids, ts: +c.ts || 0 });
+    }
+    return out;
+  }
 
   function Library(store, profileId) {
     this.store = store;
@@ -39,14 +57,23 @@
       hidden: store.get(this.ns + 'hidden', {}),
       reminders: store.get(this.ns + 'reminders', {}),
       chnum: store.get(this.ns + 'chnum', {}),
+      // Round 5. Old saved data has neither key: both start empty.
+      collections: cleanCollections(store.get(this.ns + 'collections', [])),
+      versions: plainMap(store.get(this.ns + 'versions', {})),
+      // Round 9. Channel watch time by time of day, and when recommendations were last reset.
+      chstats: CS.clean(store.get(this.ns + 'chstats', null)),
+      recs: plainMap(store.get(this.ns + 'recs', {})),
       prefs: U.extend({}, DEFAULT_PREFS, store.get(this.ns + 'prefs', {}))
     };
     this.dirty = {};
     this.timer = null;
+    this.rev = 0;               // bumped on every change: derived lists (recommendations) are cached per rev
+    this.privateSession = false; // round 9: while on, nothing is added to history, progress or channel stats
   }
 
   Library.prototype.touch = function (key, immediate) {
     this.dirty[key] = true;
+    this.rev++;
     if (immediate) return this.flush();
     var self = this;
     if (!this.timer) this.timer = setTimeout(function () { self.flush(); }, FLUSH_MS);
@@ -96,6 +123,7 @@
 
   // item: catalog item (movie or episode). Live items are ignored: they have no resumable position.
   Library.prototype.saveProgress = function (item, posSec, durSec, immediate) {
+    if (this.privateSession) return; // private session: no progress, and nothing marked watched by playing
     if (!item || (item.kind !== 'movie' && item.kind !== 'episode')) return;
     if (!(durSec > 0) || !isFinite(durSec)) return; // non-seekable / unknown length
     if (isDone(posSec, durSec)) { this.markWatched(item, true); return; }
@@ -132,6 +160,7 @@
     this.touch('watched', true); this.touch('progress', true);
   };
   Library.prototype.isWatched = function (id) { return !!this.data.watched[id]; };
+  Library.prototype.watchedAt = function (id) { return this.data.watched[id] || 0; };
 
   // Continue watching: newest first, one entry per series (its most recent episode).
   Library.prototype.continueWatching = function () {
@@ -150,8 +179,16 @@
   /* ---------- history ---------- */
   Library.prototype.addHistory = function (item) {
     if (!item) return;
+    if (this.privateSession) {
+      // Not saved anywhere: only "previous channel" (Red / PRE-CH) keeps working during the session.
+      if (item.kind === 'live') this.privLive = [item.id].concat((this.privLive || []).filter(function (x) { return x !== item.id; })).slice(0, RECENT_LIVE_MAX);
+      return;
+    }
     var h = this.data.history.filter(function (x) { return x.id !== item.id; });
-    h.unshift({ id: item.id, kind: item.kind, ts: Date.now(), group: item.group || '', seriesId: item.seriesId || '' });
+    var e = { id: item.id, kind: item.kind, ts: Date.now(), group: item.group || '', seriesId: item.seriesId || '' };
+    // Episode numbers (round 9) let "Up next" name the episode of a series whose list is not loaded yet.
+    if (item.kind === 'episode' && item.season) { e.season = item.season; e.episode = item.episode || 0; }
+    h.unshift(e);
     this.data.history = h.slice(0, HISTORY_MAX);
     this.touch('history');
     if (item.kind === 'live') {
@@ -162,13 +199,35 @@
   Library.prototype.recentLiveIds = function () { return this.data.recentLive.slice(); };
   Library.prototype.history = function () { return this.data.history.slice(); };
   Library.prototype.clearHistory = function () {
-    this.data.history = []; this.data.recentLive = [];
-    this.touch('history', true); this.touch('recentLive', true);
+    this.data.history = []; this.data.recentLive = []; this.data.chstats = CS.empty();
+    this.touch('history', true); this.touch('recentLive', true); this.touch('chstats', true);
+  };
+
+  /* ---------- round 9: channel watch time, private session, recommendation reset ---------- */
+  // Minutes of live watching (the app adds one per minute of full-screen playback).
+  Library.prototype.addChannelMinutes = function (chId, minutes, now) {
+    if (this.privateSession || !chId) return false;
+    CS.add(this.data.chstats, String(chId), minutes, now || Date.now());
+    this.touch('chstats');
+    return true;
+  };
+  Library.prototype.channelStats = function () { return this.data.chstats; };
+  // Private session: kept in memory only, so it ends when turned off or when the app restarts.
+  Library.prototype.setPrivate = function (on) { this.privateSession = !!on; this.privLive = null; this.rev++; };
+  // Signals the recommender reads are those after this time (history, watched, favorites, list).
+  Library.prototype.recsResetAt = function () { return +this.data.recs.resetAt || 0; };
+  // Clears what the recommendations learn from. Favorites, My List, progress and history stay unless
+  // alsoHistory (then history and Continue Watching are cleared too, as Settings > Clear history does).
+  Library.prototype.resetRecommendations = function (alsoHistory) {
+    this.data.recs = { resetAt: stamp() };
+    this.data.chstats = CS.empty();
+    this.touch('recs', true); this.touch('chstats', true);
+    if (alsoHistory) { this.clearHistory(); this.data.progress = {}; this.touch('progress', true); }
   };
 
   // The channel watched before the current one (recentLive[0] is the current or last one).
   Library.prototype.previousLiveId = function (currentId) {
-    var r = this.data.recentLive;
+    var r = this.privateSession && this.privLive ? this.privLive.concat(this.data.recentLive) : this.data.recentLive;
     for (var i = 0; i < r.length; i++) if (r[i] !== currentId) return r[i];
     return null;
   };
@@ -229,7 +288,8 @@
 
   /* ---------- profiles ---------- */
   // [{id, name, kids}] for the whole TV; each profile keeps its own library under 'p.<id>.'.
-  var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum'];
+  var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum',
+    'collections', 'versions', 'chstats', 'recs'];
   var profiles = {
     MAX: PROFILES_MAX,
     list: function (store) {
@@ -290,6 +350,62 @@
   Library.prototype.channelNumberCount = function () { var n = 0; for (var k in this.data.chnum) if (this.data.chnum.hasOwnProperty(k)) n++; return n; };
 
   Library.prototype.reminderCount = function () { var n = 0; for (var k in this.data.reminders) if (this.data.reminders.hasOwnProperty(k)) n++; return n; };
+
+  /* ---------- custom collections (per profile) ---------- */
+  // [{id, name, ids: [content ids, newest first], ts}]. Provider categories are never touched.
+  function collName(name) { return String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, COLLECTION_NAME_MAX); }
+  Library.prototype.collections = function () { return this.data.collections.slice(); };
+  Library.prototype.collection = function (id) {
+    for (var i = 0; i < this.data.collections.length; i++) if (this.data.collections[i].id === id) return this.data.collections[i];
+    return null;
+  };
+  // Returns the new collection, or null (empty name, or the limit is reached).
+  Library.prototype.createCollection = function (name) {
+    name = collName(name);
+    if (!name || this.data.collections.length >= COLLECTIONS_MAX) return null;
+    var c = { id: 'c' + U.hash(name + '|' + stamp()).slice(0, 7), name: name, ids: [], ts: stamp() };
+    while (this.collection(c.id)) c.id += 'x';
+    this.data.collections.push(c);
+    this.touch('collections', true);
+    return c;
+  };
+  Library.prototype.renameCollection = function (id, name) {
+    var c = this.collection(id); name = collName(name);
+    if (!c || !name) return false;
+    c.name = name; this.touch('collections', true);
+    return true;
+  };
+  Library.prototype.deleteCollection = function (id) {
+    var n = this.data.collections.length;
+    this.data.collections = this.data.collections.filter(function (c) { return c.id !== id; });
+    if (this.data.collections.length === n) return false;
+    this.touch('collections', true);
+    return true;
+  };
+  Library.prototype.inCollection = function (id, itemId) { var c = this.collection(id); return !!c && c.ids.indexOf(itemId) >= 0; };
+  // Adds or removes; returns true when the title is now in the collection (false when full).
+  Library.prototype.toggleInCollection = function (id, itemId) {
+    var c = this.collection(id);
+    if (!c || !itemId) return false;
+    var i = c.ids.indexOf(itemId);
+    if (i >= 0) { c.ids.splice(i, 1); this.touch('collections', true); return false; }
+    if (c.ids.length >= COLLECTION_ITEMS_MAX) return false;
+    c.ids.unshift(String(itemId)); c.ts = stamp();
+    this.touch('collections', true);
+    return true;
+  };
+  Library.prototype.collectionsOf = function (itemId) { return this.data.collections.filter(function (c) { return c.ids.indexOf(itemId) >= 0; }); };
+
+  /* ---------- chosen version per title group ---------- */
+  Library.prototype.versionFor = function (groupId) { return Object.prototype.hasOwnProperty.call(this.data.versions, groupId) ? this.data.versions[groupId] : ''; };
+  Library.prototype.setVersion = function (groupId, itemId) {
+    var v = this.data.versions;
+    delete v[groupId];
+    v[groupId] = String(itemId);
+    var keys = Object.keys(v); // insertion order: the oldest choices go first
+    for (var i = 0; i < keys.length - VERSIONS_MAX; i++) delete v[keys[i]];
+    this.touch('versions', true);
+  };
 
   /* ---------- prefs ---------- */
   Library.prototype.pref = function (k) { return this.data.prefs[k]; };
@@ -353,7 +469,8 @@
     return changed;
   };
 
-  var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS, profiles: profiles, RETRY_CHOICES: RETRY_CHOICES, START_TIMEOUT_CHOICES: START_TIMEOUT_CHOICES };
+  var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS, profiles: profiles, RETRY_CHOICES: RETRY_CHOICES, START_TIMEOUT_CHOICES: START_TIMEOUT_CHOICES,
+    COLLECTIONS_MAX: COLLECTIONS_MAX, COLLECTION_ITEMS_MAX: COLLECTION_ITEMS_MAX, COLLECTION_NAME_MAX: COLLECTION_NAME_MAX, PROFILE_KEYS: PROFILE_KEYS };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.library = api; }
 })(this);

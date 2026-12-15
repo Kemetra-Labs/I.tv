@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-15, branch `claude/project-thread-fcume5` (round 8: performance and Health Center; round 4: playback reliability)._
+_Last updated: 2026-12-15, branch `claude/project-thread-fcume5` (round 9: personalization; round 5: smart library; round 8: performance and Health Center; round 4: playback reliability)._
 
 ## Objective
 
@@ -16,7 +16,8 @@ dependencies, no backend.
 ```
 index.html ─ scripts in order: core → player → platform → ui → app
 js/core/      util · xtream (API client + normalizers) · xmltv (parser + Guide) · catalog (items, ids,
-              topics, search) · library (progress, favorites, watchlist, history, prefs) · recommend ·
+              topics, search) · chanstats (channel time by time of day) · library (progress, favorites,
+              watchlist, history, prefs) · recommend (local, explainable) ·
               sources (validation, loading, cache fallback, EPG)
 js/m3u.js     M3U parser (also detects HLS manifests)
 js/storage.js Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
@@ -80,6 +81,7 @@ Decisions:
 | Arabic + RTL | IMPLEMENTED AND VERIFIED in desktop Chromium | test/i18n.test.js, Arabic screenshots |
 | Onboarding, source forms, test connection, settings reset | IMPLEMENTED AND VERIFIED in desktop Chromium | |
 | Local recommendations (category affinity, explainable) | IMPLEMENTED | "Because you watch …" row; no AI |
+| Round 9 personalization (Because you watched, More like this, genres, Up next, channels now, private session) | IMPLEMENTED AND VERIFIED in desktop Chromium + Node | see "Round 9" below; TV speed DEVICE VALIDATION REQUIRED |
 | Local profiles | DEFERRED | library is already namespaced per profile |
 | Mobile companion / pairing | DEFERRED | not needed for core use |
 | webOS package (.ipk) | IMPLEMENTED AND VERIFIED (build) | `npm run package:webos` → 63 KB ipk; install DEVICE VALIDATION REQUIRED |
@@ -485,3 +487,136 @@ restore; e2e `test/e2e/r8.js [en|ar]`, `test/e2e/perf-dom.js`.
   ث / ملّي ث / كيلوبايت…); Arabic day counts with dual/plural forms; Refresh now hidden without sources.
 - e2e `test/e2e/r8.js` gained: units per language, guide kept with the guide host down, Reset wipes Health,
   no Refresh now without sources.
+
+## Round 5: smart library and metadata intelligence (2026-12-15)
+
+Status key as in the capability table. Nothing in this round was observed on a TV; every UI item below is
+IMPLEMENTED (desktop Chromium + Node evidence) and DEVICE VALIDATION REQUIRED for remote feel and speed.
+
+| Capability | Status | Evidence / notes |
+| --- | --- | --- |
+| Arabic search folds (ؤ→و, ئ→ي, hamza marks, Persian/Urdu letters, Arabic-Indic digits, optional ال) | IMPLEMENTED AND VERIFIED (Node + desktop) | Separate key `_s` (`titles.searchKey`); `U.normalize` and every id unchanged (test pins ids recorded from the old code) |
+| Typo tolerance | IMPLEMENTED AND VERIFIED (Node + desktop) | Bounded OSA distance (1 edit for 4–6 letters, 2 from 7, none under 4, never on digits); lazy word index built in idle slices; ranked after exact and prefix matches; runs only when exact matches are fewer than the limit |
+| Arabic ↔ Latin spelling | IMPLEMENTED, EXPERIMENTAL matching quality | Off by default (Settings > Library & metadata). Consonant skeletons in both scripts; results come last. Loose by design: short queries (<3 skeleton letters) are not matched |
+| Title parser (base, year, quality, codec, HDR, language tags) | IMPLEMENTED AND VERIFIED (Node) | `js/core/titles.js` `parse()`, pure; letter tags upper-case only so words such as "Subbed Feelings" stay titles |
+| Clean titles | IMPLEMENTED (option, off by default) | Movies and series only; ids, search and sorting use the provider title |
+| Quality version grouping | IMPLEMENTED AND VERIFIED (Node + desktop) | Only on evidence: same normalized base AND same year (both present), or the same provider TMDB id; same kind only; conflicting TMDB ids block a title merge. Every version keeps its id. One card per group in grids, rows and search; "Versions (n)" on the detail page; choice kept per group per profile (500 max) and used by Play; hidden/adult/Kids rules apply per version. Counts in Settings > Library and Health Center > App |
+| Custom collections | IMPLEMENTED AND VERIFIED (Node + desktop) | Per profile, 20 collections × 500 titles, names ≤30 chars. Create/add/remove from the detail page, rename/delete/remove from the red key on a collection row and from Settings. Rows on Home (can be hidden with the other Home rows) and My List |
+| Sort and filter in Movies / Series | IMPLEMENTED AND VERIFIED (desktop) | Visible "Sort & filter" control (Up from the top of the list or grid) and the red key. Only options the current category has data for: a filter needs ≥4 titles and ≥20 % of the list carrying the field and ≥2 values; sorts need ≥2 titles with the field |
+| TMDB enrichment | IMPLEMENTED, EXPERIMENTAL; DEVICE VALIDATION REQUIRED | Off by default; the user's own key (v3 key or v4 token), kept on this TV only (`itv.tmdb`, outside profiles and the settings backup code), masked once saved, PIN-guarded when a PIN is set. Sends only cleaned title + year + type; fills only empty fields; positive cache 30 days, negative 7 days (1000 answers max); ≤4 requests/s, queue 12; stops on 401 (Health warning), pauses on 429, offline keeps the provider data. XHR only. Attribution in Settings. Never reached the real API here (no network); tests mock XHR |
+| Intro / recap / credits skip | NOT SUPPORTED (investigated) | No source supplies markers: Xtream `get_vod_info`/`get_series_info` have none, M3U attributes have none, TMDB has none. Guessing (fixed offsets, audio fingerprinting) would be wrong or too heavy for these TVs, so nothing was built |
+
+Other changes: a text-entry dialog (`UI.prompt`, used for collection names and the TMDB key) with the app
+keyboard (Caps and Done keys) that also takes a physical keyboard. R/G/Y/B, Space and Backspace on a
+desktop or USB keyboard map to colour keys / play-pause / Back; inside the dialog they now type (a
+window-capture listener records the last key down). The Search screen's older keypress path still has
+the desktop-only quirk that R and B delete a letter (pre-existing, not changed). Xtream `tmdb` fields
+are read (digits only). Parsed title fields are saved with the catalog cache, so a cold restore does
+not parse again; old caches without them are parsed on load.
+
+### Performance (Node 22, server CPU, `npm run bench`; before = this round's baseline run)
+
+| Entries | Catalog build | Cold restore | Search Latin / Arabic median | Search Latin max | Typo median / max | Realistic-vocabulary typo median / max | Translit median / max (first call builds skeletons) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 50,000 | 88.9 → 105–129 ms | 126 → 134–165 ms | 1.1 / 0.96 → 0.97–1.1 / 0.9–1.05 ms | 2.58 → 1.5–2.8 ms | 1.9–2.4 / 11–20 ms | 4.0–4.6 / 8.7–10.9 ms | 2.5 / 35–41 ms |
+| 100,000 | 170 → 218–278 ms | 264 → 247–311 ms | 2.07 / 1.8 → 1.9–2.2 / 1.9–2.1 ms | 2.43 → 2.6–4.2 ms | 7.7–8.6 / 22–24 ms | 9.4–12.1 / 19–23 ms | 3.4–3.5 / 81–90 ms |
+
+The word index takes 12–18 ms (50k) / 33–42 ms (100k) and is built in idle slices of 3,000 titles from
+3 s after the catalog loads (paused while the player is open); if a search comes first it finishes the
+index then. Catalog build grew by the title parse and grouping (~+20–30 %); the 50k cache is now 9,810 KB
+(the earlier ledger figure was 9.2 MB; the baseline run's own figure was not kept). Old TVs are several times slower than this CPU, so the typo and transliteration passes, which run
+after the 300 ms typing debounce, are the ones to watch on a device.
+
+Validation (2026-12-15): `npm run test:all` 23 files pass (new: titles, catalog-r5, library-r5, tmdb; 25
+tests). Every e2e suite passes with no page errors: walkthrough en/ar, playback, review-fixes,
+council-r1, council-r2/r3/r4/r8 en/ar, and the new `test/e2e/r5.js` en/ar (fixture `test/e2e/r5.m3u`).
+The r4 run caught a Settings regression from this round (the About rows had moved into the new
+Library section); fixed, and r5 now checks both sections.
+
+## Round 9: personalization and local intelligence (2026-12-15)
+
+Local only: no network, no AI, every pick carries its reason. Everything is per profile (`p.<id>.chstats`,
+`p.<id>.recs`, both in `PROFILE_KEYS`, so removing a profile removes them) and every row and every item goes
+through the app's hidden filter (`app.recOk` = `!app.isBlocked(it, app.hidden())`: hidden categories, adult
+categories and flagged titles, Kids-only categories in a Kids profile), versions included (one card per
+group, hidden versions never stand in).
+
+| Capability | Status | Notes |
+| --- | --- | --- |
+| "Because you watched <title>" (1–2 Home rows) | IMPLEMENTED AND VERIFIED (Node + desktop) | Seeds: the latest movies/series (an episode stands for its series) finished, or watched ≥25 % / ≥20 min, after the last reset. Score: shared genres 2 each (max 3), director 3, lead cast 1.5 each (max 3), same provider category 1.5, year ±2 → 1 / ±5 → 0.5, TMDB collection 5, TMDB "similar" id 3, shared own collection 2; threshold 1.5. Hero shows the two strongest reasons. Watched / in-progress titles and the other row's titles are left out |
+| "More like this" | IMPLEMENTED AND VERIFIED (Node + desktop) | Detail-page button (only when there are results) → own screen: similar titles with reasons, "Same collection: …" (TMDB collection, only when enrichment found one) and "Also in <your collection>" |
+| Recommended genres | IMPLEMENTED AND VERIFIED (Node + desktop) | Chip row; weights: play 1, finished/substantial 2, × recency (1/(1+age/30 days)), favorites/My List +1; a chip needs ≥2 visible titles with that exact genre spelling; OK opens Movies or Series → All with the round-5 genre filter |
+| "Unfinished series" and "Up next" | IMPLEMENTED AND VERIFIED (Node + desktop, M3U series); Xtream lazy lists: IMPLEMENTED, verified in Node only | From progress entries and history (episode history entries now keep season/episode). Up next = series whose latest activity finished an episode; loaded lists show the next episode (OK plays it), unloaded Xtream lists show the series and OK opens its page with `playNext`, which loads the list and starts `seriesTarget` (as Continue Watching does). Fully watched series drop out |
+| Recently added | unchanged | only with provider timestamps |
+| Channel time by time of day | IMPLEMENTED AND VERIFIED (Node + desktop) | `js/core/chanstats.js`: one minute per minute of full-screen (or guide corner) live playback, previews not counted; buckets morning 05–12, afternoon 12–17, evening 17–22, night 22–05 (TV local time); exponential decay, mean life 30 days; ≤100 channels (~8 KB), 0.1-min rounding, malformed data rebuilt. Home "Your Channels Now" (≥3 decayed min in this bucket), Live TV categories "Your channels now" and "Most watched" (shown only when non-empty), label "You often watch this in the evening" (bucket ≥50 % of the time) else "You watch this channel often" |
+| TMDB / own collection recommendations | IMPLEMENTED (Node-verified; TMDB fields DEVICE/NETWORK VALIDATION REQUIRED) | TMDB collection / similar ids exist only after enrichment opened a title (they are not kept in the catalog cache) |
+| Reset recommendations | IMPLEMENTED AND VERIFIED (Node + desktop) | Settings > Personal. Sets `recs.resetAt` (signals before it are ignored) and clears channel times; favorites, My List, progress and history stay; the second choice also clears history and Continue Watching. Cancel is focused first |
+| Private session | IMPLEMENTED AND VERIFIED (Node + desktop) | Settings > Personal (first row). Memory only (`lib.privateSession`): ends when turned off, on restart, on a profile switch or a language change (both reload). While on: no history, recent channels, progress, watched-by-playing or channel minutes are written; TMDB answers only from its saved cache: no request, no cache write and no `tmdbKeys` entry (that list names titles); explicit actions (favorites, Mark watched, collections) still work; "previous channel" works from memory. Badge in the top corner on every screen but full-screen video, where the controls' second line says "Private session". Resume positions are not kept for titles played in the session. Health counters (anonymous play counts) still count |
+
+Cost and caching (`app.personal()`): computed when Home is built (never while the player is on top: hidden
+screens do not rebuild), cached per catalog, `lib.rev` (bumped by every library change), hidden-set and
+time-of-day bucket, 10 min max. The similarity index (genre / director / first three cast names / TMDB ids)
+is built in idle slices of 1,500 titles every 60 ms from 4 s after the catalog loads (paused while the
+player is open); until it is ready the Because/genre rows wait and Home refreshes once it is. A detail
+page never builds the index on the way in: it shows at once, starts the idle slices if they have not
+run yet, and adds "More like this" once the index is ready and the count is known (counted after the
+page has shown). The "More like this" screen itself finishes the index if needed (reachable only from that button). Each seed scores at most 1,500 candidates
+(collection, director, cast, category and rarer genres first). Node 22 on the server CPU (`npm run bench`,
+realistic-vocabulary catalog with genre + 2-word director + 4 cast names on every title, a worst case):
+
+| Titles | Index (whole; app builds it in slices) | Home personal rows (2 seeds + genres + series) | One "More like this" |
+| --- | --- | --- | --- |
+| 10,000 | 45–56 ms | 20–37 ms | 6–13 ms |
+| 50,000 | 166–269 ms (≈5 ms per 1,500-title slice) | 15–42 ms | 7–12 ms |
+| 100,000 | 396–598 ms | 16–43 ms | 8–17 ms |
+
+TVs are several times slower: the Home recomputation after each watch (cache invalidated by `lib.rev`)
+is the figure to measure on a device. Unit test `test/recommend-r9.test.js` checks the per-seed candidate
+bound at 50k titles.
+
+Files: new `js/core/chanstats.js` (in index.html before library.js); `js/core/recommend.js`,
+`js/core/library.js` (chstats, recs, privateSession, rev, addChannelMinutes, resetRecommendations,
+watchedAt, history season/episode), `js/app.js` (personal cache, index slices, chanTick, private session,
+badge, reset), `js/ui/screens-browse.js` (Home rows, `similar` screen, genre param for Movies/Series,
+`rowIds()`), `js/ui/components.js` (chip row type), `js/ui/screen-detail.js` (More like this, playNext),
+`js/ui/screen-live.js` (two categories, label), `js/ui/screen-settings.js` (Personal rows, Home row
+toggles appended last), `js/ui/screen-player.js` (private label), `js/ui/i18n.js`, `css/app.css`.
+Tests: `test/chanstats.test.js`, `test/recommend-r9.test.js`, `test/perf.js` rec* columns,
+`test/e2e/r9.js [en|ar]` + `test/e2e/r9.m3u` (genres/directors set on the loaded titles in the page because
+M3U carries none; channel minutes added by calling the app's own tick while the channel really plays).
+
+Not done, and why: no M3U `tvg-genre`-style parsing (not requested, would change parsed data); genre chips
+match the provider's exact spelling (the round-5 filter is exact; "Drama" and "drama" are separate);
+a Kids profile can only reach Private session through the PIN-guarded Settings (by design); TMDB
+collection/similar ids are not persisted with the catalog cache; nothing was observed on a TV.
+
+### Review fixes on rounds 5 and 9 (2026-12-15)
+
+| Id | Finding | Fix | Evidence |
+| --- | --- | --- | --- |
+| correctness F1 | Private session still asked TMDB and wrote the answer cache and `tmdbKeys` | `Client.lookup(q, cb, {cacheOnly})` answers only from the cache ('skipped' otherwise); `app.enrich` passes it in a private session, and the app's TMDB cache writer refuses writes while private | `test/tmdb.test.js` cacheOnly; r9 `privateNoTmdbRequest` (+ `tmdbAsksWhenNotPrivate`, XHR stub, nothing leaves the machine) |
+| correctness F2 | TMDB collection / id fields filled after the index was built were never indexed (except the seed in sameCollection) | `REC.indexLate()` adds a title to the collection and TMDB-id lists (no duplicates, never builds the index); called by `app.enrich` after each fill that sets them, and on the seed in `similar()` and `sameCollection()` | `test/recommend-r9.test.js` "titles enriched after the index was built…" (the reviewer's a/b/c case) |
+| correctness F3 | Titles opened during a 429 pause or with a refused key were never enriched again | `_tmdbDone` is cleared on every failure but 'bad' (the next visit asks again; lookup answers 'rate' without a request until the pause ends, 'auth' until the key changes) | code path; Node tmdb tests unchanged |
+| perf F1 | Opening a detail page built the whole similarity index synchronously to decide on one button | `similarCount()` never builds the index: until it is ready the page asks `app.whenRecsReady()` (starts the idle slices now), and the count is computed after the page has shown; the button is added then | r9 `detailDoesNotBuildIndex`, `moreLikeAddedWhenReady` |
+| perf F2 | `prepareRecs()` dropped the build for a new catalog while a timer for the old one was pending | the pending step remembers its catalog (`recCat`); a call for another catalog replaces it | r9 `newCatalogIndexed` (fails with the old guard, checked) |
+| perf F3 | Grouping cost not in the bench | `npm run bench` gained `dupCatalogMs` / `dupVariantGroups` (n movies, a third extra IPTV-style versions, n/3 groups). `buildVariants` is one pass with first-position maps per kind and field (no `kind|key` strings), TMDB links made at once, title buckets keyed by position, union-find in a plain array. Group ids are unchanged (compared with the previous code on 300 random catalogs: identical groups, ids and order) | bench below |
+| UX F1 | Continue Watching (and cards that are one exact version) opened the remembered version, losing Resume | `openItem(item, {exact})`; `direct` (Continue Watching) implies it; rows kept by id (favorites, My List, history, own collections) carry `exact`, and Movies/Series grids filtered by resolution or language open the card as shown. Collapsed cards (grids, search, suggestions) still open the remembered version | r5 `cwOpensItsVersion`, `cwResume`, `gridOpensChosen` |
+| UX F2 | A Home genre chip replaced the viewer's filters and its genre stayed on | the chip's filter is for that visit: the viewer's filters are put aside and restored on the next visit without a chip; a filter the viewer picks or clears makes the current filters theirs | r9 `chipReplacesForVisit`, `chipFilterTransient` |
+| UX F3 | Health "TMDB refused the key" opened Settings > Sources and lost Back | Settings takes `{section, focus, returnTo}`; the action opens Library with the TMDB key row focused, Back returns to the Health Center | r5 `healthOpensKeyRow`, `backToHealth` |
+| UX F4 | Category rail and filter value counts counted every version | rail counts one per group (one pass, only when versions exist); `CAT.facets` value counts count a group once per value | `test/catalog-r5.test.js` facets; r5 `railCountsCards`, `facetCountsCards` |
+| UX F5 | A series appeared in Unfinished and Up next / Continue Watching | Unfinished leaves out series already on a card in those rows when they are shown | r9 `unfinishedNotDuplicated`, `unfinishedWhenUpNextHidden` |
+| UX F6 | "1 titles" / Arabic number agreement in collection counts | `I18N.plural(key, n)` (CLDR categories; Arabic one/two/few/many) with `coll.items.*` forms; `set.versionsVal` reworded as two labelled numbers | `test/i18n.test.js` plural forms; r5 `collCountPlural` |
+| UX F7 | Empty Collections row said "Not set" | own string `set.collectionsNone` ("None" / "لا توجد") | i18n test; r5 `collectionsNone` |
+| UX F8 | A filter with no matches left focus on an empty grid | `fill()` moves the focus to Sort & filter (Clear filters is one OK away) or to the categories; Down from the button never returns to an empty grid | r5 `emptyGridLeavesFocus`, `downGoesToCats`, `clearFromEmpty` |
+
+Bench after these fixes (Node 22, server CPU, two runs): catalog build on the unique-title playlist 107 ms
+(50k) / 213–235 ms (100k); duplicate-heavy build (`dupCatalogMs`, n/3 groups) 215–240 ms (50k) / 420–457 ms
+(100k), versus 506–620 ms → 403–435 ms for the same 100k data before the `buildVariants` rewrite in a
+scratch run (the rest is title parsing, normalization and GC). Grouping therefore still roughly doubles
+catalog build when a third of the titles are extra versions: on a TV expect seconds added per build on such
+providers; DEVICE VALIDATION REQUIRED. Rec index 157–165 ms (50k) / 308–327 ms (100k), one "More like this"
+5–12 ms.
+
+Not changed: the Movies/Series subtitle and the source row still use `common.items` ("1 titles" for a single
+title); only the strings named in the review got plural forms.
+

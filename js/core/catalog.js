@@ -7,6 +7,7 @@
   'use strict';
   var isNode = typeof module !== 'undefined' && module.exports;
   var U = isNode ? require('./util.js') : root.ITV.util;
+  var T = isNode ? require('./titles.js') : root.ITV.titles;
 
   var TOPICS = [
     ['sports', /\b(sports?|football|soccer|futbol|nba|nfl|nhl|mlb|f1|formula|ufc|wwe|boxing|tennis|golf|cricket|rugby|bein|ssc|espn|eurosport|dazn|motor)\b|رياض|كرة|كوره/i],
@@ -69,6 +70,110 @@
     return items;
   }
 
+  /* ---------------- title metadata and quality versions (round 5) ---------------- */
+  // Parsed once per movie / series: quality (_q 1-4), codec (_codec), language tags (_lang), year
+  // written in the title (_y) and the normalized base title (_bk: 1 means "the normalized title as is",
+  // i.e. "Title (2019)"). A network load saves these with the catalog (serialize), so a start from the
+  // saved catalog does not parse every title again; _pm records the parser version that wrote them.
+  var META_V = 1;
+  function parseMeta(it, maxYear) {
+    if (it._pm === META_V) return;
+    var p = T.parse(it.title, { maxYear: maxYear });
+    if (it._pm !== undefined) { delete it._q; delete it._codec; delete it._lang; delete it._y; delete it._bk; } // another parser's fields
+    it._pm = META_V;
+    if (p.quality) it._q = p.quality;
+    if (p.codec) it._codec = p.codec;
+    if (p.langs.length) it._lang = p.langs;
+    if (p.year) it._y = p.year;
+    if ((p.year || it.year) && p.base) {
+      var n = it._n != null ? it._n : U.normalize(it.title), tail = ' ' + p.year;
+      it._bk = p.tailYear && n.length > tail.length && n.slice(-tail.length) === tail ? 1 : U.normalize(p.base);
+    }
+  }
+  // What grouping needs: the title key (kind, normalized base, year) and the provider TMDB key.
+  function titleMeta(it, maxYear) {
+    parseMeta(it, maxYear);
+    var year = it._y || it.year || 0, tk = '';
+    if (year && it._bk) {
+      var b = it._bk === 1 ? it._n : it._bk + ' ' + year; // 'inception 2010' either way
+      if (b.length >= 7) tk = b;                             // a base of 2+ letters, a space and the year
+    }
+    // Keys are compared within one kind (buildVariants keeps a map per kind): a movie never joins a series.
+    return { it: it, title: tk, tmdb: it.tmdb ? 'tmdb|' + it.tmdb : '' };
+  }
+  function yearOf(it) { return (it && (it._y || it.year)) || 0; }
+
+  /*
+   * Quality versions: titles are grouped only with sufficient evidence, never on the title alone:
+   *  - the same provider TMDB id (same kind), or
+   *  - the same normalized base title AND the same year, both present (same kind).
+   * A title bucket whose members carry two different TMDB ids is not merged by title (the ids say they
+   * differ). Every title keeps its own id; the group only decides what grids show once.
+   */
+  function buildVariants(cat, cand) {
+    // One pass over the titles. Most share their keys with nobody, so each key only records its first
+    // position (one map per kind and field: a movie never joins a series, and no 'kind|key' string is
+    // built per title). A TMDB key seen again links the two titles at once; a title key seen again
+    // starts a bucket (keyed by its first position), linked once it is complete, because a bucket
+    // whose titles carry two different TMDB ids is not merged. Union-find over positions in a plain
+    // array; the root of a group is always its first position.
+    var n = cand.length, firstT = { movie: Object.create(null), series: Object.create(null) },
+      firstM = { movie: Object.create(null), series: Object.create(null) }, parent = null, buckets = null, bucketOrder = [], i, x;
+    function find(a) { var r = a; while (parent[r] >= 0) r = parent[r]; while (parent[a] >= 0) { var nx = parent[a]; parent[a] = r; a = nx; } return r; }
+    function union(a, b) {
+      if (!parent) { parent = new Array(n); for (var z = 0; z < n; z++) parent[z] = -1; }
+      a = find(a); b = find(b);
+      if (a !== b) { if (a < b) parent[b] = a; else parent[a] = b; }
+    }
+    for (x = 0; x < n; x++) {
+      var c = cand[x], kind = c.it.kind, f;
+      if (c.tmdb) { var fm = firstM[kind]; f = fm[c.tmdb]; if (f === undefined) fm[c.tmdb] = x; else union(f, x); }
+      if (c.title) {
+        var ft = firstT[kind]; f = ft[c.title];
+        if (f === undefined) ft[c.title] = x;
+        else {
+          buckets = buckets || [];
+          if (!buckets[f]) { buckets[f] = [f]; bucketOrder.push(f); }
+          buckets[f].push(x);
+        }
+      }
+    }
+    for (var b = 0; b < bucketOrder.length; b++) {
+      var list = buckets[bucketOrder[b]], tm0 = '', conflict = false;
+      for (i = 0; i < list.length && !conflict; i++) {
+        var tm = cand[list[i]].tmdb;
+        if (!tm) continue;
+        if (!tm0) tm0 = tm; else if (tm !== tm0) conflict = true; // conflicting TMDB ids: different titles that share a name and year
+      }
+      if (conflict) continue;
+      for (i = 1; i < list.length; i++) union(list[0], list[i]);
+    }
+    if (!parent) return;
+    // Members in position order, the root first; groups in the order of their roots (ids that collide
+    // get their '_' suffix in that order, as before).
+    var members = [], order = [];
+    for (x = 0; x < n; x++) {
+      if (parent[x] < 0) continue; // a root (listed with its first member) or a title never linked
+      var r = find(x);
+      if (!members[r]) { members[r] = [r]; order.push(r); }
+      members[r].push(x);
+    }
+    order.sort(function (a, z) { return a - z; });
+    for (var o = 0; o < order.length; o++) {
+      var m = members[order[o]];
+      // A stable id from the evidence (the smallest TMDB key, else the title key), not from positions.
+      var key = '';
+      for (i = 0; i < m.length; i++) if (cand[m[i]].tmdb && (!key || cand[m[i]].tmdb < key)) key = cand[m[i]].tmdb;
+      if (!key) key = cand[m[0]].title;
+      key = cand[m[0]].it.kind + '|' + key;
+      var gid = 'v' + U.hash(key), g = [];
+      while (cat.variants[gid]) gid += '_';
+      for (i = 0; i < m.length; i++) { cand[m[i]].it._g = gid; g.push(cand[m[i]].it); }
+      cat.variants[gid] = g;
+      cat.variantGroups++; cat.variantExtra += g.length - 1;
+    }
+  }
+
   function Catalog(items) {
     this.items = [];
     this.byId = {};
@@ -76,10 +181,13 @@
     this.groups = { live: [], movie: [], series: [] };
     this.topics = {};
     this.duplicates = 0;
+    this.variants = Object.create(null); // variant group id -> its titles (round 5: quality versions)
+    this.variantGroups = 0; this.variantExtra = 0;
     this.byGroup = {};      // 'kind|group' -> items, so category lists don't rescan the catalog
     this.adultGroups = {};  // 'kind|group' -> 1 when every title in it is flagged adult by the provider
     // Null-prototype maps: a category named '__proto__' or 'constructor' stays plain data.
     var groupSeen = { live: Object.create(null), movie: Object.create(null), series: Object.create(null) }, adultCount = {};
+    var vcand = [], maxYear = new Date().getFullYear() + 1;
     for (var i = 0; i < (items || []).length; i++) {
       var it = items[i];
       if (!it || !it.id || !this.kinds[it.kind]) continue;
@@ -91,8 +199,10 @@
         continue;
       }
       it._n = U.normalize(it.title);
+      it._s = T.searchKey(it._n); // the same string for plain ASCII titles: no extra memory
       this.byId[it.id] = it;
       this.items.push(it);
+      if (it.kind === 'movie' || it.kind === 'series') vcand.push(titleMeta(it, maxYear));
       it._ord = this.kinds[it.kind].length; // playlist position, the tie-break when numbers repeat
       this.kinds[it.kind].push(it);
       if (it.kind !== 'episode') {
@@ -114,6 +224,7 @@
       if (it.seasons) this.attachSeasons(it, it.seasons);
     }
     this.adultCount = adultCount;
+    buildVariants(this, vcand);
     for (var ak in adultCount) if (adultCount.hasOwnProperty(ak) && this.byGroup[ak] && adultCount[ak] === this.byGroup[ak].length) this.adultGroups[ak] = 1;
   }
 
@@ -167,6 +278,21 @@
   Catalog.prototype.get = function (id) { return this.byId[id] || null; };
   Catalog.prototype.count = function (kind) { return kind ? this.kinds[kind].length : this.items.length; };
 
+  // Every version of a title (itself included), in catalog order.
+  Catalog.prototype.variantsOf = function (it) { return (it && it._g && this.variants[it._g]) || (it ? [it] : []); };
+  // One entry per version group, the first one the list holds (lists are filtered before this, so a
+  // hidden version never stands in for the group).
+  Catalog.prototype.collapse = function (list) {
+    if (!this.variantGroups) return list;
+    var seen = Object.create(null), out = [];
+    for (var i = 0; i < list.length; i++) {
+      var g = list[i]._g;
+      if (g) { if (seen[g]) continue; seen[g] = 1; }
+      out.push(list[i]);
+    }
+    return out;
+  };
+
   // Whether a title is hidden by the user's hidden categories, or (hidden.__adult) by the provider's adult flag.
   function isHidden(it, hidden) {
     if (!hidden || !it) return false;
@@ -189,26 +315,135 @@
     }).filter(function (g) { return g.count > 0; });
   };
 
-  /* Search: normalized substring match on titles, prefix matches ranked first. */
+  /*
+   * Search. Exact pass: every query word is a substring of the title's search key (U.normalize plus
+   * T.searchKey folding; a word with the article ال also matches without it); prefix matches first.
+   * Then, only while there is room under the limit:
+   *  - typo pass (opts.fuzzy !== false): words of 4+ letters may differ by 1 edit (2 from 7 letters),
+   *    against the catalog's distinct words with the same first letter (a lazily built word index);
+   *  - transliteration pass (opts.translit): the query's consonant skeleton inside the skeleton of a
+   *    title written in the other script (Latin query -> Arabic titles and the reverse).
+   * Each pass ranks below the one before it.
+   */
   Catalog.prototype.search = function (q, opts) {
     opts = opts || {};
-    var n = U.normalize(q);
+    var n = T.searchKey(U.normalize(q));
     if (!n) return [];
     var limit = opts.limit || 200, kinds = opts.kinds || { live: 1, movie: 1, series: 1 };
     var hidden = opts.hidden;
-    var words = n.split(' ');
-    var prefix = [], other = [];
-    for (var i = 0; i < this.items.length; i++) {
-      var it = this.items[i];
+    var main = n.split(T.ALT_SEP)[0], qw = T.queryWords(n);
+    if (!qw.length) return [];
+    var prefix = [], other = [], items = this.items;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
       if (!kinds[it.kind]) continue;
       if (hidden && isHidden(it, hidden)) continue;
-      var ok = true;
-      for (var w = 0; w < words.length; w++) if (it._n.indexOf(words[w]) < 0) { ok = false; break; }
-      if (!ok) continue;
-      if (it._n.indexOf(n) === 0) prefix.push(it); else other.push(it);
+      var key = it._s != null ? it._s : it._n;
+      if (!matchAll(key, qw)) continue;
+      if (key.indexOf(main) === 0) prefix.push(it); else other.push(it);
       if (prefix.length >= limit) break;
     }
-    return prefix.concat(other).slice(0, limit);
+    var out = prefix.concat(other).slice(0, limit);
+    if (out.length < limit && opts.fuzzy !== false) out = out.concat(this._fuzzy(qw, kinds, hidden, limit - out.length));
+    if (out.length < limit && opts.translit) out = out.concat(this._translit(main, kinds, hidden, limit - out.length, out));
+    return out;
+  };
+  function wordIn(key, alts) { return key.indexOf(alts[0]) >= 0 || (alts.length > 1 && key.indexOf(alts[1]) >= 0); }
+  function matchAll(key, qw) {
+    for (var w = 0; w < qw.length; w++) if (!wordIn(key, qw[w])) return false;
+    return true;
+  }
+  var HAS_DIGIT = /\d/;
+  // Distinct words of the catalog's titles (3+ letters, no digits) -> positions of the titles holding
+  // them, and the words by first letter. Built in slices while the app is idle (prepareSearch), or at
+  // once by the first typo search that needs it; then kept with the catalog.
+  Catalog.prototype._words = function (budget) {
+    var st = this._wordIdx || (this._wordIdx = { post: Object.create(null), byFirst: Object.create(null), pos: 0, done: false });
+    if (st.done) return st;
+    var post = st.post, byFirst = st.byFirst, items = this.items;
+    var end = budget ? Math.min(items.length, st.pos + budget) : items.length;
+    for (var i = st.pos; i < end; i++) {
+      var key = items[i]._s != null ? items[i]._s : items[i]._n, toks = key.split(' ');
+      for (var j = 0; j < toks.length; j++) {
+        var tok = toks[j];
+        if (tok.length < 3 || HAS_DIGIT.test(tok)) continue;
+        var l = post[tok];
+        if (!l) { l = post[tok] = []; var f = tok.charAt(0); (byFirst[f] || (byFirst[f] = [])).push(tok); }
+        if (l[l.length - 1] !== i) l.push(i);
+      }
+    }
+    st.pos = end;
+    st.done = end >= items.length;
+    return st;
+  };
+  // One idle slice of the word index; true when it is complete.
+  Catalog.prototype.prepareSearch = function (budget) { return this._words(budget || 5000).done; };
+  // Typo pass. Only titles that fail the exact pass on some word are returned.
+  Catalog.prototype._fuzzy = function (qw, kinds, hidden, room) {
+    var near = [], any = false, w, i;
+    for (w = 0; w < qw.length; w++) {
+      var word = qw[w][qw[w].length - 1]; // without the article: the form most titles share
+      var d = T.allowedTypos(word.length), m = null;
+      if (d && !HAS_DIGIT.test(word)) {
+        var idx = this._words(), list = idx.byFirst[word.charAt(0)] || [];
+        for (i = 0; i < list.length; i++) {
+          var tok = list[i], dd = d + 1;
+          if (tok.indexOf(word) >= 0) continue; // an exact match, found by the exact pass
+          if (Math.abs(tok.length - word.length) <= d) dd = T.distance(word, tok, d);
+          // A word still being typed: compare with the start of longer words (ranked a little lower).
+          var rank = dd;
+          if (dd > d && word.length >= 5 && tok.length > word.length) { dd = T.distance(word, tok.slice(0, word.length), d); rank = dd + 0.5; }
+          if (dd <= d) (m || (m = Object.create(null)))[tok] = rank;
+        }
+      }
+      near.push(m);
+      if (m) any = true;
+    }
+    if (!any) return [];
+    var post = this._words().post, cand = Object.create(null), order = [];
+    for (w = 0; w < near.length; w++) if (near[w]) for (var t in near[w]) {
+      var pl = post[t];
+      for (i = 0; i < pl.length; i++) if (!cand[pl[i]]) { cand[pl[i]] = 1; order.push(pl[i]); }
+    }
+    order.sort(function (a, b) { return a - b; });
+    var res = [];
+    for (i = 0; i < order.length; i++) {
+      var it = this.items[order[i]];
+      if (!kinds[it.kind] || (hidden && isHidden(it, hidden))) continue;
+      var key = it._s != null ? it._s : it._n, score = 0, ok = true, typo = false, toks = null;
+      for (w = 0; w < qw.length && ok; w++) {
+        if (wordIn(key, qw[w])) continue;
+        if (!near[w]) { ok = false; break; }
+        toks = toks || key.split(' ');
+        var best = 9;
+        for (var j = 0; j < toks.length; j++) { var v = near[w][toks[j]]; if (v != null && v < best) best = v; }
+        if (best === 9) ok = false; else { score += best; typo = true; }
+      }
+      if (ok && typo) res.push({ it: it, s: score, i: order[i] });
+    }
+    res.sort(function (a, b) { return a.s - b.s || a.i - b.i; });
+    var out = [];
+    for (i = 0; i < res.length && out.length < room; i++) out.push(res[i].it);
+    return out;
+  };
+  // Transliteration pass: consonant skeletons per title, built on first use.
+  Catalog.prototype._translit = function (main, kinds, hidden, room, already) {
+    var qs = T.skeleton(main);
+    if (qs.length < 3) return [];
+    var qAr = T.isArabic(main), items = this.items;
+    if (!this._skel) {
+      var sk = [], ar = [];
+      for (var i = 0; i < items.length; i++) { sk.push(T.skeleton(items[i]._n)); ar.push(T.isArabic(items[i]._n)); }
+      this._skel = { sk: sk, ar: ar };
+    }
+    var seen = Object.create(null), out = [];
+    for (var a = 0; a < already.length; a++) seen[already[a].id] = 1;
+    for (var j = 0; j < items.length && out.length < room; j++) {
+      var it = items[j];
+      if (this._skel.ar[j] === qAr || seen[it.id] || !kinds[it.kind] || (hidden && isHidden(it, hidden))) continue;
+      if (this._skel.sk[j].indexOf(qs) >= 0) out.push(it);
+    }
+    return out;
   };
 
   var SORTS = {
@@ -216,12 +451,85 @@
     'title': function (a, b) { return a._n < b._n ? -1 : a._n > b._n ? 1 : 0; },
     'added': function (a, b) { return (b.added || 0) - (a.added || 0); },
     'rating': function (a, b) { return (b.rating || 0) - (a.rating || 0); },
-    'year': function (a, b) { return (b.year || 0) - (a.year || 0); }
+    'year': function (a, b) { return yearOf(b) - yearOf(a); },
+    'quality': function (a, b) { return (b._q || 0) - (a._q || 0); }
   };
 
   function sort(list, by) {
     var fn = SORTS[by];
-    return fn ? list.slice().sort(fn) : list;
+    if (!fn) return list;
+    // Stable on every engine (older V8 sorts long arrays unstably): ties keep the list's order.
+    var tagged = list.map(function (it, i) { return { it: it, i: i }; });
+    tagged.sort(function (a, b) { return fn(a.it, b.it) || a.i - b.i; });
+    return tagged.map(function (x) { return x.it; });
+  }
+
+  /*
+   * Sort and filter choices for a list (Movies / Series grids). A sort is offered when at least two
+   * titles carry its field; a filter when enough titles carry the field to be reliable (at least
+   * FACET_MIN titles and FACET_SHARE of the list) and it has two or more values.
+   */
+  var FACET_MIN = 4, FACET_SHARE = 0.2;
+  function genresOf(it) {
+    if (!it.genre) return [];
+    var out = [], parts = String(it.genre).split(/\s*[,\/|]\s*/);
+    for (var i = 0; i < parts.length; i++) { var g = parts[i].trim(); if (g && g.length <= 30 && out.indexOf(g) < 0) out.push(g); }
+    return out;
+  }
+  function facets(list) {
+    var n = list.length, cnt = { year: 0, rating: 0, added: 0, quality: 0, genre: 0, lang: 0 };
+    var genres = Object.create(null), langs = Object.create(null), res = Object.create(null), decades = Object.create(null);
+    // A value counts the cards it leaves (grids show one card per group of versions): a group counts
+    // once per value, however many of its versions carry it.
+    var seenG = null;
+    function bump(map, v, it, tag) {
+      if (it._g) {
+        var sk = tag + v + '\u0001' + it._g;
+        if ((seenG || (seenG = Object.create(null)))[sk]) return;
+        seenG[sk] = 1;
+      }
+      map[v] = (map[v] || 0) + 1;
+    }
+    for (var i = 0; i < n; i++) {
+      var it = list[i], y = yearOf(it);
+      if (y) { cnt.year++; bump(decades, Math.floor(y / 10) * 10, it, 'd'); }
+      if (it.rating > 0) cnt.rating++;
+      if (it.added > 0) cnt.added++;
+      if (it._q) { cnt.quality++; bump(res, it._q, it, 'r'); }
+      var gs = genresOf(it);
+      if (gs.length) { cnt.genre++; for (var g = 0; g < gs.length; g++) bump(genres, gs[g], it, 'g'); }
+      if (it._lang) { cnt.lang++; for (var l = 0; l < it._lang.length; l++) bump(langs, it._lang[l], it, 'l'); }
+    }
+    var sorts = ['default'];
+    if (n > 1) sorts.push('title');
+    ['added', 'rating', 'year', 'quality'].forEach(function (k) { if (cnt[k] >= 2) sorts.push(k); });
+    var enough = function (c) { return c >= FACET_MIN && c >= n * FACET_SHARE; };
+    function values(map, numeric) {
+      var out = [];
+      for (var k in map) out.push({ value: numeric ? +k : k, count: map[k] });
+      return out;
+    }
+    var filters = {};
+    var gv = values(genres).sort(function (a, b) { return b.count - a.count || (a.value < b.value ? -1 : 1); }).slice(0, 30);
+    if (enough(cnt.genre) && gv.length >= 2) filters.genre = gv;
+    var lv = values(langs).sort(function (a, b) { return b.count - a.count; });
+    if (enough(cnt.lang) && lv.length >= 2) filters.lang = lv;
+    var rv = values(res, true).sort(function (a, b) { return b.value - a.value; });
+    if (enough(cnt.quality) && rv.length >= 2) filters.res = rv;
+    var dv = values(decades, true).sort(function (a, b) { return b.value - a.value; });
+    if (enough(cnt.year) && dv.length >= 2) filters.decade = dv;
+    return { sorts: sorts, filters: filters };
+  }
+  // f: {genre, lang, res (1-4), decade (e.g. 1990)}; empty fields do not filter.
+  function filter(list, f) {
+    if (!f || !(f.genre || f.lang || f.res || f.decade)) return list;
+    return list.filter(function (it) {
+      if (f.genre && genresOf(it).indexOf(f.genre) < 0) return false;
+      if (f.lang && !(it._lang && it._lang.indexOf(f.lang) >= 0)) return false;
+      if (f.res && it._q !== f.res) return false;
+      if (f.decade) { var y = yearOf(it); if (!y || y < f.decade || y > f.decade + 9) return false; }
+      return true;
+    });
   }
 
   // Recently added only when the provider actually gave timestamps.
@@ -234,9 +542,11 @@
   // Keep only what is needed to rebuild the catalog from cache.
   var KEEP = ['id', 'sourceId', 'pid', 'kind', 'title', 'group', 'groupId', 'logo', 'backdrop', 'epgId', 'tvgName', 'num', 'url', 'alts',
     'added', 'rating', 'year', 'plot', 'genre', 'cast', 'director', 'ext', 'catchupDays', 'catchup', 'catchupSource', 'seriesId',
-    'season', 'episode', 'duration', 'seasons', 'adult'];
+    'season', 'episode', 'duration', 'seasons', 'adult', 'tmdb', '_pm', '_q', '_codec', '_lang', '_y', '_bk'];
   function serialize(items) {
+    var maxYear = new Date().getFullYear() + 1;
     return items.map(function (it) {
+      if (it.kind === 'movie' || it.kind === 'series') parseMeta(it, maxYear);
       var o = {};
       for (var i = 0; i < KEEP.length; i++) { var v = it[KEEP[i]]; if (v !== undefined && v !== '' && v !== 0) o[KEEP[i]] = v; }
       if (o.seasons) o.seasons = o.seasons.map(function (s) { return { season: s.season, name: s.name, episodes: serialize(s.episodes) }; });
@@ -244,7 +554,8 @@
     });
   }
 
-  var api = { Catalog: Catalog, isHidden: isHidden, fromM3u: fromM3u, topicsOf: topicsOf, sort: sort, serialize: serialize, TOPICS: TOPICS.map(function (t) { return t[0]; }) };
+  var api = { Catalog: Catalog, isHidden: isHidden, fromM3u: fromM3u, topicsOf: topicsOf, sort: sort, serialize: serialize,
+    facets: facets, filter: filter, yearOf: yearOf, genresOf: genresOf, FACET_MIN: FACET_MIN, FACET_SHARE: FACET_SHARE, TOPICS: TOPICS.map(function (t) { return t[0]; }) };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.catalog = api; }
 })(this);

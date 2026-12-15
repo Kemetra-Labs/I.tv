@@ -42,7 +42,8 @@
     if (!note && item.group) kind.appendChild(D.h('span', 'hero-kind-g', '  ·  ' + item.group));
     D.dirAuto(kind, kind.textContent);
     box.appendChild(kind);
-    box.appendChild(D.dirAuto(D.h('div', 'hero-title', item.title), item.title));
+    var name = D.title(item);
+    box.appendChild(D.dirAuto(D.h('div', 'hero-title', name), name));
     var meta = [];
     if (item.year) meta.push(item.year);
     if (item.rating) meta.push('★ ' + (Math.round(item.rating * 10) / 10));
@@ -68,6 +69,7 @@
   // Standard key actions on a focused card.
   function cardKey(app, k, item) {
     item = item && item._ch || item; // an "On TV" programme card acts on its channel
+    if (item && item.kind === 'genre') return false; // a genre chip is not a title
     if (k === 'YELLOW') { app.toggleFavorite(item); return 'refresh'; }
     if (k === 'BLUE') { app.toggleWatchlist(item); return 'refresh'; }
     return false;
@@ -93,12 +95,17 @@
     var hintsEl = D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['green', t('hint.search')], ['red', t('hint.remove')]]);
     var redHint = hintsEl.lastChild;
     el.appendChild(hintsEl);
-    function syncHints(row) { redHint.style.display = row && row.id === 'continue' ? '' : 'none'; }
+    // ...and on a collection row it opens that collection's options.
+    function syncHints(row) {
+      redHint.style.display = row && (row.id === 'continue' || row.coll) ? '' : 'none';
+      if (redHint.lastChild) redHint.lastChild.nodeValue = row && row.coll ? t('hint.options') : t('hint.remove');
+    }
     var hero = new Hero(heroEl, app);
     var rows = new UI.Rows(rowsEl, {
       lib: app.lib,
       onFocus: function (item, row) { hero.show(item, row && row.heroNote ? row.heroNote(item) : null); syncHints(row); },
-      onSelect: function (item) { app.openItem(item); }
+      // Rows kept by id (row.exact) hold the very version the viewer picked: no other version stands in.
+      onSelect: function (item, row) { app.openItem(item, row && row.exact ? { exact: true } : null); }
     });
     var s = {
       el: el, guideAware: true,
@@ -124,11 +131,14 @@
         if (k === 'RED' && row && row.id === 'continue' && item) {
           app.lib.clearProgress(item.id); app.toast(t('toast.cwRemoved')); this.build(true); return true;
         }
+        if (k === 'RED' && row && row.coll && item) { collectionOptions(app, row.coll, item, function () { s.build(true); }); return true; }
         return rows.key(k);
       },
       focus: function () { rows.setFocused(true); },
       blur: function () { rows.setFocused(false); },
-      click: function (tg) { rows.click(tg); }
+      click: function (tg) { rows.click(tg); },
+      // The rows on screen, by id (read by the browser checks; never contains URLs).
+      rowIds: function () { return rows.rows.map(function (r) { return r.id; }); }
     };
     return s;
   }
@@ -144,6 +154,182 @@
     return list.filter(function (it) { return !app.isBlocked(it, h); });
   }
   function progressFn(app) { return function (it) { return app.lib.percent(it.id); }; }
+  // Lists of movies and series show one card per group of versions.
+  function shown(app, list) { return app.collapse(visible(app, list)); }
+  // The first n visible titles of a long list, one per group of versions (stops early).
+  function firstShown(app, list, n) {
+    var h = app.hidden(), seen = {}, out = [];
+    for (var i = 0; i < list.length && out.length < n; i++) {
+      var it = list[i];
+      if (ITV.catalog.isHidden(it, h)) continue;
+      if (it._g) { if (seen[it._g]) continue; seen[it._g] = 1; }
+      out.push(it);
+    }
+    return out;
+  }
+
+  /* ---------------- custom collections (round 5) ---------------- */
+  // Rows for the profile's collections (titles kept by id, so hidden titles are skipped).
+  function collectionRows(app) {
+    return app.lib.collections().map(function (c) {
+      return { id: 'coll-' + c.id, coll: c.id, title: c.name, type: 'poster', exact: true, items: unblocked(app, byIds(app, c.ids)) };
+    });
+  }
+  function newCollection(app, then) {
+    if (app.lib.collections().length >= ITV.library.COLLECTIONS_MAX) { app.toast(t('coll.max', { n: ITV.library.COLLECTIONS_MAX })); return; }
+    UI.prompt({ title: t('coll.name'), maxLen: ITV.library.COLLECTION_NAME_MAX, onDone: function (name) {
+      var c = app.lib.createCollection(name);
+      if (c && then) then(c);
+    } });
+  }
+  // From a detail page: the collections with a check on those holding the title, and "New collection".
+  function collectionPicker(app, item, done) {
+    var L = app.lib;
+    var items = L.collections().map(function (c) { return { label: c.name, value: c.id, active: L.inCollection(c.id, item.id) }; });
+    items.push({ label: t('coll.new'), value: '' });
+    var toggle = function (c) {
+      var name = c.name;
+      if (L.toggleInCollection(c.id, item.id)) app.toast(t('coll.added', { c: name }));
+      else if (L.inCollection(c.id, item.id) || c.ids.length >= ITV.library.COLLECTION_ITEMS_MAX) app.toast(t('coll.full', { n: ITV.library.COLLECTION_ITEMS_MAX }));
+      else app.toast(t('coll.removed', { c: name }));
+      app.refreshScreens();
+      if (done) done();
+    };
+    UI.menu({ title: t('coll.title'), items: items, onPick: function (it) {
+      if (it.value) { toggle(L.collection(it.value)); return; }
+      setTimeout(function () { newCollection(app, toggle); }, 0);
+    } });
+  }
+  function renameCollection(app, c, done) {
+    UI.prompt({ title: t('coll.rename', { c: c.name }), value: c.name, maxLen: ITV.library.COLLECTION_NAME_MAX, onDone: function (name) {
+      if (app.lib.renameCollection(c.id, name)) { app.toast(t('coll.renamed')); app.refreshScreens(); if (done) done(); }
+    } });
+  }
+  function deleteCollection(app, c, done) {
+    UI.confirm(t('coll.deleteConfirm', { c: c.name }), function () {
+      app.lib.deleteCollection(c.id); app.toast(t('coll.deleted')); app.refreshScreens(); if (done) done();
+    }, t('common.remove'), { safe: true });
+  }
+  // Red on a collection row (Home, My List): remove this title, rename or delete the collection.
+  function collectionOptions(app, cid, item, done) {
+    var c = app.lib.collection(cid);
+    if (!c) return;
+    UI.menu({ title: c.name, items: [
+      { label: t('coll.removeFrom', { c: c.name }), value: 'remove' }, { label: t('coll.rename', { c: c.name }), value: 'rename' },
+      { label: t('coll.delete', { c: c.name }), value: 'delete' }
+    ], onPick: function (it) {
+      if (it.value === 'remove') { app.lib.toggleInCollection(cid, item.id); app.toast(t('coll.removed', { c: c.name })); app.refreshScreens(); if (done) done(); }
+      else if (it.value === 'rename') setTimeout(function () { renameCollection(app, c, done); }, 0);
+      else setTimeout(function () { deleteCollection(app, c, done); }, 0);
+    } });
+  }
+  // Settings: every collection, then rename or delete.
+  function manageCollections(app, done) {
+    var list = app.lib.collections();
+    if (!list.length) { app.toast(t('coll.none')); return; }
+    UI.menu({ title: t('set.collections'), items: list.map(function (c) { return { label: c.name + '  ·  ' + ITV.i18n.plural('coll.items', c.ids.length), value: c.id }; }),
+      onPick: function (it) {
+        var c = app.lib.collection(it.value);
+        setTimeout(function () {
+          UI.menu({ title: c.name, items: [{ label: t('coll.rename', { c: c.name }), value: 'rename' }, { label: t('coll.delete', { c: c.name }), value: 'delete' }],
+            onPick: function (x) { setTimeout(function () { if (x.value === 'rename') renameCollection(app, c, done); else deleteCollection(app, c, done); }, 0); } });
+        }, 0);
+      } });
+  }
+  ITV.collections = { picker: collectionPicker, manage: manageCollections, options: collectionOptions, create: newCollection };
+
+  /* ---------------- personalization rows (round 9) ---------------- */
+  function chWhy(w) { return w && w.bucket ? t('why.chBucket.' + w.bucket) : t('why.chOften'); }
+  function epLabel(e) { return e && e.season ? t('detail.epShort', { s: e.season, e: e.episode || '?' }) : ''; }
+  // "Up next": the next episode of each series whose latest episode was finished. A series whose
+  // episode list is not loaded yet (Xtream) shows the series; OK opens its page, which loads the list
+  // and starts the episode to watch next.
+  function upNextRow(app, P, rows) {
+    var map = {}, items = [];
+    P.series.forEach(function (a) {
+      if (a.state !== 'done') return;
+      var card = a.next || a.series;
+      if (map[card.id]) return;
+      map[card.id] = a; items.push(card);
+    });
+    rows.push({ id: 'upNext', title: t('row.upNext'), type: 'wide', items: unblocked(app, items),
+      sub: function (it) {
+        var a = map[it.id];
+        if (a && !a.next) return (epLabel(a.last) ? t('upnext.after', { e: epLabel(a.last) }) : t('upnext.next'));
+        return app.subtitleFor(it);
+      },
+      heroNote: function (it) { var a = map[it.id]; return a && a.last && epLabel(a.last) ? t('upnext.because', { e: epLabel(a.last) }) : t('row.upNext'); },
+      onSelect: function (it) {
+        var a = map[it.id];
+        if (a && a.next) app.openItem(a.next, { direct: true });
+        else if (a) app.go('detail', { item: a.series, playNext: true });
+      } });
+  }
+  function personalRows(app, rows) {
+    var P = app.personal(), L = app.lib;
+    // Because you watched <title>: one row per recent title (at most two), each pick with its reasons.
+    if (!L.isHomeRowHidden('because')) P.because.forEach(function (r, i) {
+      var why = {};
+      r.items.forEach(function (x) { why[x.item.id] = x.why; });
+      rows.push({ id: 'because-' + i, title: t('row.becauseWatched', { t: D.title(r.seed) }), type: 'poster',
+        items: unblocked(app, r.items.map(function (x) { return x.item; })),
+        heroNote: function (it) { return app.whyText(why[it.id]) || null; } });
+    });
+    // Unfinished series: in progress, or with a next episode not started yet. A series already on a
+    // card in Continue Watching or Up next (when those rows are shown) is not listed again.
+    var ser = {}, onHome = {};
+    rows.forEach(function (r) {
+      if ((r.id !== 'continue' && r.id !== 'upNext') || L.isHomeRowHidden(r.id)) return;
+      r.items.forEach(function (it) { onHome[it.kind === 'series' ? it.id : it.seriesId || ''] = 1; });
+    });
+    P.series.forEach(function (a) { ser[a.series.id] = a; });
+    rows.push({ id: 'unfinished', title: t('row.unfinished'), type: 'poster',
+      items: unblocked(app, P.series.filter(function (a) { return !onHome[a.series.id]; }).map(function (a) { return a.series; })),
+      heroNote: function (it) {
+        var a = ser[it.id];
+        if (!a) return null;
+        if (a.next) return t(a.resume ? 'unfinished.resume' : 'unfinished.next', { e: epLabel(a.next) });
+        return epLabel(a.last) ? t('unfinished.last', { e: epLabel(a.last) }) : null;
+      } });
+    // Recommended genres: chips that open Movies or Series filtered to that genre.
+    var gs = P.genres.map(function (g) { return { id: 'genre:' + g.kind + ':' + g.genre, kind: 'genre', title: g.genre, _genre: g }; });
+    rows.push({ id: 'genres', title: t('row.genres'), type: 'chip', items: gs,
+      render: function (it) {
+        var c = D.h('div', 'card card-chip');
+        c.appendChild(D.dirAuto(D.h('div', 'chip-name', it.title), it.title));
+        c.appendChild(D.h('div', 'chip-kind', t(it._genre.kind === 'movie' ? 'nav.movies' : 'nav.series')));
+        return c;
+      },
+      heroNote: function (it) {
+        if (!it || !it._genre) return null;
+        var n = it._genre.titles;
+        return n === 1 ? t('why.genreRow1') : n === 2 ? t('why.genreRow2') : t('why.genreRow', { n: n });
+      },
+      onSelect: function (it) { app.go(it._genre.kind === 'movie' ? 'movies' : 'series', { genre: it._genre.genre }); } });
+  }
+
+  /* ---------------- More like this (round 9) ---------------- */
+  // Opened from a movie or series page: similar titles with their reasons, the rest of its TMDB
+  // collection (when TMDB enrichment found one) and the viewer's own collections holding it.
+  ITV.screens.similar = function (app) {
+    return rowsScreen(app, 'scr-similar', function (a, params) {
+      var item = params.item, rows = [];
+      if (!item) return rows;
+      var name = D.title(item), sim = app.similarTo(item, 30), why = {};
+      sim.forEach(function (x) { why[x.item.id] = x.why; });
+      rows.push({ id: 'similar', title: t('row.moreLike', { t: name }), type: 'poster', items: unblocked(app, sim.map(function (x) { return x.item; })),
+        heroNote: function (it) { return app.whyText(why[it.id]) || null; } });
+      if (item.tmdbCollection && item.tmdbCollection.id) {
+        rows.push({ id: 'tmdbColl', title: t('row.tmdbColl', { c: item.tmdbCollection.name || name }), type: 'poster',
+          items: unblocked(app, ITV.recommend.sameCollection(app.catalog, item, { ok: app.recOk() })) });
+      }
+      app.lib.collectionsOf(item.id).forEach(function (c) {
+        rows.push({ id: 'mine-' + c.id, title: t('row.alsoIn', { c: c.name }), type: 'poster',
+          items: app.collapse(unblocked(app, byIds(app, c.ids)).filter(function (x) { return x !== item && !(item._g && x._g === item._g); })) });
+      });
+      return rows;
+    }, { empty: function () { return t('similar.none'); } });
+  };
 
   /* ---------------- Home ---------------- */
   function homeRows(app) {
@@ -152,21 +338,29 @@
     var cw = unblocked(app, app.continueItems());
     rows.push({ id: 'continue', title: t('row.continue'), type: 'wide', items: cw, progress: progressFn(app), sub: sub,
       onSelect: function (it) { app.openItem(it, { direct: true }); } });
+    var P = app.personal();
+    upNextRow(app, P, rows);
     rows.push({ id: 'recentLive', title: t('row.recentLive'), type: 'wide', items: unblocked(app, byIds(app, L.recentLiveIds())).slice(0, 20), sub: sub });
+    // Your channels now: watched at this time of day (round 9), with the reason in the hero.
+    var chNow = P.channelsNow;
+    rows.push({ id: 'chNow', title: t('row.channelsNow'), type: 'wide', items: unblocked(app, chNow.map(function (x) { return x.item; })), sub: sub,
+      heroNote: function (it) { for (var i = 0; i < chNow.length; i++) if (chNow[i].item === it) return chWhy(chNow[i].why); return null; } });
     var favs = unblocked(app, byIds(app, L.favoriteIds()));
-    rows.push({ id: 'favs', title: t('row.favorites'), type: 'wide', items: favs, sub: sub });
+    rows.push({ id: 'favs', title: t('row.favorites'), type: 'wide', exact: true, items: favs, sub: sub });
+    personalRows(app, rows);
     var sug = ITV.recommend.suggest(C, L, { limit: 20, hideAdult: L.pref('hideAdult') || app.isKids(), hidden: app.hidden() });
-    rows.push({ id: 'suggest', title: t('row.suggest'), type: 'poster', items: unblocked(app, sug.map(function (s) { return s.item; })),
+    rows.push({ id: 'suggest', title: t('row.suggest'), type: 'poster', items: app.collapse(unblocked(app, sug.map(function (s) { return s.item; }))),
       heroNote: function (it) { for (var i = 0; i < sug.length; i++) if (sug[i].item === it) return t('row.because', { g: sug[i].reason }); return null; } });
-    rows.push({ id: 'watchlist', title: t('row.watchlist'), type: 'poster', items: unblocked(app, byIds(app, L.watchlistIds())) });
-    rows.push({ id: 'newMovies', title: t('row.recentMovies'), type: 'poster', items: visible(app, C.recentlyAdded('movie', 30)) });
-    rows.push({ id: 'newSeries', title: t('row.recentSeries'), type: 'poster', items: visible(app, C.recentlyAdded('series', 30)) });
+    rows.push({ id: 'watchlist', title: t('row.watchlist'), type: 'poster', exact: true, items: unblocked(app, byIds(app, L.watchlistIds())) });
+    if (!L.isHomeRowHidden('collections')) rows = rows.concat(collectionRows(app));
+    rows.push({ id: 'newMovies', title: t('row.recentMovies'), type: 'poster', items: shown(app, C.recentlyAdded('movie', 30)) });
+    rows.push({ id: 'newSeries', title: t('row.recentSeries'), type: 'poster', items: shown(app, C.recentlyAdded('series', 30)) });
     ['sports', 'news', 'kids'].forEach(function (topic) {
       var live = visible(app, (C.topics[topic] || []).filter(function (it) { return it.kind === 'live'; })).slice(0, 40);
       rows.push({ id: 'topic-' + topic, title: t('topic.' + topic), type: 'wide', items: live, sub: sub });
     });
-    rows.push({ id: 'movies', title: t('row.movies'), type: 'poster', items: visible(app, C.kinds.movie).slice(0, 40) });
-    rows.push({ id: 'series', title: t('row.series'), type: 'poster', items: visible(app, C.kinds.series).slice(0, 40) });
+    rows.push({ id: 'movies', title: t('row.movies'), type: 'poster', items: firstShown(app, C.kinds.movie, 40) });
+    rows.push({ id: 'series', title: t('row.series'), type: 'poster', items: firstShown(app, C.kinds.series, 40) });
     rows.push({ id: 'live', title: t('row.live'), type: 'wide', items: visible(app, C.kinds.live).slice(0, 40), sub: sub });
     return rows.filter(function (r) { return !L.isHomeRowHidden(r.id); });
   }
@@ -188,11 +382,12 @@
       return [
         { id: 'continue', title: t('row.continue'), type: 'wide', items: unblocked(app, app.continueItems()), progress: progressFn(app), sub: function (it) { return app.subtitleFor(it); },
           onSelect: function (it) { app.openItem(it, { direct: true }); } },
-        { id: 'watchlist', title: t('row.watchlist'), type: 'poster', items: unblocked(app, byIds(app, L.watchlistIds())) },
+        { id: 'watchlist', title: t('row.watchlist'), type: 'poster', exact: true, items: unblocked(app, byIds(app, L.watchlistIds())) }
+      ].concat(collectionRows(app), [
         { id: 'favLive', title: t('row.favorites') + ' · ' + t('nav.live'), type: 'wide', items: favs.filter(function (i) { return i.kind === 'live'; }), sub: function (it) { return app.subtitleFor(it); } },
-        { id: 'favOther', title: t('row.favorites'), type: 'poster', items: favs.filter(function (i) { return i.kind !== 'live'; }) },
-        { id: 'history', title: t('row.history'), type: 'poster', items: hist.slice(0, 60) }
-      ];
+        { id: 'favOther', title: t('row.favorites'), type: 'poster', exact: true, items: favs.filter(function (i) { return i.kind !== 'live'; }) },
+        { id: 'history', title: t('row.history'), type: 'poster', exact: true, items: hist.slice(0, 60) }
+      ]);
     }, { empty: function () { return t('mylist.empty'); } });
   };
 
@@ -216,20 +411,35 @@
   };
 
   /* ---------------- Movies / Series browse ---------------- */
-  var SORTS = ['default', 'title', 'added', 'rating', 'year'];
+  // Sort and filter choices come from ITV.catalog.facets: only what the current list has data for.
+  var FILTERS = ['genre', 'lang', 'res', 'decade'];
+  function filterValue(k, v) {
+    if (k === 'lang') { var l = t('lang.' + v); return l === 'lang.' + v ? v : l; }
+    if (k === 'res') return ITV.titles.qualityLabel(v);
+    if (k === 'decade') return t('filter.decadeVal', { a: v, b: v + 9 });
+    return String(v);
+  }
   function browseScreen(app, kind) {
+    var CAT = ITV.catalog;
     var el = D.h('div', 'scr scr-browse');
     var head = D.h('div', 'browse-head');
     var title = D.h('div', 'browse-title', t(kind === 'movie' ? 'nav.movies' : 'nav.series'));
     var sub = D.h('div', 'browse-sub');
-    head.appendChild(title); head.appendChild(sub);
+    // The visible way to sort and filter (Up from the top of the list or grid, or the red key).
+    var optBtn = D.h('div', 'btn browse-opts');
+    optBtn.appendChild(D.h('i', 'key key-red'));
+    optBtn.appendChild(document.createTextNode(t('browse.options')));
+    head.appendChild(title); head.appendChild(sub); head.appendChild(optBtn);
     var body = D.h('div', 'browse-body');
     var catEl = D.h('div', 'browse-cats');
     var gridWrap = D.h('div', 'browse-grid');
-    body.appendChild(catEl); body.appendChild(gridWrap);
+    var noneEl = D.h('div', 'browse-none hidden', t('filter.none'));
+    body.appendChild(catEl); body.appendChild(gridWrap); body.appendChild(noneEl);
     el.appendChild(head); el.appendChild(body);
-    el.appendChild(D.hints([['ok', t('common.play')], ['green', t('hint.search')], ['red', t('hint.sort')], ['yellow', t('hint.fav')], ['blue', t('hint.list')]]));
-    var sort = 'default', zone = 'cats', groups = [], stale = false;
+    el.appendChild(D.hints([['ok', t('common.play')], ['green', t('hint.search')], ['red', t('browse.options')], ['yellow', t('hint.fav')], ['blue', t('hint.list')]]));
+    // chipSaved: the viewer's own filters while a Home genre chip's filter is on (null otherwise). The chip's
+    // filter is for that visit only: the next visit from the rail brings the viewer's filters back.
+    var sort = 'default', filt = {}, zone = 'cats', prevZone = 'cats', groups = [], stale = false, chipSaved = null;
     var cats = new UI.VList(catEl, {
       rowH: 76, height: 820,
       render: function (g) {
@@ -244,42 +454,112 @@
     });
     var grid = new UI.Grid(gridWrap, {
       cols: 5, cellW: 254, cellH: 468, lib: app.lib, progress: function (it) { return app.lib.percent(it.id); },
-      onSelect: function (it) { app.openItem(it); }
+      // Filtered by resolution or language, each card is the version that matched: it opens as shown.
+      onSelect: function (it) { app.openItem(it, filt.res || filt.lang ? { exact: true } : null); }
     });
     // Moving through categories with a held key only fills the grid once the list settles.
     var fillTimer = null, allCache = null;
     function scheduleFill() { clearTimeout(fillTimer); fillTimer = setTimeout(fill, 150); }
     function flushFill() { if (fillTimer) fill(); }
-    function sortedAll() {
-      // The sorted "All" list is reused until the catalog, hidden set or sort order changes.
-      var h = app.hidden(), key = JSON.stringify(h) + '|' + sort;
-      if (!allCache || allCache.catalog !== app.catalog || allCache.key !== key) {
-        allCache = { catalog: app.catalog, key: key, items: ITV.catalog.sort(visibleAll(h), sort) };
-      }
+    function anyFilter() { for (var i = 0; i < FILTERS.length; i++) if (filt[FILTERS[i]]) return true; return false; }
+    // The category's visible titles (provider order), before sorting and filtering.
+    function baseList(g) { return !g ? [] : g.all ? visibleAll() : app.catalog.inGroup(kind, g.name, app.hidden()); }
+    function shownList(g) {
+      if (!g) return [];
+      var f = function (list) { return app.collapse(CAT.filter(CAT.sort(list, sort), filt)); };
+      if (!g.all) return f(baseList(g));
+      // The whole "All" list is reused until the catalog, hidden set, sort or filters change.
+      var key = JSON.stringify(app.hidden()) + '|' + sort + '|' + JSON.stringify(filt);
+      if (!allCache || allCache.catalog !== app.catalog || allCache.key !== key) allCache = { catalog: app.catalog, key: key, items: f(visibleAll()) };
       return allCache.items;
     }
     function fill() {
       clearTimeout(fillTimer); fillTimer = null;
       var g = cats.current();
-      var items = !g ? [] : g.all ? sortedAll() : ITV.catalog.sort(app.catalog.inGroup(kind, g.name, app.hidden()), sort);
+      var items = shownList(g);
       grid.setItems(items);
-      sub.textContent = (g ? g.name + '  ·  ' : '') + t('common.items', { n: items.length }) + '  ·  ' + t('common.sort', { s: t('sort.' + sort) });
+      var parts = [t('common.items', { n: items.length }), t('common.sort', { s: t('sort.' + sort) })];
+      var fl = FILTERS.filter(function (k) { return filt[k]; }).map(function (k) { return filterValue(k, filt[k]); });
+      if (fl.length) parts.push(t('filter.active', { f: fl.join(', ') }));
+      sub.textContent = (g ? g.name + '  ·  ' : '') + parts.join('  ·  ');
       D.dirAuto(sub, sub.textContent);
+      noneEl.className = 'browse-none' + (g && !items.length && anyFilter() ? '' : ' hidden');
+      // Nothing left in the grid (a filter with no match): focus never stays on an empty grid. With a
+      // filter on it goes to Sort & filter, where OK offers Clear filters; otherwise to the categories.
+      if (zone === 'grid' && !items.length) setZone(anyFilter() ? 'opts' : 'cats');
     }
-    function visibleAll(h) { h = h || app.hidden(); return app.catalog.kinds[kind].filter(function (it) { return !ITV.catalog.isHidden(it, h); }); }
-    function setZone(z) { zone = z; cats.setFocused(z === 'cats'); grid.setFocused(z === 'grid'); }
+    function visibleAll(h) { h = h || app.hidden(); return app.catalog.kinds[kind].filter(function (it) { return !CAT.isHidden(it, h); }); }
+    function setZone(z) {
+      if (z === 'opts' && zone !== 'opts') prevZone = zone;
+      zone = z; cats.setFocused(z === 'cats'); grid.setFocused(z === 'grid');
+      optBtn.className = 'btn browse-opts' + (z === 'opts' ? ' focused' : '');
+    }
+    // Category counts as the grid shows them: one per group of versions (counted in one pass, only
+    // when the catalog has versions).
+    function countedGroups(h) {
+      var C = app.catalog, all = visibleAll(h), vg = C.visibleGroups(kind, h);
+      if (!C.variantGroups) return [{ name: t('row.all'), all: true, count: all.length }].concat(vg);
+      var per = Object.create(null), seenAll = Object.create(null), nAll = 0;
+      for (var i = 0; i < all.length; i++) {
+        var it = all[i], g = it._g, gr = String(it.group), c = per[gr] || (per[gr] = { n: 0, seen: Object.create(null) });
+        if (!g) { nAll++; c.n++; continue; }
+        if (!seenAll[g]) { seenAll[g] = 1; nAll++; }
+        if (!c.seen[g]) { c.seen[g] = 1; c.n++; }
+      }
+      return [{ name: t('row.all'), all: true, count: nAll }].concat(vg.map(function (x) {
+        var c = per[String(x.name)];
+        return { name: x.name, kind: x.kind, topics: x.topics, count: c ? c.n : 0 };
+      }));
+    }
     function build(keep) {
       var h = app.hidden();
-      groups = [{ name: t('row.all'), all: true, count: visibleAll(h).length }].concat(app.catalog.visibleGroups(kind, h));
+      groups = countedGroups(h);
       var prev = cats.current();
       var idx = 0;
       if (keep && prev) for (var i = 0; i < groups.length; i++) if (groups[i].name === prev.name) idx = i;
       cats.setItems(groups, idx);
       fill();
     }
+    // Options: Sort, then each filter the current category has enough data for, then Clear.
+    function options() {
+      flushFill();
+      var fc = CAT.facets(baseList(cats.current()));
+      var items = [{ label: t('common.sort', { s: t('sort.' + sort) }), value: 'sort' }];
+      FILTERS.forEach(function (k) {
+        if (fc.filters[k] || filt[k]) items.push({ label: t('filter.row', { k: t('filter.' + k), v: filt[k] ? filterValue(k, filt[k]) : t('filter.any') }), value: k });
+      });
+      if (anyFilter()) items.push({ label: t('filter.clear'), value: 'clear' });
+      UI.menu({ title: t('browse.options'), items: items, onPick: function (it) {
+        if (it.value === 'clear') { filt = {}; chipSaved = null; fill(); return; }
+        setTimeout(function () { it.value === 'sort' ? sortMenu(fc) : filterMenu(it.value, fc); }, 0);
+      } });
+    }
+    function sortMenu(fc) {
+      var list = fc.sorts.slice();
+      if (list.indexOf(sort) < 0) list.push(sort);
+      UI.menu({ title: t('hint.sort'), items: list.map(function (s) { return { label: t('sort.' + s), value: s, active: s === sort }; }),
+        onPick: function (it) { sort = it.value; fill(); } });
+    }
+    function filterMenu(k, fc) {
+      var vals = (fc.filters[k] || []).map(function (v) { return { label: filterValue(k, v.value) + '  (' + v.count + ')', value: v.value, active: filt[k] === v.value }; });
+      if (filt[k] && !vals.some(function (v) { return v.active; })) vals.unshift({ label: filterValue(k, filt[k]), value: filt[k], active: true });
+      UI.menu({ title: t('filter.' + k), items: [{ label: t('filter.any'), value: '', active: !filt[k] }].concat(vals),
+        onPick: function (it) {
+          if (it.value === '' || it.value == null) delete filt[k]; else filt[k] = it.value;
+          chipSaved = null; // the viewer chose these filters: they stay
+          fill();
+        } });
+    }
     return {
       el: el,
       enter: function (p, isBack) {
+        // A genre chip on Home (round 9) opens All with only that genre filter, for this visit: the viewer's
+        // own filters are put aside and come back on the next visit without a chip.
+        if (!isBack && p && p.genre) {
+          if (!chipSaved) chipSaved = filt;
+          filt = { genre: p.genre }; delete p.genre; build(false); setZone(grid.items.length ? 'grid' : 'cats'); stale = false; return;
+        }
+        if (!isBack && chipSaved) { filt = chipSaved; chipSaved = null; }
         if (!isBack) { build(false); setZone('cats'); }
         else if (stale) { build(true); setZone(zone); }
         else { grid.render(); setZone(zone); }
@@ -287,25 +567,32 @@
       },
       // A hidden screen rebuilds when it is next entered; sorting 50k titles while invisible is wasted work.
       dataChanged: function () { if (!el.className.match(/hidden/)) build(true); else stale = true; },
-      focus: function () { setZone(zone); }, blur: function () { cats.setFocused(false); grid.setFocused(false); },
+      focus: function () { setZone(zone); }, blur: function () { cats.setFocused(false); grid.setFocused(false); optBtn.className = 'btn browse-opts'; },
       key: function (k) {
-        if (k === 'RED') {
-          UI.menu({ title: t('hint.sort'), items: SORTS.map(function (s) { return { label: t('sort.' + s), value: s, active: s === sort }; }),
-            onPick: function (it) { sort = it.value; fill(); } });
+        if (k === 'RED') { options(); return true; }
+        if (zone === 'opts') {
+          if (k === 'OK') { options(); return true; }
+          if (k === 'DOWN' || k === 'BACK') { setZone(prevZone === 'grid' && grid.items.length ? 'grid' : 'cats'); return true; }
+          if (UI.hdir(k) < 0) { setZone('cats'); return false; } // on to the rail, like the list
           return true;
         }
         if (zone === 'cats') {
           if (UI.hdir(k) > 0) { flushFill(); if (grid.items.length) setZone('grid'); return true; }
+          if (k === 'UP' && cats.i === 0) { setZone('opts'); return true; }
           return cats.key(k);
         }
         var it = grid.current();
         if (cardKey(app, k, it)) { grid.setItems(grid.items, true); return true; }
+        if (k === 'UP' && grid.i < grid.cols) { setZone('opts'); return true; }
         if (grid.key(k)) return true;
         if (UI.hdir(k) < 0 || k === 'BACK') { setZone('cats'); return true; }
         return k === 'UP';
       },
       click: function (tg) {
-        var n = tg; while (n && n !== el) { if (n === catEl) { setZone('cats'); return cats.click(tg); } if (n === gridWrap) { setZone('grid'); return grid.click(tg); } n = n.parentNode; }
+        var n = tg; while (n && n !== el) {
+          if (n === optBtn) { if (UI.pointer.hovering) { setZone('opts'); return true; } setZone('opts'); options(); return true; }
+          if (n === catEl) { setZone('cats'); return cats.click(tg); } if (n === gridWrap) { setZone('grid'); return grid.click(tg); } n = n.parentNode;
+        }
       }
     };
   }
@@ -360,7 +647,8 @@
     var zone = 'kb', stale = false;
     var rows = new UI.Rows(rowsEl, { lib: app.lib, onSelect: function (it) { app.openItem(it); } });
     var run = U.debounce(function (q) {
-      var res = app.catalog.search(q, { limit: 300, hidden: app.hidden() });
+      // Typo tolerance is always on (ranked after exact matches); Arabic <-> Latin spelling is a setting.
+      var res = app.collapse(app.catalog.search(q, { limit: 300, hidden: app.hidden(), translit: !!app.lib.pref('searchTranslit') }));
       var onTv = onTvItems(app, q);
       var live = [], mov = [], ser = [];
       res.forEach(function (it) { (it.kind === 'live' ? live : it.kind === 'movie' ? mov : ser).push(it); });

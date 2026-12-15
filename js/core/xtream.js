@@ -122,7 +122,7 @@
       title: str(s.name) || ('#' + pid), group: cats[String(s.category_id)] || 'Uncategorized', groupId: str(s.category_id),
       logo: U.safeUrl(s.stream_icon), added: secs(s.added), rating: num(s.rating_5based) ? num(s.rating_5based) * 2 : num(s.rating),
       ext: ext(s.container_extension, 'mp4'), year: yearOf(s.year || s.releaseDate || s.name),
-      adult: s.is_adult == 1 || s.is_adult === '1',
+      adult: s.is_adult == 1 || s.is_adult === '1', tmdb: tmdbId(s),
       url: streamUrl(src, 'movie', pid, s.container_extension)
     };
   }
@@ -135,9 +135,12 @@
       title: str(s.name) || ('#' + pid), group: cats[String(s.category_id)] || 'Uncategorized', groupId: str(s.category_id),
       logo: U.safeUrl(s.cover), backdrop: U.safeUrl(arr(s.backdrop_path)[0]), plot: str(s.plot), genre: str(s.genre),
       cast: str(s.cast), director: str(s.director), rating: num(s.rating_5based) ? num(s.rating_5based) * 2 : num(s.rating),
-      year: yearOf(s.releaseDate || s.release_date || s.year), added: secs(s.last_modified)
+      year: yearOf(s.releaseDate || s.release_date || s.year), added: secs(s.last_modified), tmdb: tmdbId(s)
     };
   }
+
+  // Provider TMDB id (some panels send tmdb or tmdb_id): digits only, else ''.
+  function tmdbId(s) { var v = str(s.tmdb != null && s.tmdb !== '' ? s.tmdb : s.tmdb_id); return /^\d{1,9}$/.test(v) && v !== '0' ? v : ''; }
 
   function yearOf(v) { var m = String(v || '').match(/\b(19|20)\d{2}\b/); return m ? parseInt(m[0], 10) : 0; }
 

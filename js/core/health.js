@@ -325,7 +325,8 @@
 
   /*
    * problems(ctx) -> [{code, section, sev: 'error'|'warn'|'info', action, params}]
-   * ctx: {sources: [{id, type, liveFormat}], epgUrls: n, guideAt: ms (app's last fresh guide), now}
+   * ctx: {sources: [{id, type, liveFormat}], epgUrls: n, guideAt: ms (app's last fresh guide), now,
+   *       tmdb: 'off' | 'ok' | 'auth' | 'rate' | 'offline'}
    * action: 'sources' (open the source's settings), 'refresh', 'refreshGuide', 'liveFormat', 'settings'.
    */
   P.problems = function (ctx) {
@@ -356,6 +357,10 @@
     if (netFails >= 5) out.push({ code: 'playNetwork', section: 'playback', sev: 'warn', action: 'settings', params: { n: netFails } });
     if (p.fail.offline >= 2) out.push({ code: 'playOffline', section: 'playback', sev: 'info', action: '', params: { n: p.fail.offline } });
     if (p.latency.length >= 3 && median(p.latency) > 8000) out.push({ code: 'slowStart', section: 'playback', sev: 'info', action: '', params: { s: Math.round(median(p.latency) / 1000) } });
+    // TMDB metadata (optional): the app passes the client's state; nothing about it is stored here.
+    if (ctx.tmdb === 'auth') out.push({ code: 'tmdbAuth', section: 'app', sev: 'warn', action: 'settings', params: {} });
+    else if (ctx.tmdb === 'rate') out.push({ code: 'tmdbRate', section: 'app', sev: 'info', action: '', params: {} });
+    else if (ctx.tmdb === 'offline') out.push({ code: 'tmdbOffline', section: 'app', sev: 'info', action: '', params: {} });
     var c = d.cache;
     if (c && c.quota && c.usage / c.quota > 0.9) out.push({ code: 'storageFull', section: 'app', sev: 'warn', action: '', params: { p: Math.round(100 * c.usage / c.quota) } });
     return out;

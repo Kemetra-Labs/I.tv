@@ -1,0 +1,25 @@
+#EXTM3U
+#EXTINF:-1 group-title="Films",Inception (2010) 4K
+http://localhost:8099/fx/movie/u/p/1.webm?v=1
+#EXTINF:-1 group-title="Films",AR: Inception (2010) FHD
+http://localhost:8099/fx/movie/u/p/1.webm?v=2
+#EXTINF:-1 group-title="Films",Interstellar (2014) FHD
+http://localhost:8099/fx/movie/u/p/1.webm?v=3
+#EXTINF:-1 group-title="Films",EN - Matrix (1999) HD
+http://localhost:8099/fx/movie/u/p/1.webm?v=4
+#EXTINF:-1 group-title="Films",AR: Matrix (1999) SD
+http://localhost:8099/fx/movie/u/p/1.webm?v=5
+#EXTINF:-1 group-title="Films",Dune (2021) 4K
+http://localhost:8099/fx/movie/u/p/1.webm?v=6
+#EXTINF:-1 group-title="Films",Arrival (2016) HD
+http://localhost:8099/fx/movie/u/p/1.webm?v=7
+#EXTINF:-1 group-title="Films",AR: Tenet (2020) FHD
+http://localhost:8099/fx/movie/u/p/1.webm?v=8
+#EXTINF:-1 group-title="Films",AR: Gravity (2013) HD
+http://localhost:8099/fx/movie/u/p/1.webm?v=9
+#EXTINF:-1 group-title="Films",الأسطورة (2015) FHD
+http://localhost:8099/fx/movie/u/p/1.webm?v=10
+#EXTINF:-1 group-title="Hidden Films",Inception (2010) HD
+http://localhost:8099/fx/movie/u/p/1.webm?v=11
+#EXTINF:-1 tvg-id="r5a" group-title="News",R5 News
+http://localhost:8099/fx/clip.webm

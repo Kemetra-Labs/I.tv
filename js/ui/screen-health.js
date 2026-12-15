@@ -72,7 +72,7 @@
       var caps = {};
       try { caps = ITV.caps.probe(); } catch (e) { caps = {}; }
       return { version: app.version, platform: P.info(), caps: caps, gzip: ITV.sources.gzipSupport(),
-        sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, now: Date.now() };
+        sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, now: Date.now(), tmdb: app.tmdbState ? app.tmdbState() : 'off' };
     }
     function problems() { var h = H(); return (h && h.problems(ctx())) || []; }
     function countFor(sec) {
@@ -138,6 +138,9 @@
         case 'playOffline': r.label = t('health.p.playOffline', { n: p.params.n }); r.note = t('health.a.playOffline'); break;
         case 'slowStart': r.label = t('health.p.slowStart', { s: p.params.s }); r.note = t('health.a.slowStart'); break;
         case 'storageFull': r.label = t('health.p.storageFull', { p: p.params.p }); r.note = t('health.a.storageFull'); break;
+        case 'tmdbAuth': r.label = t('health.p.tmdbAuth'); r.note = t('health.a.tmdbAuth'); r.action = function () { app.go('settings', { section: 'library', focus: 'tmdbKey', returnTo: 'health' }); }; break;
+        case 'tmdbRate': r.label = t('health.p.tmdbRate'); r.note = t('health.a.tmdbRate'); break;
+        case 'tmdbOffline': r.label = t('health.p.tmdbOffline'); r.note = t('health.a.tmdbOffline'); break;
         default: return null;
       }
       return r;
@@ -211,6 +214,8 @@
           if (c.catalogBytes) out.push({ label: t('health.storageCatalog'), value: '≈ ' + bytes(c.catalogBytes), info: true });
           if (c.guideBytes) out.push({ label: t('health.storageGuide'), value: '≈ ' + bytes(c.guideBytes), info: true });
         }
+        // Duplicate versions in the catalog (movies / series grouped on evidence; see js/core/catalog.js).
+        out.push({ label: t('health.versions'), value: app.catalog.variantGroups ? t('set.versionsVal', { g: app.catalog.variantGroups, n: app.catalog.variantExtra }) : '0', info: true });
         if (s.since) out.push({ label: t('health.since', { d: ltr(new Date(s.since).getFullYear() + '-' + U.pad2(new Date(s.since).getMonth() + 1) + '-' + U.pad2(new Date(s.since).getDate())) }), info: true });
       } else if (sec === 'report') {
         out.push({ label: t('health.viewing'), value: viewing ? t('common.on') : t('common.off'), note: t('health.viewingNote'), action: function () { viewing = !viewing; fill(rows.i); } });

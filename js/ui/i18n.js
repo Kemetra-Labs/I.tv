@@ -160,7 +160,64 @@
       'health.viewing': 'Include viewing counts', 'health.viewingNote': 'Only how many channels, films and episodes were played. Never titles.',
       'health.download': 'Download report', 'health.downloaded': 'Report downloaded',
       'unit.s': '{n} s', 'unit.ms': '{n} ms', 'unit.kb': '{n} KB', 'unit.mb': '{n} MB', 'unit.gb': '{n} GB',
-      'health.reportNote': 'No addresses, logins, passwords or titles. Press Down to read the report.'
+      'health.reportNote': 'No addresses, logins, passwords or titles. Press Down to read the report.',
+      // Round 5: smart library and metadata
+      'kb.caps': 'Caps', 'common.done': 'Done',
+      'browse.options': 'Sort & filter', 'sort.quality': 'Quality',
+      'filter.genre': 'Genre', 'filter.lang': 'Language', 'filter.res': 'Resolution', 'filter.decade': 'Years', 'filter.any': 'Any',
+      'filter.clear': 'Clear filters', 'filter.active': 'Filters: {f}', 'filter.none': 'No titles match these filters.', 'filter.row': '{k}: {v}',
+      'filter.decadeVal': '{a}–{b}',
+      'lang.AR': 'Arabic', 'lang.EN': 'English', 'lang.FR': 'French', 'lang.DE': 'German', 'lang.ES': 'Spanish', 'lang.TR': 'Turkish',
+      'lang.DUB': 'Dubbed', 'lang.SUB': 'Subtitled', 'lang.MULTI': 'Multi-language', 'lang.VOSTFR': 'Original, French subtitles',
+      'detail.versions': 'Versions ({n})', 'detail.versionsTitle': 'Choose a version', 'detail.versionPicked': 'This version will play from now on',
+      'detail.collections': 'Collections', 'detail.versionDefault': 'Standard',
+      'coll.title': 'Add to a collection', 'coll.new': '+ New collection', 'coll.name': 'Collection name', 'coll.added': 'Added to {c}',
+      'coll.removed': 'Removed from {c}', 'coll.full': 'This collection is full ({n} titles).', 'coll.max': 'You can have up to {n} collections.',
+      'coll.rename': 'Rename "{c}"', 'coll.delete': 'Delete "{c}"', 'coll.deleteConfirm': 'Delete the collection "{c}"? The titles stay in your playlist.',
+      'coll.removeFrom': 'Remove from "{c}"', 'coll.none': 'No collections yet. Create one from a movie or series page.', 'coll.deleted': 'Collection deleted',
+      'coll.renamed': 'Collection renamed', 'coll.items': '{n} titles', 'row.collections': 'My Collections',
+      // Counted forms (I18N.plural): .one, .two, .few (3-10), .many (11-99), else the plain key.
+      'coll.items.one': '1 title', 'coll.items.two': '2 titles', 'coll.items.few': '{n} titles', 'coll.items.many': '{n} titles',
+      'set.collectionsNone': 'None',
+      'set.library': 'Library & metadata', 'set.cleanTitles': 'Clean titles',
+      'set.cleanTitlesHint': 'Show movie and series titles without tags such as "AR:", "4K" or "(2019)". Your playlist is not changed.',
+      'set.translit': 'Match Arabic and Latin spellings', 'set.translitHint': 'Searching "mosalsal" also finds مسلسل, and the reverse. These results come last.',
+      'set.collections': 'Collections', 'set.tmdb': 'TMDB metadata',
+      'set.tmdbHint': 'Fills in missing posters, plots and details for the titles you open. Only the title and year are sent to TMDB; your provider\'s details always come first.',
+      'set.tmdbKey': 'TMDB API key', 'set.tmdbKeyNone': 'Not set', 'set.tmdbKeySet': 'Saved (hidden)',
+      'set.tmdbKeyNote': 'Your own key from themoviedb.org (Settings > API). The 32-character API key is the easiest to type. Kept only on this TV and never exported.',
+      'set.tmdbKeyBad': 'That is not a TMDB API key or read access token.', 'set.tmdbKeyRemove': 'Remove the key', 'set.tmdbKeySaved': 'TMDB key saved',
+      'set.tmdbNeedKey': 'Add your TMDB API key first.', 'set.tmdbClear': 'Clear saved TMDB data', 'set.tmdbCleared': 'Saved TMDB data cleared',
+      'set.tmdbState': 'TMDB status', 'tmdb.ok': 'Ready', 'tmdb.auth': 'Key refused', 'tmdb.rate': 'Paused: too many requests', 'tmdb.offline': 'Not reachable',
+      'set.tmdbAttr': 'This product uses the TMDB API but is not endorsed or certified by TMDB.', 'set.tmdbLogo': 'Metadata source: TMDB (themoviedb.org)',
+      'set.versions': 'Versions', 'set.versionsVal': 'Titles: {g} · extra versions: {n}',
+      'health.p.tmdbAuth': 'TMDB refused the API key.', 'health.a.tmdbAuth': 'Check the key in Settings > Library & metadata. Press OK to open it.',
+      'health.p.tmdbRate': 'TMDB asked I.tv to slow down.', 'health.a.tmdbRate': 'Metadata requests start again by themselves in about a minute.',
+      'health.p.tmdbOffline': 'TMDB could not be reached.', 'health.a.tmdbOffline': 'Titles keep your provider\'s details; TMDB is tried again when you open a title.',
+      'health.versions': 'Versions grouped',
+      // Round 9: personalization
+      'row.upNext': 'Up Next', 'row.channelsNow': 'Your Channels Now', 'row.becauseWatched': 'Because you watched {t}',
+      'row.unfinished': 'Unfinished Series', 'row.genres': 'Recommended Genres', 'row.moreLike': 'More like {t}',
+      'row.tmdbColl': 'Same collection: {c}', 'row.alsoIn': 'Also in {c}', 'similar.none': 'No similar titles found.',
+      'detail.moreLike': 'More like this',
+      'upnext.after': 'After {e}', 'upnext.next': 'Next episode', 'upnext.because': 'You finished {e}', 'upnext.allWatched': 'You have watched every episode.',
+      'unfinished.resume': 'Resume {e}', 'unfinished.next': 'Next: {e}', 'unfinished.last': 'Last watched: {e}',
+      'why.genre': 'Same genre: {v}', 'why.director': 'Directed by {v}', 'why.cast': 'With {v}', 'why.category': 'Also in {v}',
+      'why.year': 'From around the same time ({v})', 'why.collection': 'Same collection: {v}', 'why.tmdb': 'Similar according to TMDB',
+      'why.mine': 'In your collection {v}', 'why.genreRow': 'Based on {n} titles you watched or saved', 'why.genreRow1': 'Based on a title you watched or saved',
+      'why.genreRow2': 'Based on 2 titles you watched or saved',
+      'why.chBucket.morning': 'You often watch this in the morning', 'why.chBucket.afternoon': 'You often watch this in the afternoon',
+      'why.chBucket.evening': 'You often watch this in the evening', 'why.chBucket.night': 'You often watch this at night',
+      'why.chOften': 'You watch this channel often',
+      'live.channelsNow': 'Your channels now', 'live.mostWatched': 'Most watched',
+      'private.badge': 'Private session',
+      'private.on': 'Private session on: nothing you watch is saved to history or recommendations until you turn it off or restart I.tv.',
+      'private.off': 'Private session off', 'recs.resetDone': 'Recommendations reset', 'recs.resetAll': 'Recommendations and watch history cleared',
+      'set.private': 'Private session',
+      'set.privateHint': 'Nothing you watch is saved while it is on. Ends when you turn it off or restart I.tv.',
+      'set.resetRecs': 'Reset recommendations', 'set.resetRecsHint': 'Start recommendations afresh. Favorites, My List and Continue Watching stay.',
+      'set.resetRecsText': 'Recommendations will forget what you have watched so far and when you watch your channels.',
+      'set.resetRecsOnly': 'Reset recommendations only', 'set.resetRecsAll': 'Reset and clear watch history', 'set.homeBecause': 'Because you watched'
     },
     ar: {
       'nav.home': 'الرئيسية', 'nav.live': 'البث المباشر', 'nav.movies': 'الأفلام', 'nav.series': 'المسلسلات', 'nav.search': 'بحث',
@@ -319,7 +376,62 @@
       'health.viewing': 'تضمين أعداد المشاهدة', 'health.viewingNote': 'عدد القنوات والأفلام والحلقات التي شُغّلت فقط، دون أي عناوين.',
       'health.download': 'تنزيل التقرير', 'health.downloaded': 'تم تنزيل التقرير',
       'unit.s': '{n} ث', 'unit.ms': '{n} ملّي ث', 'unit.kb': '{n} كيلوبايت', 'unit.mb': '{n} ميغابايت', 'unit.gb': '{n} غيغابايت',
-      'health.reportNote': 'لا عناوين خوادم ولا بيانات دخول ولا كلمات مرور ولا أسماء برامج. اضغط للأسفل لقراءة التقرير.'
+      'health.reportNote': 'لا عناوين خوادم ولا بيانات دخول ولا كلمات مرور ولا أسماء برامج. اضغط للأسفل لقراءة التقرير.',
+      'kb.caps': 'أحرف كبيرة', 'common.done': 'تم',
+      'browse.options': 'الترتيب والتصفية', 'sort.quality': 'الجودة',
+      'filter.genre': 'النوع', 'filter.lang': 'اللغة', 'filter.res': 'الدقة', 'filter.decade': 'السنوات', 'filter.any': 'الكل',
+      'filter.clear': 'إلغاء التصفية', 'filter.active': 'التصفية: {f}', 'filter.none': 'لا توجد عناوين تطابق هذه التصفية.', 'filter.row': '{k}: {v}',
+      'filter.decadeVal': '{a}–{b}',
+      'lang.AR': 'العربية', 'lang.EN': 'الإنجليزية', 'lang.FR': 'الفرنسية', 'lang.DE': 'الألمانية', 'lang.ES': 'الإسبانية', 'lang.TR': 'التركية',
+      'lang.DUB': 'مدبلج', 'lang.SUB': 'مترجم', 'lang.MULTI': 'متعدد اللغات', 'lang.VOSTFR': 'بلغته الأصلية مع ترجمة فرنسية',
+      'detail.versions': 'النسخ ({n})', 'detail.versionsTitle': 'اختر نسخة', 'detail.versionPicked': 'ستُشغَّل هذه النسخة من الآن',
+      'detail.collections': 'المجموعات', 'detail.versionDefault': 'عادية',
+      'coll.title': 'أضف إلى مجموعة', 'coll.new': '+ مجموعة جديدة', 'coll.name': 'اسم المجموعة', 'coll.added': 'أُضيف إلى {c}',
+      'coll.removed': 'أُزيل من {c}', 'coll.full': 'هذه المجموعة ممتلئة ({n} عنوان).', 'coll.max': 'يمكنك إنشاء {n} مجموعة على الأكثر.',
+      'coll.rename': 'إعادة تسمية "{c}"', 'coll.delete': 'حذف "{c}"', 'coll.deleteConfirm': 'حذف المجموعة "{c}"؟ تبقى العناوين في قائمة التشغيل.',
+      'coll.removeFrom': 'إزالة من "{c}"', 'coll.none': 'لا توجد مجموعات بعد. أنشئ واحدة من صفحة فيلم أو مسلسل.', 'coll.deleted': 'حُذفت المجموعة',
+      'coll.renamed': 'تمت إعادة تسمية المجموعة', 'coll.items': '{n} عنوان', 'row.collections': 'مجموعاتي',
+      'coll.items.one': 'عنوان واحد', 'coll.items.two': 'عنوانان', 'coll.items.few': '{n} عناوين', 'coll.items.many': '{n} عنوانًا',
+      'set.collectionsNone': 'لا توجد',
+      'set.library': 'المكتبة والبيانات', 'set.cleanTitles': 'عناوين نظيفة',
+      'set.cleanTitlesHint': 'اعرض عناوين الأفلام والمسلسلات دون وسوم مثل "AR:" أو "4K" أو "(2019)". لا تتغير قائمة التشغيل.',
+      'set.translit': 'مطابقة الكتابة العربية واللاتينية', 'set.translitHint': 'البحث عن "mosalsal" يجد أيضًا مسلسل، والعكس. تظهر هذه النتائج في الآخر.',
+      'set.collections': 'المجموعات', 'set.tmdb': 'بيانات TMDB',
+      'set.tmdbHint': 'يُكمل الملصقات والقصص والتفاصيل الناقصة للعناوين التي تفتحها. يُرسَل إلى TMDB العنوان والسنة فقط، وتبقى بيانات مزوّدك هي الأولى دائمًا.',
+      'set.tmdbKey': 'مفتاح واجهة TMDB', 'set.tmdbKeyNone': 'غير محدد', 'set.tmdbKeySet': 'محفوظ (مخفي)',
+      'set.tmdbKeyNote': 'مفتاحك الخاص من themoviedb.org (الإعدادات > API). مفتاح الواجهة المكوّن من 32 حرفًا هو الأسهل كتابةً. يُحفظ على هذا التلفاز فقط ولا يُصدَّر أبدًا.',
+      'set.tmdbKeyBad': 'هذا ليس مفتاح واجهة TMDB ولا رمز قراءة صالحًا.', 'set.tmdbKeyRemove': 'إزالة المفتاح', 'set.tmdbKeySaved': 'حُفظ مفتاح TMDB',
+      'set.tmdbNeedKey': 'أضف مفتاح واجهة TMDB أولًا.', 'set.tmdbClear': 'مسح بيانات TMDB المحفوظة', 'set.tmdbCleared': 'مُسحت بيانات TMDB المحفوظة',
+      'set.tmdbState': 'حالة TMDB', 'tmdb.ok': 'جاهز', 'tmdb.auth': 'رُفض المفتاح', 'tmdb.rate': 'متوقف مؤقتًا: طلبات كثيرة', 'tmdb.offline': 'تعذّر الوصول',
+      'set.tmdbAttr': 'يستخدم هذا المنتج واجهة TMDB البرمجية، لكنه غير معتمد ولا مصدَّق من TMDB.', 'set.tmdbLogo': 'مصدر البيانات: TMDB (themoviedb.org)',
+      'set.versions': 'النسخ', 'set.versionsVal': 'العناوين: {g} · النسخ الإضافية: {n}',
+      'health.p.tmdbAuth': 'رفض TMDB مفتاح الواجهة.', 'health.a.tmdbAuth': 'تحقق من المفتاح في الإعدادات > المكتبة والبيانات. اضغط OK لفتحها.',
+      'health.p.tmdbRate': 'طلب TMDB من I.tv الإبطاء.', 'health.a.tmdbRate': 'تُستأنف طلبات البيانات تلقائيًا بعد دقيقة تقريبًا.',
+      'health.p.tmdbOffline': 'تعذّر الوصول إلى TMDB.', 'health.a.tmdbOffline': 'تحتفظ العناوين ببيانات مزوّدك، ويُعاد تجربة TMDB عند فتح عنوان.',
+      'health.versions': 'النسخ المجمّعة',
+      // الجولة 9: التخصيص
+      'row.upNext': 'التالي للمشاهدة', 'row.channelsNow': 'قنواتك الآن', 'row.becauseWatched': 'لأنك شاهدت {t}',
+      'row.unfinished': 'مسلسلات لم تُكملها', 'row.genres': 'أنواع مقترحة لك', 'row.moreLike': 'أعمال تشبه {t}',
+      'row.tmdbColl': 'من السلسلة نفسها: {c}', 'row.alsoIn': 'أيضًا في {c}', 'similar.none': 'لم نجد أعمالًا مشابهة.',
+      'detail.moreLike': 'أعمال مشابهة',
+      'upnext.after': 'بعد {e}', 'upnext.next': 'الحلقة التالية', 'upnext.because': 'أنهيت {e}', 'upnext.allWatched': 'شاهدت كل الحلقات.',
+      'unfinished.resume': 'تابع {e}', 'unfinished.next': 'التالية: {e}', 'unfinished.last': 'آخر ما شاهدت: {e}',
+      'why.genre': 'النوع نفسه: {v}', 'why.director': 'إخراج {v}', 'why.cast': 'بمشاركة {v}', 'why.category': 'من الفئة نفسها: {v}',
+      'why.year': 'من الفترة نفسها ({v})', 'why.collection': 'من السلسلة نفسها: {v}', 'why.tmdb': 'مشابه بحسب TMDB',
+      'why.mine': 'في مجموعتك {v}', 'why.genreRow': 'بناءً على {n} من الأعمال التي شاهدتها أو حفظتها', 'why.genreRow1': 'بناءً على عمل شاهدته أو حفظته',
+      'why.genreRow2': 'بناءً على عملين شاهدتهما أو حفظتهما',
+      'why.chBucket.morning': 'تشاهد هذه القناة كثيرًا في الصباح', 'why.chBucket.afternoon': 'تشاهد هذه القناة كثيرًا بعد الظهر',
+      'why.chBucket.evening': 'تشاهد هذه القناة كثيرًا في المساء', 'why.chBucket.night': 'تشاهد هذه القناة كثيرًا في الليل',
+      'why.chOften': 'تشاهد هذه القناة كثيرًا',
+      'live.channelsNow': 'قنواتك الآن', 'live.mostWatched': 'الأكثر مشاهدة',
+      'private.badge': 'جلسة خاصة',
+      'private.on': 'الجلسة الخاصة مفعّلة: لن يُحفظ ما تشاهده في السجل أو المقترحات حتى توقفها أو تعيد تشغيل I.tv.',
+      'private.off': 'أُوقفت الجلسة الخاصة', 'recs.resetDone': 'أُعيد ضبط المقترحات', 'recs.resetAll': 'مُسحت المقترحات وسجل المشاهدة',
+      'set.private': 'جلسة خاصة',
+      'set.privateHint': 'لا يُحفظ شيء مما تشاهده أثناء تفعيلها. تنتهي عند إيقافها أو إعادة تشغيل I.tv.',
+      'set.resetRecs': 'إعادة ضبط المقترحات', 'set.resetRecsHint': 'ابدأ المقترحات من جديد. تبقى المفضلة وقائمتي ومتابعة المشاهدة.',
+      'set.resetRecsText': 'ستنسى المقترحات ما شاهدته حتى الآن والأوقات التي تشاهد فيها قنواتك.',
+      'set.resetRecsOnly': 'إعادة ضبط المقترحات فقط', 'set.resetRecsAll': 'إعادة الضبط ومسح سجل المشاهدة', 'set.homeBecause': 'لأنك شاهدت'
     }
   };
 
@@ -350,8 +462,25 @@
     return t(/^account_/.test(code) ? 'src.account_other' : 'src.unknown');
   }
   function current() { return lang; }
+  // Plural category of n in the current language (CLDR rules): English one / other; Arabic one, two,
+  // few (n % 100 in 3..10), many (n % 100 in 11..99), other.
+  function pluralForm(n) {
+    n = Math.abs(Math.floor(+n || 0));
+    if (n === 1) return 'one';
+    if (lang !== 'ar') return 'other';
+    if (n === 2) return 'two';
+    var h = n % 100;
+    return h >= 3 && h <= 10 ? 'few' : h >= 11 && h <= 99 ? 'many' : 'other';
+  }
+  // t() for a count: key.<form> when the language has it, else key; {n} is the count.
+  function plural(key, n, vars) {
+    var v = { n: n }, k;
+    if (vars) for (k in vars) if (vars.hasOwnProperty(k)) v[k] = vars[k];
+    var fk = key + '.' + pluralForm(n);
+    return t(S[lang] && S[lang].hasOwnProperty(fk) ? fk : key, v);
+  }
 
-  var api = { t: t, setLang: setLang, detect: detect, rtl: rtl, current: current, srcError: srcError, strings: S };
+  var api = { t: t, setLang: setLang, detect: detect, rtl: rtl, current: current, srcError: srcError, plural: plural, pluralForm: pluralForm, strings: S };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.i18n = api; }
 })(this);

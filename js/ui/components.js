@@ -22,8 +22,9 @@
   function hdir(k) { if (k !== 'LEFT' && k !== 'RIGHT') return 0; var d = k === 'RIGHT' ? 1 : -1; return rtl() ? -d : d; }
 
   /* ---------------- Rows: vertical stack of horizontal card strips ---------------- */
-  var ROW_H = { poster: 540, wide: 400 };
-  var PITCH = { poster: 272, wide: 420 };
+  // 'chip': short text tiles (round 9: recommended genres).
+  var ROW_H = { poster: 540, wide: 400, chip: 190 };
+  var PITCH = { poster: 272, wide: 420, chip: 340 };
   var WIN_BEFORE = 4, WIN_AFTER = 9;
 
   function Rows(el, opts) {
@@ -441,25 +442,47 @@
   function close() { if (modal) { document.body.removeChild(modal.layer); modal = null; } }
   function modalKey(k) {
     if (!modal) return false;
+    // A text dialog takes physical-keyboard letters and Backspace as typing, not as colour keys or Back:
+    // a letter is left unhandled so its keypress reaches the dialog; Backspace deletes.
+    if (modal.typing && typedKey) { if (typedKey !== 8) return false; modal.typing(); return true; }
     if (k === 'BACK') { var o = modal.opts; close(); if (o.onClose) o.onClose(); return true; }
     if (modal.key) return modal.key(k);
     modal.list.key(k);
     return true; // modal swallows every key
   }
   function isOpen() { return !!modal; }
+  // Desktop and USB keyboards: R G Y B also map to the colour keys, Space to play/pause and Backspace to Back. The last key
+  // down is recorded before the app sees it (window capture runs first) so a text dialog can tell typing
+  // from the remote. Remote colour keys (403-406) and Back (461, 10009) never count as typing.
+  var typedKey = 0;
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('keydown', function (e) {
+    var c = e.keyCode;
+    typedKey = !e.ctrlKey && !e.altKey && !e.metaKey && ((c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 8 || c === 32) ? c : 0;
+  }, true);
 
   /* ---------------- On-screen keyboard ---------------- */
   var LAYOUTS = {
     en: ['abcdefg', 'hijklmn', 'opqrstu', 'vwxyz12', '3456789', '0.-\'&:'],
-    ar: ['ابتثجحخ', 'دذرزسشص', 'ضطظعغفق', 'كلمنهوي', 'ءةىأإآ1', '234567890']
+    ar: ['ابتثجحخ', 'دذرزسشص', 'ضطظعغفق', 'كلمنهوي', 'ءةىأإآ1', '234567890'],
+    // Keys and tokens (TMDB): letters, digits and the symbols a key can hold; Caps switches case.
+    key: ['abcdefghij', 'klmnopqrst', 'uvwxyz0123', '456789._-']
   };
+  // opts: {layout, layouts: ['en', 'ar'] (the language key cycles them), caps: show a Caps key,
+  //        done: label of a Done key (onDone), space: false to leave out Space}
   function Keyboard(el, opts) {
     this.el = el; this.o = opts || {}; this.layout = this.o.layout || 'en'; this.r = 0; this.c = 0; this.text = ''; this.focused = false;
+    this.layouts = this.o.layouts || ['en', 'ar']; this.upper = false;
   }
   Keyboard.prototype.rows = function () {
-    var t = ITV.i18n.t;
-    var rows = LAYOUTS[this.layout].map(function (s) { return s.split(''); });
-    rows.push([{ k: 'space', l: t('search.space') }, { k: 'del', l: t('search.del') }, { k: 'clear', l: t('search.clear') }, { k: 'lang', l: t('search.lang') }]);
+    var t = ITV.i18n.t, up = this.upper;
+    var rows = LAYOUTS[this.layout].map(function (s) { return (up ? s.toUpperCase() : s).split(''); });
+    var last = [];
+    if (this.o.space !== false) last.push({ k: 'space', l: t('search.space') });
+    last.push({ k: 'del', l: t('search.del') }, { k: 'clear', l: t('search.clear') });
+    if (this.layouts.length > 1) last.push({ k: 'lang', l: t('search.lang') });
+    if (this.o.caps) last.push({ k: 'caps', l: t('kb.caps') });
+    if (this.o.done) last.push({ k: 'done', l: this.o.done });
+    rows.push(last);
     return rows;
   };
   Keyboard.prototype.render = function () {
@@ -484,8 +507,13 @@
       if (key.k === 'space') this.text += ' ';
       else if (key.k === 'del') this.text = this.text.slice(0, -1);
       else if (key.k === 'clear') this.text = '';
-      else if (key.k === 'lang') { this.layout = this.layout === 'en' ? 'ar' : 'en'; this.render(); return; }
-    } else this.text += key;
+      else if (key.k === 'lang') { var i = this.layouts.indexOf(this.layout); this.layout = this.layouts[(i + 1) % this.layouts.length]; this.render(); return; }
+      else if (key.k === 'caps') { this.upper = !this.upper; this.render(); return; }
+      else if (key.k === 'done') { if (this.o.onDone) this.o.onDone(this.text); return; }
+    } else {
+      if (this.o.maxLen && this.text.length >= this.o.maxLen) return;
+      this.text += key;
+    }
     if (this.o.onChange) this.o.onChange(this.text);
   };
   Keyboard.prototype.key = function (k) {
@@ -505,6 +533,48 @@
   };
   Keyboard.prototype.setText = function (s) { this.text = s; };
 
+  /* ---------------- Text entry dialog (on-screen keyboard) ---------------- */
+  // prompt({title, value, note, layout, layouts, caps, maxLen, onDone(text), onCancel}): the remote types
+  // on the app's keyboard; a physical keyboard types directly. Done (or the green key) finishes.
+  function prompt(opts) {
+    close();
+    var t = ITV.i18n.t;
+    var layer = D.h('div', 'modal');
+    var box = D.h('div', 'modal-box prompt-box');
+    box.appendChild(D.dirAuto(D.h('div', 'modal-title', opts.title), opts.title));
+    var field = D.h('div', 'prompt-field');
+    box.appendChild(field);
+    if (opts.note) box.appendChild(D.dirAuto(D.h('div', 'modal-text', opts.note), opts.note));
+    var kbEl = D.h('div', 'kb prompt-kb');
+    box.appendChild(kbEl);
+    layer.appendChild(box);
+    document.body.appendChild(layer);
+    function show(txt) { field.textContent = txt || '\u00a0'; D.dirAuto(field, txt); }
+    function finish(txt) { if (!modal || modal.layer !== layer) return; detach(); close(); if (opts.onDone) opts.onDone(txt); }
+    var kb = new Keyboard(kbEl, { layout: opts.layout || (ITV.i18n.current() === 'ar' ? 'ar' : 'en'), layouts: opts.layouts, caps: opts.caps,
+      maxLen: opts.maxLen, done: t('common.done'), onChange: show, onDone: finish });
+    kb.text = String(opts.value || '');
+    show(kb.text);
+    kb.focused = true; kb.render();
+    function onPress(e) {
+      if (!e.charCode || e.charCode < 32) return;
+      if (opts.maxLen && kb.text.length >= opts.maxLen) return;
+      kb.text += String.fromCharCode(e.charCode); show(kb.text);
+    }
+    function detach() { document.removeEventListener('keypress', onPress); }
+    document.addEventListener('keypress', onPress);
+    modal = { layer: layer, opts: { onClose: function () { detach(); if (opts.onCancel) opts.onCancel(); } },
+      typing: function () { kb.text = kb.text.slice(0, -1); show(kb.text); }, key: function (k) {
+      if (k === 'GREEN') { finish(kb.text); return true; }
+      kb.key(k);
+      return true;
+    } };
+    layer.addEventListener('click', function (e) {
+      if (e.target === layer) { detach(); close(); if (opts.onCancel) opts.onCancel(); return; }
+      kb.click(e.target);
+    });
+  }
+
   // One wording for the playback state everywhere (full-screen player and the Live TV preview):
   // connecting / buffering / reconnecting (n of m) / waiting for the network / switching source.
   function playStatus(E) {
@@ -518,6 +588,6 @@
     return '';
   }
 
-  ITV.ui = { playStatus: playStatus, Rows: Rows, Grid: Grid, VList: VList, Buttons: Buttons, Keyboard: Keyboard, menu: menu, confirm: confirm, pin: pin, pointer: pointer,
+  ITV.ui = { playStatus: playStatus, Rows: Rows, Grid: Grid, VList: VList, Buttons: Buttons, Keyboard: Keyboard, menu: menu, confirm: confirm, pin: pin, prompt: prompt, pointer: pointer,
     closeModal: close, modalKey: modalKey, modalOpen: isOpen, hdir: hdir };
 })(this);

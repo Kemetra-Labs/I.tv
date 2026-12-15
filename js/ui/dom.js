@@ -64,6 +64,15 @@
     return bar;
   }
 
+  // The title to show: the provider's title, or (Settings > Library & metadata > Clean titles) the same
+  // title without tags, quality and a bracketed year, for movies and series. The playlist is unchanged.
+  function title(item) {
+    if (!item) return '';
+    if (!ITV.dom.cleanTitles || (item.kind !== 'movie' && item.kind !== 'series') || !ITV.titles) return item.title;
+    if (item._cleanOf !== item.title) { item._clean = ITV.titles.parse(item.title).clean || item.title; item._cleanOf = item.title; }
+    return item._clean;
+  }
+
   /*
    * card(item, {wide, lib, subtitle, progress})
    * wide: 16:9 landscape (channels, continue watching); otherwise 2:3 poster.
@@ -74,7 +83,8 @@
     // TMDB artwork is fetched at card size (w342 posters, w780 wide) instead of the full original.
     var src = item.logo || item._fallbackLogo || item.backdrop;
     if (item.kind !== 'live') src = U.artUrl(src, src === item.backdrop || o.wide ? 'w780' : 'w342');
-    var a = art(src, item.title, item.kind === 'live' ? 'art-logo' : '');
+    var name = title(item);
+    var a = art(src, name, item.kind === 'live' ? 'art-logo' : '');
     // Wide channel tiles without a logo show the channel's name (the number already has its badge).
     if (item.kind === 'live' && o.wide && a.firstChild) { a.firstChild.textContent = item.title; a.firstChild.className += ' art-ph-name'; dirAuto(a.firstChild); }
     el.appendChild(a);
@@ -89,7 +99,7 @@
     var pct = o.progress != null ? o.progress : 0;
     if (pct > 0 && pct < 1) el.appendChild(progressBar(pct));
     var cap = h('div', 'card-cap');
-    cap.appendChild(dirAuto(h('div', 'card-title', item.title), item.title));
+    cap.appendChild(dirAuto(h('div', 'card-title', name), name));
     if (o.subtitle) cap.appendChild(dirAuto(h('div', 'card-sub', o.subtitle), o.subtitle));
     el.appendChild(cap);
     return el;
@@ -108,5 +118,5 @@
     return box;
   }
 
-  ITV.dom = { h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, hints: hints, initials: initials, release: release };
+  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, hints: hints, initials: initials, release: release };
 })(this);

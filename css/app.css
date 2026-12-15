@@ -528,3 +528,32 @@ html .prof-name[dir=auto] { text-align: center; }
 [dir=rtl] .scr-health .set-row.problem { border-left: 0; border-right: 6px solid #ffb347; }
 [dir=rtl] .scr-health .set-row.sev-error { border-right-color: #ff6b6b; }
 [dir=rtl] .health-report { left: 100px; right: 640px; }
+
+/* Round 5: sort & filter control, text entry dialog */
+.browse-opts { position: absolute; right: 0; top: 14px; margin-right: 0; height: 64px; line-height: 58px; padding: 0 30px; font-size: 24px; }
+.browse-opts .key { vertical-align: -2px; }
+[dir=rtl] .browse-opts { right: auto; left: 0; }
+.scr-browse .browse-sub { padding-right: 360px; }
+[dir=rtl] .scr-browse .browse-sub { padding-right: 0; padding-left: 360px; }
+.browse-none { position: absolute; left: 470px; top: 60px; right: 40px; font-size: 30px; color: #9aa3b5; }
+[dir=rtl] .browse-none { left: 40px; right: 470px; }
+.prompt-box { left: 450px; top: 110px; width: 940px; }
+.prompt-field { height: 76px; line-height: 76px; padding: 0 24px; font-size: 32px; background: #0a0c12; border-radius: 14px; border: 3px solid #2a3142;
+  white-space: nowrap; overflow: hidden; margin-bottom: 18px; }
+.prompt-field:after { content: '|'; color: #ff3d6e; margin-left: 4px; }
+.prompt-kb { margin-top: 10px; }
+.prompt-kb .kb-key { width: 74px; height: 66px; line-height: 66px; margin-right: 8px; }
+.prompt-kb .kb-wide { width: 140px; }
+
+/* ---------- round 9: personalization ---------- */
+.row-chip .strip { height: 120px; }
+.card-chip { width: 300px; height: 100px; margin-left: 20px; padding: 14px 22px; box-sizing: border-box; border-radius: 16px; background: #1b2130; border: 2px solid #2c3446; }
+.card-chip.focused { background: #2a3350; border-color: #fff; }
+.chip-name { font-size: 30px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip-kind { margin-top: 6px; font-size: 22px; color: #9aa3b5; }
+.li-why { margin-top: 16px; color: #ffb347; font-size: 24px; }
+.priv-badge { position: absolute; top: 16px; right: 40px; z-index: 40; padding: 6px 22px;
+  border-radius: 20px; background: #5b2a86; color: #fff; font-size: 22px; font-weight: 700; letter-spacing: 1px; white-space: nowrap; }
+.priv-badge.hidden { display: none; }
+[dir=rtl] .card-chip { margin-left: 0; margin-right: 20px; }
+[dir=rtl] .priv-badge { right: auto; left: 40px; }

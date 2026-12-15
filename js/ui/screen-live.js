@@ -131,7 +131,12 @@
         { id: 'all', name: t('live.all'), items: live, count: live.length },
         { id: 'fav', name: t('live.favorites'), items: favs, count: favs.length },
         { id: 'recent', name: t('live.recent'), items: recent, count: recent.length }
-      ].concat(app.catalog.visibleGroups('live', h).map(function (g) { return { id: 'g:' + g.name, name: g.name, group: g.name, count: g.count }; }));
+      ];
+      // Round 9: from this profile's watch time; listed only when there is some.
+      var chNow = app.channelsNow(h).map(function (x) { return x.item; }), most = app.channelsMost(h).map(function (x) { return x.item; });
+      if (chNow.length) cats.push({ id: 'now', name: t('live.channelsNow'), items: chNow, count: chNow.length });
+      if (most.length) cats.push({ id: 'most', name: t('live.mostWatched'), items: most, count: most.length });
+      cats = cats.concat(app.catalog.visibleGroups('live', h).map(function (g) { return { id: 'g:' + g.name, name: g.name, group: g.name, count: g.count }; }));
       var want = keepId || app.store.get('liveCat', 'all'), idx = 0;
       for (var i = 0; i < cats.length; i++) if (cats[i].id === want) idx = i;
       catList.setItems(cats, idx);
@@ -169,6 +174,8 @@
         infoEl.appendChild(b);
       });
       if (ch.catchupDays) infoEl.appendChild(D.h('div', 'li-cu', t('live.catchup', { n: ch.catchupDays })));
+      var why = app.channelWhy(ch);
+      if (why) infoEl.appendChild(D.h('div', 'li-why', why));
       infoEl.appendChild(D.dirAuto(D.h('div', 'li-group', ch.group), ch.group));
     }
 

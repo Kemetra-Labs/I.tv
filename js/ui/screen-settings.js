@@ -190,7 +190,9 @@
     var secEl = D.h('div', 'set-sections'), rowsEl = D.h('div', 'set-rows');
     el.appendChild(head); el.appendChild(secEl); el.appendChild(rowsEl);
     var zone = 'sec';
-    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'display', 'personal', 'about', 'health'];
+    // New sections go last, so the positions of the existing ones never change.
+    var returnTo = null;
+    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'display', 'personal', 'about', 'health', 'library'];
     var sections = new UI.VList(secEl, {
       rowH: 84, height: 840,
       render: function (s) { return D.h('div', 'set-sec', t('set.' + s)); },
@@ -216,8 +218,10 @@
     // Changes that could reveal hidden content wait for the parental PIN (when one is set).
     var guard = app.requirePin;
     var HOME_ROWS = [['continue', 'row.continue'], ['recentLive', 'row.recentLive'], ['favs', 'row.favorites'], ['suggest', 'row.suggest'],
-      ['watchlist', 'row.watchlist'], ['newMovies', 'row.recentMovies'], ['newSeries', 'row.recentSeries'], ['topic-sports', 'topic.sports'],
-      ['topic-news', 'topic.news'], ['topic-kids', 'topic.kids'], ['movies', 'row.movies'], ['series', 'row.series'], ['live', 'row.live']];
+      ['watchlist', 'row.watchlist'], ['collections', 'row.collections'], ['newMovies', 'row.recentMovies'], ['newSeries', 'row.recentSeries'], ['topic-sports', 'topic.sports'],
+      ['topic-news', 'topic.news'], ['topic-kids', 'topic.kids'], ['movies', 'row.movies'], ['series', 'row.series'], ['live', 'row.live'],
+      // Round 9 rows go last, so the existing rows keep their places.
+      ['upNext', 'row.upNext'], ['chNow', 'row.channelsNow'], ['because', 'set.homeBecause'], ['unfinished', 'row.unfinished'], ['genres', 'row.genres']];
 
     function newPin() { app.newPin(function () { refill(); }); }
     function pinMenu() {
@@ -307,6 +311,15 @@
           });
         });
       } else if (sec === 'personal') {
+        // Round 9: private session (memory only) and resetting what recommendations learn from.
+        out.push({ label: t('set.private'), value: app.isPrivate() ? t('common.on') : t('common.off'), note: t('set.privateHint'), action: function () {
+          app.setPrivate(!app.isPrivate()); refill();
+        } });
+        out.push({ label: t('set.resetRecs'), note: t('set.resetRecsHint'), action: function () {
+          UI.menu({ title: t('set.resetRecs'), text: t('set.resetRecsText'), focus: 2, items: [
+            { label: t('set.resetRecsOnly'), value: 'recs' }, { label: t('set.resetRecsAll'), value: 'all' }, { label: t('common.cancel'), value: '' }
+          ], onPick: function (it) { if (it.value) { app.resetRecommendations(it.value === 'all'); refill(); } } });
+        } });
         out.push({ label: t('set.clearHistory'), action: function () { UI.confirm(t('set.historyConfirm'), function () { L.clearHistory(); L.data.progress = {}; L.touch('progress', true); app.refreshScreens(); }, null, { safe: true }); } });
         out.push({ label: t('set.export'), note: t('set.exportHint'), action: function () {
           UI.menu({ title: t('set.export'), text: L.exportPrefs(), items: [{ label: t('common.ok'), value: 1 }] });
@@ -327,9 +340,32 @@
       } else if (sec === 'health') {
         // The Health Center is its own screen; this row says whether anything needs a look.
         var probs = [];
-        try { probs = app.health ? app.health.problems({ sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0 }) || [] : []; } catch (e) { probs = []; }
+        try { probs = app.health ? app.health.problems({ sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, tmdb: app.tmdbState() }) || [] : []; } catch (e) { probs = []; }
         var issues = probs.filter(function (p) { return p.sev !== 'info'; }).length;
         out.push({ label: t('set.healthOpen'), value: issues ? t('set.healthIssues', { n: issues }) : t('set.healthOk'), note: t('set.healthNote'), action: function () { app.go('health'); } });
+      } else if (sec === 'library') {
+        out.push({ label: t('set.cleanTitles'), value: pref('cleanTitles') ? t('common.on') : t('common.off'), note: t('set.cleanTitlesHint'), action: function () {
+          setPref('cleanTitles', !pref('cleanTitles')); ITV.dom.cleanTitles = !!pref('cleanTitles'); app.refreshScreens();
+        } });
+        out.push({ label: t('set.translit'), value: pref('searchTranslit') ? t('common.on') : t('common.off'), note: t('set.translitHint'), action: function () {
+          setPref('searchTranslit', !pref('searchTranslit')); app.refreshScreens();
+        } });
+        out.push({ label: t('set.collections'), value: L.collections().length ? String(L.collections().length) : t('set.collectionsNone'), note: L.collections().length ? '' : t('coll.none'),
+          action: function () { ITV.collections.manage(app, refill); } });
+        if (app.catalog.variantGroups) out.push({ label: t('set.versions'), value: t('set.versionsVal', { g: app.catalog.variantGroups, n: app.catalog.variantExtra }), info: true });
+        // TMDB: the user's own key, kept on this TV only (not in the profile, not in the backup code).
+        var tc = app.tmdbConf();
+        out.push({ label: t('set.tmdb'), value: tc.on ? t('common.on') : t('common.off'), note: t('set.tmdbHint'), action: function () {
+          if (!tc.on && !tc.key) { app.toast(t('set.tmdbNeedKey')); tmdbKey(); return; }
+          app.setTmdbConf({ on: !tc.on, key: tc.key }); refill();
+        } });
+        out.push({ id: 'tmdbKey', label: t('set.tmdbKey'), value: tc.key ? t('set.tmdbKeySet') : t('set.tmdbKeyNone'), note: t('set.tmdbKeyNote'), action: tmdbKey });
+        if (tc.on && tc.key) {
+          var ts = app.tmdbState();
+          out.push({ label: t('set.tmdbState'), value: t('tmdb.' + (ts === 'off' ? 'ok' : ts)), info: true });
+        }
+        out.push({ label: t('set.tmdbClear'), action: function () { clearTmdbCache(function () { app.toast(t('set.tmdbCleared')); }); } });
+        out.push({ label: t('set.tmdbAttr'), note: t('set.tmdbLogo'), info: true });
       } else if (sec === 'about') {
         var pi = ITV.platform.info();
         out.push({ label: t('set.version'), value: 'I.tv ' + app.version, info: true });
@@ -345,8 +381,38 @@
         if (app.perf) out.push({ label: 'Catalog build', value: app.perf.catalogMs + ' ms / ' + app.perf.items, info: true });
         out.push({ label: t('set.privacy'), info: true });
         out.push({ label: t('set.remindNote'), info: true });
+        out.push({ label: t('set.tmdbAttr'), note: t('set.tmdbLogo'), info: true });
       }
       return out;
+    }
+
+    function tmdbKey() {
+      guard(function () {
+        var tc = app.tmdbConf();
+        var save = function (key) {
+          key = String(key || '').replace(/\s+/g, '');
+          if (!key) return;
+          if (!ITV.tmdb.keyType(key)) { app.toast(t('set.tmdbKeyBad')); return; }
+          app.setTmdbConf({ on: true, key: key }); app.toast(t('set.tmdbKeySaved')); refill();
+        };
+        var enter = function () { UI.prompt({ title: t('set.tmdbKey'), note: t('set.tmdbKeyNote'), layout: 'key', layouts: ['key'], caps: true, maxLen: 400, onDone: save }); };
+        if (!tc.key) { enter(); return; }
+        UI.menu({ title: t('set.tmdbKey'), items: [{ label: t('set.tmdbKey'), value: 'edit' }, { label: t('set.tmdbKeyRemove'), value: 'remove' }],
+          onPick: function (it) {
+            if (it.value === 'edit') setTimeout(enter, 0);
+            else { app.setTmdbConf({ on: false, key: '' }); refill(); }
+          } });
+      });
+    }
+    // Every saved TMDB answer (keys 'tmdb.*' in the cache). The Cache has no key listing: the answers'
+    // keys are recorded as they are written, so clearing walks that list.
+    function clearTmdbCache(done) {
+      var keys = app.store.get('tmdbKeys', []) || [];
+      app.store.remove('tmdbKeys');
+      var n = keys.length;
+      if (!n) { done(); return; }
+      keys.forEach(function (k) { app.cache.remove(k, function () { if (--n === 0) done(); }); });
+      app._tmdb = null;
     }
 
     function sourceMenu(s) {
@@ -366,13 +432,24 @@
 
     return {
       el: el,
+      // params (all optional): section (opens that section), focus (the id of a row to focus in it) and
+      // returnTo (the screen Back goes to, e.g. the Health Center that sent the viewer here).
       enter: function (p, isBack) {
-        if (!isBack) { sections.setItems(SECTIONS, 0); fill(0); setZone('sec'); }
-        else { refill(); setZone(zone); }
+        if (isBack) { refill(); setZone(zone); return; }
+        p = p || {};
+        var si = Math.max(0, SECTIONS.indexOf(p.section));
+        returnTo = p.returnTo || null;
+        sections.setItems(SECTIONS, si);
+        var list = build(SECTIONS[si]), ri = -1;
+        for (var i = 0; p.focus && i < list.length; i++) if (list[i].id === p.focus) ri = i;
+        rows.setItems(list, Math.max(0, ri));
+        setZone(ri >= 0 ? 'rows' : 'sec');
+        delete p.section; delete p.focus; delete p.returnTo; // a later visit starts plain
       },
       dataChanged: function () { if (app.top() && app.top().name === 'settings') refill(); },
       focus: function () { setZone(zone); }, blur: function () { sections.setFocused(false); rows.setFocused(false); },
       key: function (k) {
+        if (k === 'BACK' && returnTo) { var r = returnTo; returnTo = null; app.go(r); return true; }
         if (zone === 'sec') { if (UI.hdir(k) > 0) { setZone('rows'); return true; } return sections.key(k); }
         if (rows.key(k)) return true;
         if (UI.hdir(k) < 0 || k === 'BACK') { setZone('sec'); return true; }

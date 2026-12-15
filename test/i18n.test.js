@@ -43,3 +43,29 @@ test('source error messages never show a raw key', function () {
   assert(/ث/.test(I.t('unit.s', { n: 2 })));
   I.setLang('en');
 });
+
+// Review fix (R5 F6): counted strings use the language's plural forms.
+test('plural forms for counts (collections)', function () {
+  var I = require('../js/ui/i18n.js');
+  I.setLang('en');
+  assert.strictEqual(I.plural('coll.items', 1), '1 title');
+  assert.strictEqual(I.plural('coll.items', 2), '2 titles');
+  assert.strictEqual(I.plural('coll.items', 12), '12 titles');
+  I.setLang('ar');
+  assert.strictEqual(I.plural('coll.items', 1), 'عنوان واحد');
+  assert.strictEqual(I.plural('coll.items', 2), 'عنوانان');
+  assert.strictEqual(I.plural('coll.items', 3), '3 عناوين');
+  assert.strictEqual(I.plural('coll.items', 10), '10 عناوين');
+  assert.strictEqual(I.plural('coll.items', 11), '11 عنوانًا');
+  assert.strictEqual(I.plural('coll.items', 100), '100 عنوان');
+  assert.strictEqual(I.plural('coll.items', 103), '103 عناوين');
+  assert.strictEqual(I.plural('coll.items', 0), '0 عنوان');
+  // The empty Collections row has its own word (not the TMDB key's "Not set").
+  assert.notStrictEqual(I.t('set.collectionsNone'), I.t('set.tmdbKeyNone'));
+  I.setLang('en');
+  assert.notStrictEqual(I.t('set.collectionsNone'), I.t('set.tmdbKeyNone'));
+  // Two counts in one value: a label for each, no number agreement to get wrong.
+  assert.strictEqual(I.t('set.versionsVal', { g: 1, n: 2 }), 'Titles: 1 · extra versions: 2');
+  // Arabic keys match English ones both ways.
+  assert.deepStrictEqual(Object.keys(I.strings.ar).filter(function (k) { return !I.strings.en.hasOwnProperty(k); }), []);
+});
