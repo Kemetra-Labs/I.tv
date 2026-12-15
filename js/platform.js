@@ -85,6 +85,14 @@
   }
 
   function online() { return root.navigator.onLine !== false; }
+  // fn(true|false) on the browser's 'online' / 'offline' events (both TV engines fire them; webOS also
+  // has a Luna connection-manager service, not used here: it needs a service call per check).
+  // navigator.onLine === false is reliable; true only means "a network interface is up".
+  function onNetwork(fn) {
+    if (!root.addEventListener) return;
+    root.addEventListener('online', function () { fn(true); });
+    root.addEventListener('offline', function () { fn(false); });
+  }
 
   // Returns a player adapter for this platform.
   function createAdapter(videoEl, avplayEl) {
@@ -102,5 +110,5 @@
   }
 
   ITV.platform = { name: name, isTizen: isTizen, isWebos: isWebos, keyOf: keyOf, registerKeys: registerKeys, exit: exit,
-    lifecycle: lifecycle, online: online, createAdapter: createAdapter, info: info };
+    lifecycle: lifecycle, online: online, onNetwork: onNetwork, createAdapter: createAdapter, info: info };
 })(this);

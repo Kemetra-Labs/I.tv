@@ -1,0 +1,9 @@
+1
+00:00:00,000 --> 00:01:40,000
+First <i>line</i>
+
+2
+00:01:40,000 --> 00:03:20,000
+Second line
+
+broken block without timing

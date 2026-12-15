@@ -16,6 +16,7 @@
     cache: new ITV.storage.Cache('itv-cache'),
     lib: null,
     catalog: new ITV.catalog.Catalog([]),
+    alts: { groups: {}, count: 0 },
     guide: new ITV.xmltv.Guide(null),
     sources: [],
     status: {},
@@ -29,15 +30,28 @@
   };
   ITV.app = app;
 
+  // Health Center recorder (js/core/health.js). Diagnostics must never break the app: every call goes
+  // through hz(), which does nothing without a recorder and swallows any error.
+  app.health = null;
+  function hz(method) {
+    var h = app.health;
+    if (!h || typeof h[method] !== 'function') return undefined;
+    try { return h[method].apply(h, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; }
+  }
+  app.hz = hz;
+
   /* ---------------- toast & busy overlay ---------------- */
   var toastTimer;
   app.toast = function (msg, ms) {
     var el = $('toast');
     el.textContent = msg;
     D.dirAuto(el, msg);
-    el.className = 'toast show';
+    // On Live TV the top centre holds the header and its Sort & filter button: the toast sits above the
+    // preview box instead (empty space on that side), so it never hides the control just used.
+    var top = app.top(), side = top && top.name === 'live' ? ' toast-side' : '';
+    el.className = 'toast show' + side;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.className = 'toast'; }, ms || 2800);
+    toastTimer = setTimeout(function () { el.className = 'toast' + side; }, ms || 2800);
   };
   app.busy = function (on, text) {
     $('busy').className = on ? 'busy show' : 'busy';
@@ -94,6 +108,7 @@
       it.setAttribute('data-i', i);
       rail.appendChild(it);
     }
+    rail.setAttribute('aria-label', t('a11y.nav'));
     rail.className = 'rail' + (app.zone === 'rail' ? ' open' : '') + (app.top() && app.top().root ? '' : ' hidden');
     var clock = D.h('div', 'rail-clock', U.formatTime(Date.now()));
     rail.appendChild(clock);
@@ -111,6 +126,34 @@
   function railId(name, scr) { return name === 'collection' && scr && scr.params ? scr.params.topic : name; }
 
   app.top = function () { return app.stack[app.stack.length - 1] || null; };
+
+  /* Rarely used modules load on first use (final review TV-6: less script to parse on every start, which
+     is slow on Chromium 38/47). Each script is a plain <script> added in order; no build step. Health
+     recording (js/core/health.js) stays in index.html: it runs from the start. */
+  var LAZY = { transfer: ['js/core/transfer.js', 'js/ui/screen-transfer.js'], health: ['js/ui/screen-health.js'] };
+  var lazyState = {};
+  // need(name, cb(err)): cb runs once the module's scripts ran (at once when they already have).
+  app.need = function (name, cb) {
+    var st = lazyState[name];
+    if (st === 'ok') { cb(null); return; }
+    if (st && st.length) { st.push(cb); return; }
+    if (!LAZY[name]) { cb(new Error('unknown module')); return; }
+    var waiting = lazyState[name] = [cb], files = LAZY[name], i = 0;
+    var finish = function (err) {
+      lazyState[name] = err ? null : 'ok'; // a failed load may be tried again
+      if (err) app.toast(t('common.loadFailed'));
+      for (var k = 0; k < waiting.length; k++) waiting[k](err);
+    };
+    (function next() {
+      if (i >= files.length) { finish(null); return; }
+      var el = document.createElement('script');
+      el.src = files[i++];
+      el.onload = next;
+      el.onerror = function () { finish(new Error('load')); };
+      document.body.appendChild(el);
+    })();
+  };
+  function lazyFor(screenName) { return !ITV.screens[screenName] && LAZY.hasOwnProperty(screenName) ? screenName : ''; }
 
   function screen(name) {
     if (!app.screens[name]) {
@@ -132,6 +175,7 @@
     app.zone = 'content';
     s.enter(s.params, !!isBack);
     renderRail();
+    if (app.isPrivate()) syncPrivateBadge();
   }
 
   // go(name, params): push a screen. Root destinations replace the stack (one level, like a TV app),
@@ -142,6 +186,8 @@
       app.requirePin(function () { app.go('settings', U.extend(U.extend({}, params || {}), { pinned: true })); });
       return;
     }
+    var lz = lazyFor(name);
+    if (lz) { app.need(lz, function (err) { if (!err) app.go(name, params); }); return; }
     var s = screen(name);
     var prev = app.top();
     if (s.root && !(params && params.overlay)) app.stack = [];
@@ -213,6 +259,14 @@
 
   /* ---------------- playback glue ---------------- */
 
+  // Subtitle look from prefs: ::cue rules on HTML5, the player's own line elsewhere (screen-player).
+  app.applySubStyle = function () {
+    var st = ITV.subs.style(app.lib.data.prefs);
+    if (app.engine) app.engine.setSubtitleStyle(st);
+    if (app.onSubStyle) app.onSubStyle(st);
+  };
+  app.applyEngineOptions = function () { if (app.engine) app.engine.setOptions(app.lib.engineOptions()); };
+
   // play(item, {startAt, context: [channels], restart})
   app.play = function (item, opts) {
     opts = opts || {};
@@ -229,6 +283,7 @@
     }
     var startAt = opts.startAt != null ? opts.startAt : (opts.restart ? 0 : app.lib.resumePosition(item.id));
     app.lib.addHistory(item);
+    app.notePlayedVersion(item);
     app.go('player', { item: item, startAt: startAt, urls: opts.urls, catchup: opts.catchup });
   };
 
@@ -245,8 +300,104 @@
     if (item.unavailable) { app.toast(t('detail.unavailable')); return; }
     if (item.kind === 'live') return app.play(item, opts);
     if (item.kind === 'episode') return app.play(item, opts);
-    app.go('detail', { item: item });
+    // A card standing for a group of versions (grids, rows, search: one card per group) opens the version
+    // chosen last time (when it is still visible). A card that already is one exact version opens that
+    // version: Continue Watching (direct, the copy with the resume point), lists kept by id (favorites,
+    // My List, history, the viewer's collections; opts.exact) and grids filtered by resolution (exact).
+    var exact = opts && (opts.exact || opts.direct);
+    app.go('detail', { item: exact ? item : app.versionFor(item) });
   };
+
+  /* Quality versions (round 5): the catalog groups them; the choice is remembered per group. */
+  app.versionsOf = function (item) {
+    var h = app.hidden();
+    return app.catalog.variantsOf(item).filter(function (v) { return !app.isBlocked(v, h); });
+  };
+  app.versionFor = function (item) {
+    if (!item || !item._g) return item;
+    var id = app.lib.versionFor(item._g);
+    if (!id || id === item.id) return item;
+    var v = app.catalog.get(id);
+    return v && v._g === item._g && !app.isBlocked(v) ? v : item;
+  };
+  // Final review (F1): playing a version (from a filtered grid, Favorites, My List, a collection, Continue
+  // Watching) remembers it for its group, like the Versions menu, so the group card shows its progress.
+  app.notePlayedVersion = function (item) {
+    if (!item) return;
+    var it = item.kind === 'episode' && item.seriesId ? app.catalog.get(item.seriesId) : item;
+    if (it && it._g && (it.kind === 'movie' || it.kind === 'series')) app.lib.playedVersion(it._g, it.id);
+  };
+  // Grids and rows: one card per group (after hidden titles are filtered out). The card is the group's
+  // chosen version when the list holds it (so a filtered grid never shows a version outside its filter);
+  // firstOnly: the list's own first version (a list sorted by quality shows the best one, as sorted).
+  app.collapse = function (list, firstOnly) {
+    var lib = app.lib;
+    return app.catalog.collapse(list, firstOnly ? null : function (g) { return lib.versionFor(g); });
+  };
+
+  /* TMDB metadata (round 5): optional, off by default, the user's own key, kept on this TV only
+     ('tmdb' in the store, outside every profile and outside the settings backup code). */
+  app.tmdbConf = function () { var c = app.store.get('tmdb', null); return c && typeof c === 'object' ? { on: !!c.on, key: String(c.key || '') } : { on: false, key: '' }; };
+  app.setTmdbConf = function (c) { app.store.set('tmdb', { on: !!c.on, key: String(c.key || '') }); app._tmdb = null; };
+  // TMDB answers live in the IndexedDB cache; their keys are listed (newest last, at most TMDB_KEEP) so
+  // Settings can clear them and the oldest answers leave first.
+  var TMDB_KEEP = 1000;
+  var tmdbCache = {
+    get: function (k, cb) { app.cache.get(k, cb); },
+    set: function (k, v, cb) {
+      // A private session keeps no trace: neither the answer nor its key (which names the title) is saved.
+      if (app.isPrivate()) { if (cb) cb(null); return; }
+      app.cache.set(k, v, cb);
+      var keys = app.store.get('tmdbKeys', []) || [];
+      var i = keys.indexOf(k);
+      if (i >= 0) keys.splice(i, 1);
+      keys.push(k);
+      while (keys.length > TMDB_KEEP) app.cache.remove(keys.shift());
+      app.store.set('tmdbKeys', keys);
+    }
+  };
+  function tmdbClient() {
+    var c = app.tmdbConf();
+    if (!c.on || !c.key || !ITV.tmdb) return null;
+    if (!app._tmdb || app._tmdb.key !== c.key) app._tmdb = new ITV.tmdb.Client({ key: c.key, cache: tmdbCache, lang: I18N.current() === 'ar' ? 'ar' : 'en-US' });
+    return app._tmdb;
+  }
+  app.tmdbState = function () { var cl = tmdbClient(); return cl ? cl.state() : 'off'; };
+  // Fills only what the provider left empty, for a title being opened. done(changed).
+  // In a private session only answers already saved are used: nothing is sent and nothing is written
+  // (the answer cache and its key list would show which titles were opened).
+  app.enrich = function (item, done) {
+    var cl = tmdbClient();
+    if (!cl || !item || (item.kind !== 'movie' && item.kind !== 'series') || item._tmdbDone) return;
+    var p = ITV.titles.parse(item.title);
+    item._tmdbDone = true;
+    cl.lookup({ kind: item.kind, title: p.base || item.title, year: p.year || item.year || 0 }, function (err, data) {
+      // Every failure but a title TMDB cannot be asked about is tried again on the next visit: a network
+      // failure, a dropped request, a 429 pause (lookup answers 'rate' until it ends), a refused key
+      // (until the key is fixed) and a private session (not asked at all).
+      if (err) { if (err.code !== 'bad') item._tmdbDone = false; return; }
+      var tid = item.tmdb || item.tmdbId, coll = item.tmdbCollection;
+      var filled = ITV.tmdb.fill(item, data);
+      // TMDB ids and collections arrive after the recommendation index was built: add this title to it.
+      if (((item.tmdb || item.tmdbId) !== tid || item.tmdbCollection !== coll) && app.catalog.get(item.id) === item) ITV.recommend.indexLate(app.catalog, item);
+      if (done) done(filled.length > 0);
+    }, { cacheOnly: app.isPrivate() });
+  };
+
+  // The search word index is built in small slices while nothing else runs, so the first search with
+  // a typo does not pause the TV (about 85 ms at 100,000 titles on a desktop CPU, far more on a TV).
+  var prepTimer = null;
+  function prepareSearch() {
+    var c = app.catalog;
+    clearTimeout(prepTimer);
+    var step = function () {
+      if (app.catalog !== c) return;
+      var top = app.top();
+      if (top && top.name === 'player') { prepTimer = setTimeout(step, 10000); return; }
+      if (!c.prepareSearch(3000)) prepTimer = setTimeout(step, 60);
+    };
+    prepTimer = setTimeout(step, 3000);
+  }
 
   /* Catch-up (Xtream archive only, and only when the channel advertises it). */
   // Fingerprint of what a source's stream URLs are built from (never stored or shown).
@@ -255,16 +406,105 @@
     for (var i = 0; i < app.sources.length; i++) if (app.sources[i].id === item.sourceId) return app.sources[i];
     return null;
   };
-  app.canCatchup = function (ch, prog) {
-    if (!ch || !prog || !ch.catchupDays || !ch.pid) return false;
+  // Archive capability (round 7): only what the source declares. Xtream: tv_archive with a duration
+  // (catchupDays, Xtream stream id); M3U: catchup / catchup-source / timeshift with days > 0 (ITV.catchup.info).
+  // Returns {type: 'xtream' | 'm3u', days} or null. Nothing is ever simulated.
+  app.archive = function (ch) {
+    if (!ch || ch.kind !== 'live') return null;
     var src = app.sourceOf(ch);
-    return !!src && src.type === 'xtream' && prog.start < Date.now() && prog.start > Date.now() - ch.catchupDays * 86400000;
+    if (!src) return null;
+    if (src.type === 'xtream') return ch.catchupDays > 0 && ch.pid ? { type: 'xtream', days: ch.catchupDays } : null;
+    var c = ITV.catchup.info(ch);
+    return c ? { type: 'm3u', days: c.days } : null;
   };
+  app.archiveDays = function (ch) { var a = app.archive(ch); return a ? a.days : 0; };
+  app.canCatchup = function (ch, prog) {
+    var a = app.archive(ch);
+    return !!a && !!prog && prog.start < Date.now() && prog.start > Date.now() - a.days * 86400000;
+  };
+  // Archive URL from `from` to `to` (ms). Xtream: the provider's timeshift path in its time zone; M3U:
+  // the playlist's template (ITV.catchup). DEVICE VALIDATION REQUIRED: provider archives differ.
+  function archiveUrl(ch, from, to) {
+    var a = app.archive(ch), src = app.sourceOf(ch);
+    if (!a) return '';
+    if (a.type === 'm3u') return ITV.catchup.url(ch, from, to, { now: Date.now() });
+    var st = app.status[src.id], tz = st && st.info ? st.info.serverTz : '';
+    return ITV.xtream.timeshiftUrl(src, ch.pid, ITV.xtream.serverWall(from, tz), Math.max(1, (to - from) / 60000));
+  }
   app.catchupItem = function (ch, prog) {
-    var src = app.sourceOf(ch), st = app.status[src.id], tz = st && st.info ? st.info.serverTz : '';
     var end = Math.min(prog.stop, Date.now());
-    var url = ITV.xtream.timeshiftUrl(src, ch.pid, ITV.xtream.serverWall(prog.start, tz), Math.max(1, (end - prog.start) / 60000));
+    var a = app.archive(ch), url = archiveUrl(ch, prog.start, a && a.type === 'm3u' ? prog.stop : end);
     return { id: ch.id + ':cu:' + prog.start, kind: 'catchup', title: ch.title + ' \u00B7 ' + prog.title, logo: ch.logo, url: url, group: ch.group, catchupOf: ch.id };
+  };
+
+  // Same-station groups (ITV.channels.alternatives) for the current catalog: about 4 us per channel on a
+  // desktop CPU (title parsing and three linking passes). Built in small slices (about 8 ms each, any screen)
+  // starting 1.5 s after a catalog build, so a zap or a key never waits for them; at once only when Live TV
+  // needs them before the slices are done (the slices' work so far is kept).
+  var EMPTY_ALTS = { groups: {}, count: 0 }, altsCat = null, altsTimer = null, altsJob = null;
+  app.getAlts = function () {
+    if (altsCat !== app.catalog) {
+      var a0 = Date.now();
+      clearTimeout(altsTimer);
+      if (!altsJob || altsJob.cat !== app.catalog) altsJob = { cat: app.catalog, job: new ITV.channels.AltJob(app.catalog.kinds.live), ms: 0 };
+      altsJob.job.step();
+      app.alts = altsJob.job.result();
+      altsCat = app.catalog;
+      if (app.perf) { app.perf.altsMs = altsJob.ms + Date.now() - a0; app.perf.altGroups = app.alts.count; app.perf.altsSync = true; }
+      altsJob = null;
+    }
+    return app.alts;
+  };
+  var ALT_SLICE_MS = 8, ALT_SLICE_UNITS = 50;
+  function prepareAlts() {
+    app.alts = EMPTY_ALTS; altsCat = null;
+    clearTimeout(altsTimer);
+    var c = app.catalog;
+    altsJob = { cat: c, job: new ITV.channels.AltJob(c.kinds.live), ms: 0, slices: 0, longest: 0 };
+    var step = function () {
+      var j = altsJob;
+      if (!j || j.cat !== c || app.catalog !== c || altsCat === c) return;
+      // Final review (TV-4): not under the full-screen player (a channel starting is where every ms counts),
+      // like the search index, recommendations and Sports; getAlts() still finishes it at once when needed.
+      var top = app.top();
+      if (top && top.name === 'player') { altsTimer = setTimeout(step, 10000); return; }
+      var t0 = Date.now(), done = false;
+      while (!done && Date.now() - t0 < ALT_SLICE_MS) done = j.job.step(ALT_SLICE_UNITS);
+      var took = Date.now() - t0;
+      j.ms += took; j.slices++; j.longest = Math.max(j.longest, took);
+      if (!done) { altsTimer = setTimeout(step, 20); return; }
+      app.alts = j.job.result(); altsCat = c; altsJob = null;
+      if (app.perf) { app.perf.altsMs = j.ms; app.perf.altGroups = app.alts.count; app.perf.altsSlices = j.slices; app.perf.altsLongestSlice = j.longest; app.perf.altsSync = false; }
+      if (app.alts.count) refreshScreens();
+    };
+    altsTimer = setTimeout(step, 1500);
+  }
+
+  // Backup sources of a live channel (round 7): the channel's own backup URLs (alts), then the other
+  // channels of its station group in the preferred-quality order. {urls, labels}; labels name the channel
+  // and its quality, never a URL. Hidden channels are left out.
+  app.liveSources = function (ch) {
+    if (!ch || ch.kind !== 'live' || !ch.url) return null;
+    var CH = ITV.channels, view = app.lib.liveView(), pref = view.altQuality, h = app.hidden();
+    // Never computed here: a zap or a start-up channel does not wait for the groups (ready 1.5 s after a load).
+    var alts = altsCat === app.catalog ? app.alts : null, g = alts && ch._alt ? alts.groups[ch._alt] : null;
+    // Other channels are backups only on the evidence the merge setting accepts ('List every copy' keeps the
+    // strict evidence): a name-only match ("EVENT 01" in two PPV categories) never starts another channel.
+    if (g && !CH.merges(g, view.merge === 'all' ? 'all' : 'strict')) alts = null;
+    var others = CH.order(ch, alts, pref, function (x) { return x.url && !app.isBlocked(x, h); });
+    if (!others.length) return null;
+    var urls = [], labels = [];
+    function add(x, own) {
+      var list = [x.url].concat(x.alts || []);
+      for (var i = 0; i < list.length; i++) if (list[i] && urls.indexOf(list[i]) < 0) {
+        var q = ITV.titles.qualityLabel(CH.quality(x)), s = app.sourceOf(x), multi = app.sources.length > 1;
+        labels.push(x.title + (q && x.title.indexOf(q) < 0 ? '  \u00B7  ' + q : '') + (multi && s ? '  \u00B7  ' + s.name : '') + (i ? '  \u00B7  ' + t('player.backup') : ''));
+        urls.push(list[i]);
+      }
+    }
+    add(ch, true);
+    for (var j = 0; j < others.length; j++) add(others[j]);
+    return { urls: urls, labels: labels };
   };
 
   // Own channel number (swaps with the channel that had it); lists and zapping follow at once.
@@ -282,18 +522,13 @@
 
   /* Pause and rewind live TV, on channels whose provider keeps an archive (Xtream catch-up). */
   var TIMESHIFT_BACK = 30 * 60000; // without a guide, the window starts 30 minutes back
-  app.canTimeshift = function (ch) {
-    if (!ch || ch.kind !== 'live' || !ch.catchupDays || !ch.pid) return false;
-    var src = app.sourceOf(ch);
-    return !!src && src.type === 'xtream';
-  };
+  app.canTimeshift = function (ch) { return !!app.archive(ch); };
   // {item, startAt}: the archive from the programme's start (or 30 min back) up to now, opened at `at`.
   app.timeshiftAt = function (ch, at) {
-    var now = Date.now(), prog = app.guide.nowNext(ch, at).now;
-    var from = prog && prog.start > now - ch.catchupDays * 86400000 ? prog.start : Math.min(at, now) - TIMESHIFT_BACK;
+    var now = Date.now(), prog = app.guide.nowNext(ch, at).now, days = app.archiveDays(ch);
+    var from = prog && prog.start > now - days * 86400000 ? prog.start : Math.min(at, now) - TIMESHIFT_BACK;
     from = Math.floor(from / 60000) * 60000;
-    var src = app.sourceOf(ch), st = app.status[src.id], tz = st && st.info ? st.info.serverTz : '';
-    var url = ITV.xtream.timeshiftUrl(src, ch.pid, ITV.xtream.serverWall(from, tz), Math.max(1, Math.ceil((now - from) / 60000) + 1));
+    var url = archiveUrl(ch, from, from + (Math.ceil((now - from) / 60000) + 1) * 60000);
     return {
       item: { id: ch.id + ':ts:' + from, kind: 'catchup', title: ch.title, logo: ch.logo, url: url, group: ch.group, catchupOf: ch.id, liveOf: ch, tsFrom: from },
       startAt: Math.max(0, Math.round((at - from) / 1000))
@@ -387,16 +622,180 @@
   // Live channels the user can see: zapping and number entry never reach hidden or adult ones.
   app.visibleLive = function () { var h = app.hidden(); return app.catalog.kinds.live.filter(function (c) { return !ITV.catalog.isHidden(c, h); }); };
 
+  /* ---------------- personalization (round 9) ---------------- */
+  // Local, explainable rows for Home, the detail page and Live TV. Computed when a screen asks (Home or
+  // a detail page being entered, never during full-screen playback) and cached per catalog, library
+  // change count, visibility rules and time-of-day bucket; nothing here is sent anywhere.
+  var REC = ITV.recommend, CS = ITV.chanstats, PERSONAL_TTL = 10 * 60000;
+  var personalCache = { cat: null, rev: -1, sig: '', bucket: -1, at: 0, val: null };
+  app.recOk = function (h) { h = h || app.hidden(); return function (it) { return !!it && !it.unavailable && !app.isBlocked(it, h); }; };
+  app.personal = function () {
+    var h = app.hidden(), sig = JSON.stringify(h), now = Date.now(), b = CS.bucketOf(now), L = app.lib, C = app.catalog;
+    var pc = personalCache;
+    if (pc.val && pc.cat === C && pc.rev === L.rev && pc.sig === sig && pc.bucket === b && now - pc.at < PERSONAL_TTL) return pc.val;
+    var t0 = Date.now(), ok = app.recOk(h), val = { because: [], genres: [], series: [], channelsNow: [], pending: false };
+    try {
+      if (C.count()) {
+        // Similar titles and genres need the catalog's index, built in idle slices; until it is ready
+        // those rows wait (Home refreshes when it is), so opening Home never stalls on a big catalog.
+        if (REC.ready(C)) {
+          var ci = REC.collectionsInfo(C, L.collections());
+          val.because = REC.because(C, L, { max: 2, limit: 20, ok: ok, userColl: ci.userColl, userLists: ci.userLists });
+          val.genres = REC.genres(C, L, { limit: 8, ok: ok, now: now });
+        } else if (L.history().length || L.favoriteIds().length || L.watchlistIds().length) { val.pending = true; prepareRecs(0); }
+        val.series = REC.seriesActivity(C, L, { ok: ok, limit: 20 });
+        val.channelsNow = app.channelsNow(h, now);
+      }
+    } catch (e) { /* a recommendation must never break Home */ }
+    val.ms = Date.now() - t0;
+    app.perf = app.perf || {};
+    app.perf.personalMs = val.ms;
+    personalCache = { cat: C, rev: L.rev, sig: sig, bucket: b, at: now, val: val };
+    return val;
+  };
+  // Channels this profile watches at this time of day: [{item, why: {bucket, minutes}}].
+  app.channelsNow = function (h, now) {
+    h = h || app.hidden(); now = now || Date.now();
+    var C = app.catalog;
+    return CS.now(app.lib.channelStats(), now, { limit: 20, ok: function (id) { var ch = C.get(id); return !!ch && ch.kind === 'live' && !app.isBlocked(ch, h); } })
+      .map(function (e) { return { item: C.get(e.id), why: CS.reason(e) }; });
+  };
+  // Live TV "Most watched": channels by watch time (all times of day).
+  app.channelsMost = function (h) {
+    h = h || app.hidden();
+    var C = app.catalog;
+    return CS.most(app.lib.channelStats(), Date.now(), { ok: function (id) { var ch = C.get(id); return !!ch && ch.kind === 'live' && !app.isBlocked(ch, h); } })
+      .map(function (e) { return { item: C.get(e.id), why: CS.reason(e) }; });
+  };
+  // "You often watch this in the evening" for a channel, or '' without enough watching.
+  app.channelWhy = function (ch) {
+    if (!ch) return '';
+    var list = CS.entries(app.lib.channelStats(), Date.now());
+    for (var i = 0; i < list.length; i++) if (list[i].id === ch.id && list[i].total >= 3) {
+      var r = CS.reason(list[i]);
+      return r.bucket ? t('why.chBucket.' + r.bucket) : t('why.chOften');
+    }
+    return '';
+  };
+  // Titles like `item` for its "More like this" page: [{item, why}].
+  app.similarTo = function (item, limit) {
+    if (!item) return [];
+    var ci = REC.collectionsInfo(app.catalog, app.lib.collections());
+    try { return REC.similar(app.catalog, item, { ok: app.recOk(), limit: limit || 30, userColl: ci.userColl, userLists: ci.userLists }); } catch (e) { return []; }
+  };
+  // Explanation of a pick, from its strongest reasons ("Same genre: Drama · Directed by …").
+  app.whyText = function (why) {
+    var parts = [];
+    for (var i = 0; i < (why || []).length && parts.length < 2; i++) {
+      var w = why[i];
+      if (w.k === 'year' && parts.length) continue; // a close year only explains when nothing stronger does
+      parts.push(t('why.' + w.k, { v: w.v }));
+    }
+    return parts.join('  ·  ');
+  };
+
+  // The recommendation index is built in slices while nothing plays full screen (like the search index).
+  // A pending step belongs to one catalog (recCat): a new catalog (refresh after a cache restore, the
+  // full list after a partial one) replaces it, so its index is always built.
+  var recTimer = null, recCat = null, recWaiters = [];
+  function prepareRecs(delay) {
+    var c = app.catalog;
+    if (REC.ready(c)) { recsReady(c); return; }
+    if (recTimer && delay && recCat === c) return;
+    clearTimeout(recTimer);
+    recCat = c;
+    var step = function () {
+      recTimer = null;
+      if (app.catalog !== c) return;
+      if (REC.ready(c)) { recsReady(c); return; }
+      var top = app.top();
+      if (top && top.name === 'player') { recTimer = setTimeout(step, 10000); return; }
+      if (!REC.prepare(c, 1500)) { recTimer = setTimeout(step, 60); return; }
+      recsReady(c);
+    };
+    recTimer = setTimeout(step, delay || 0);
+  }
+  function recsReady(c) {
+    // Ready: rows that were waiting for it appear (only the screen on view rebuilds).
+    if (personalCache.val && personalCache.val.pending) { personalCache.val = null; refreshScreens(); }
+    var w = recWaiters; recWaiters = [];
+    for (var i = 0; i < w.length; i++) if (w[i].c === c) { try { w[i].fn(); } catch (e) { /* a waiting screen must not stop the others */ } }
+  }
+  app.prepareRecs = prepareRecs;
+  app.recsReady = function () { return REC.ready(app.catalog); };
+  // fn() once the similarity index of the current catalog is complete; starts its idle build now
+  // (slices, never one long pause). Used by the detail page to add "More like this" when it can.
+  // A later call with the same key replaces the earlier one (a screen waits once).
+  app.whenRecsReady = function (fn, key) {
+    var c = app.catalog;
+    if (REC.ready(c)) { fn(); return; }
+    recWaiters = recWaiters.filter(function (w) { return w.c === c && (!key || w.key !== key); });
+    recWaiters.push({ c: c, fn: fn, key: key || '' });
+    prepareRecs(0);
+  };
+
+  // One minute of live watching is added per minute while a channel plays full screen (or in the
+  // guide's corner window). Previews while browsing do not count. Nothing is added in a private session.
+  app.chanTick = function () {
+    var E = app.engine, top = app.top(), it = E && E.item;
+    if (!it || E.state !== 'playing' || !top || (top.name !== 'player' && top.name !== 'guide')) return false;
+    var ch = it.kind === 'live' ? it : it.liveOf && it.liveOf.kind === 'live' ? it.liveOf : null; // live pause/rewind counts for its channel
+    if (!ch) return false;
+    return app.lib.addChannelMinutes(ch.id, 1, Date.now());
+  };
+
+  // Private session: while on, nothing is added to history, progress, channel time or recommendations.
+  // Kept in memory only: it ends when turned off or when the app restarts (switching profile restarts).
+  app.isPrivate = function () { return !!(app.lib && app.lib.privateSession); };
+  app.setPrivate = function (on) {
+    if (on) app.lib.flush(); // what was watched before stays; nothing after this is kept
+    app.lib.setPrivate(on);
+    syncPrivateBadge();
+    app.toast(t(on ? 'private.on' : 'private.off'), 4000);
+    refreshScreens();
+  };
+  function syncPrivateBadge() {
+    var el = $('privBadge');
+    if (!el) {
+      el = D.h('div', 'priv-badge hidden', t('private.badge'));
+      el.id = 'privBadge';
+      document.body.appendChild(el);
+    }
+    var top = app.top();
+    // Over full-screen video the badge would cover the picture: the player shows it in its own controls.
+    el.className = 'priv-badge' + (app.isPrivate() && !(top && top.name === 'player') ? '' : ' hidden');
+  }
+  app.syncPrivateBadge = syncPrivateBadge;
+  // Settings > Reset recommendations: clears the signals (and, when asked, history and Continue Watching).
+  app.resetRecommendations = function (alsoHistory) {
+    app.lib.resetRecommendations(alsoHistory);
+    personalCache.val = null;
+    app.toast(t(alsoHistory ? 'recs.resetAll' : 'recs.resetDone'));
+    refreshScreens();
+  };
+
   /* ---------------- data loading ---------------- */
 
   function saveSources() { app.store.set('sources', app.sources); }
   app.saveSources = saveSources;
 
-  function buildCatalog(items) {
+  // Final review (TV-2): the version groups of a full load are saved ('vgroups') with the saved copies
+  // they come from (each source's snapshot time and count), so a start from those copies skips grouping.
+  function groupsSig(res) {
+    var parts = [String(res.items.length)];
+    if (!app.sources.length) return '';
+    for (var i = 0; i < app.sources.length; i++) {
+      var st = res.status[app.sources[i].id];
+      if (!st || !st.snapTs) return '';
+      parts.push(app.sources[i].id + ':' + st.snapTs + ':' + st.count);
+    }
+    return parts.join('|');
+  }
+  function buildCatalog(items, groups) {
     var t0 = Date.now(), old = app.catalog, loaded = [];
     // Keep series episode lists that were loaded on demand (Xtream) across a refresh.
     if (old && old.kinds) old.kinds.series.forEach(function (sr) { if (sr._details && sr.seasons && sr._sig) loaded.push(sr); });
-    app.catalog = new ITV.catalog.Catalog(items);
+    app.catalog = new ITV.catalog.Catalog(items, groups ? { groups: groups } : null);
     loaded.forEach(function (sr) {
       var cur = app.catalog.get(sr.id), src = cur && app.sourceOf(cur);
       // Only while the source's server and login are unchanged: the episode URLs embed them.
@@ -406,8 +805,15 @@
       cur._sig = sr._sig; // _details stays unset, so opening the series fetches the current list
     });
     if (app.lib.channelNumberCount()) app.catalog.renumber(app.lib.data.chnum);
-    app.perf = { catalogMs: Date.now() - t0, items: app.catalog.count() };
+    // Round 7: guide matches are remembered per channel list; channels that are the same station
+    // (alternatives) are worked out shortly after, off the start-up path (app.getAlts).
+    if (app.guide && app.guide.clearMemo) app.guide.clearMemo();
+    app.perf = { catalogMs: Date.now() - t0, items: app.catalog.count(), groupsRestored: !!app.catalog.groupsRestored };
+    if (app.catalog.groupsRestored) app.groupsRestores = (app.groupsRestores || 0) + 1; // starts that reused the saved version groups (TV-2)
+    prepareAlts();
     migrateV1();
+    prepareSearch();
+    prepareRecs(4000);
   }
 
   // v1.0 stored favorites/recent channels by stream URL. Map them to stable ids once.
@@ -422,13 +828,16 @@
     app.store.remove('favorites'); app.store.remove('recent');
   }
 
-  // refresh({cacheOnly, quiet}, done)
+  // refresh({cacheOnly, quiet, forceGuide}, done). forceGuide: fetch the guide now even if the saved
+  // copy is recent (a failed fetch still falls back to the saved copy; it is never deleted first).
   app.refresh = function (opts, done) {
     opts = opts || {};
     // A request made while another load runs is done right after it (the latest request wins).
     if (app.loading) { app.pendingRefresh = { opts: opts, done: done }; if (!opts.quiet) app.busy(true, t('setup.loading')); return; }
     app.loading = true;
     if (!opts.quiet) app.busy(true, t('setup.loading'));
+    var loadStart = Date.now();
+    if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceAttempt', s); });
     ITV.sources.loadAll(app.sources, app.cache, {
       cacheOnly: opts.cacheOnly,
       progress: function (s, step) { if (!opts.quiet && !app.catalog.count()) app.busy(true, t('setup.loadingStep', { s: s.name, k: step === 'start' ? '…' : t('nav.' + (step === 'live' ? 'live' : step === 'movie' ? 'movies' : 'series')) })); },
@@ -439,43 +848,100 @@
         if (!opts.quiet) app.toast(t('toast.moreLoading'), 4000);
       } : null
     }, function (err, res) {
+      var sig = groupsSig(res);
+      // A start from the saved copies: read the saved version groups first (a full load groups afresh).
+      if (sig && opts.cacheOnly) app.cache.get('vgroups', function (e, snap) { var hit = !!(snap && snap.sig === sig); finish(res, hit ? snap.groups : null, hit ? '' : sig); });
+      else finish(res, null, sig);
+    });
+    // saveSig: save this build's version groups under it (empty: they are saved already).
+    function finish(res, groups, saveSig) {
       app.loading = false;
       app.busy(false);
+      var loadMs = Date.now() - loadStart;
       app.status = res.status;
       app.epgUrls = res.epgUrls;
       var now = Date.now();
       app.sources.forEach(function (s) { var st = res.status[s.id]; if (st && st.ok) s.lastRefresh = now; });
       saveSources();
-      buildCatalog(res.items);
-      loadGuide(res.epgUrls, !!opts.cacheOnly);
+      buildCatalog(res.items, groups);
+      if (saveSig) app.cache.set('vgroups', { sig: saveSig, groups: app.catalog.variantSnapshot() });
+      // Reading the saved catalog vs a full network refresh; the build itself is timed separately.
+      hz('timing', opts.cacheOnly ? 'cacheRestore' : 'networkLoad', loadMs);
+      hz('timing', 'catalogBuild', app.perf.catalogMs);
+      if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceResult', s, res.status[s.id]); });
+      loadGuide(res.epgUrls, !!opts.cacheOnly, !!opts.forceGuide && !opts.cacheOnly);
       if (!opts.quiet && !opts.cacheOnly) app.toast(t('toast.loaded', { n: app.catalog.count() }));
       if (done) done(res);
       refreshScreens();
       setTimeout(maybeTips, 600);
       var next = app.pendingRefresh;
       if (next) { app.pendingRefresh = null; app.refresh(next.opts, next.done); }
-    });
+    }
   };
 
   // After adding a source: Home, unless the viewer already moved on (a first load opens early).
   app.goHomeFromSetup = function () { var tp = app.top(); if (!tp || tp.name === 'welcome' || tp.name === 'source') app.go('home'); };
 
-  function loadGuide(urls, cacheFirst) {
-    if (!urls.length) { app.guide = new ITV.xmltv.Guide(null); return; }
+  // Health Center guide statistics (TV-5): every live channel is resolved against the guide, in 8 ms slices
+  // after a quiet moment, never under the full-screen player; the Health Center finishes it when opened.
+  var gsJob = null, gsTimer = null;
+  function prepareGuideStats(guide) {
+    clearTimeout(gsTimer); gsJob = null;
+    if (!app.health || !ITV.health.GuideStatsJob) return;
+    var j = gsJob = { guide: guide, cat: app.catalog, job: new ITV.health.GuideStatsJob(guide, app.catalog) };
+    var step = function () {
+      if (gsJob !== j) return;
+      if (app.guide !== j.guide || app.catalog !== j.cat) { gsJob = null; return; } // a newer load counts again
+      var top = app.top();
+      if (top && top.name === 'player') { gsTimer = setTimeout(step, 10000); return; }
+      var t0 = Date.now(), done = false;
+      while (!done && Date.now() - t0 < 8) done = j.job.step(50);
+      if (!done) { gsTimer = setTimeout(step, 30); return; }
+      gsJob = null;
+      hz('guideStatsDone', j.job.result());
+    };
+    gsTimer = setTimeout(step, 2500);
+  }
+  app.finishGuideStats = function () {
+    var j = gsJob;
+    if (!j) return;
+    clearTimeout(gsTimer); gsJob = null;
+    if (app.guide !== j.guide || app.catalog !== j.cat) return;
+    try { j.job.step(Infinity); hz('guideStatsDone', j.job.result()); } catch (e) { /* diagnostics never break the app */ }
+  };
+
+  // force: ignore the saved copy's age (Refresh guide / Refresh now); the saved copy stays the fallback.
+  function loadGuide(urls, cacheFirst, force) {
+    if (!urls.length) { app.guide = new ITV.xmltv.Guide(null); app.guideKey = ''; return; }
     app.guideLoading = true; app.guideTried = Date.now();
-    ITV.sources.loadEpg(urls, app.catalog, app.cache, cacheFirst ? 24 * 3600000 : 6 * 3600000, function (err, guide) {
+    var g0 = Date.now(), key = urls.join('|');
+    ITV.sources.loadEpg(urls, app.catalog, app.cache, force ? 0 : cacheFirst ? 24 * 3600000 : 6 * 3600000, function (err, guide, fromCache, info) {
       app.guideLoading = false;
       // A failed fetch still returns the cached or an empty guide: only a real load counts as fresh.
-      if (guide) { app.guide = guide; if (!err) app.guideAt = Date.now(); refreshScreens(true); }
+      if (guide) {
+        // Never trade a working guide for an empty one from a failed fetch of the same guide links.
+        if (err && app.guide && app.guideKey === key && !hasProgrammes(guide) && hasProgrammes(app.guide)) guide = app.guide;
+        else { app.guide = guide; app.guideKey = key; }
+        // The guide's age is when it was downloaded: a copy read from the saved cache keeps its own date
+        // (round 7 fix: it counted as fresh, so a day-old saved guide waited another 12 h for upkeep).
+        if (!err) app.guideAt = fromCache && info && info.updated ? info.updated : Date.now();
+        if (!fromCache) hz('timing', 'guideLoad', Date.now() - g0);
+        // Final review (TV-5): the match counts are worked out in idle slices (prepareGuideStats), not here.
+        hz('guideResult', info || { ok: !err, error: err && err.code }, null);
+        prepareGuideStats(guide);
+        refreshScreens(true);
+      }
     });
   }
   app.loadGuide = loadGuide;
+  function hasProgrammes(g) { for (var k in g.programmes) if (g.programmes.hasOwnProperty(k)) return true; return false; }
 
   function refreshScreens(guideOnly) {
     for (var k in app.screens) if (app.screens.hasOwnProperty(k) && app.screens[k].dataChanged) {
       if (!guideOnly || app.screens[k].guideAware) app.screens[k].dataChanged(guideOnly);
     }
     renderRail();
+    app.a11yPoke();
   }
   app.refreshScreens = refreshScreens;
 
@@ -496,6 +962,7 @@
     if (saverOn) { hideSaver(); e.preventDefault(); e.stopPropagation(); return; }
     var handled = dispatch(k);
     if (handled) { e.preventDefault(); e.stopPropagation(); }
+    app.a11yPoke();
   }
 
   function dispatch(k) {
@@ -559,7 +1026,7 @@
     try { cur.click(tgt); } finally { UI.pointer.hovering = false; }
   }
 
-  function onWheel(e) { var n = Date.now(); if (n - lastWheel < 150) return; lastWheel = n; dispatch(e.deltaY > 0 ? 'DOWN' : 'UP'); }
+  function onWheel(e) { var n = Date.now(); if (n - lastWheel < 150) return; lastWheel = n; dispatch(e.deltaY > 0 ? 'DOWN' : 'UP'); app.a11yPoke(); }
 
   /* ---------------- parental PIN ---------------- */
   // requirePin(fn): runs fn at once without a PIN, or after the right PIN. One unlock lasts 5 minutes.
@@ -623,9 +1090,67 @@
 
   /* ---------------- comfort: text size, screensaver, "Still watching?", remote tips ---------------- */
   app.lastInput = Date.now();
+  // Final review (F4): after settings arrive from outside (a settings backup code, a transfer code), make
+  // every stored setting take effect now, as the individual Settings rows do.
+  app.applyPrefs = function () {
+    app.applyTheme(); app.applyMotion(); app.applySpeech(); app.applyTextSize(); app.applySubStyle(); app.applyEngineOptions();
+    ITV.dom.cleanTitles = !!app.lib.pref('cleanTitles');
+  };
   app.applyTextSize = function () {
     document.body.className = document.body.className.replace(/ ?\btext-large\b/g, '') + (app.lib.pref('textSize') === 'large' ? ' text-large' : '');
   };
+  // Round 6: colour theme as a body class (true black needs none; Midnight and High contrast override colours).
+  app.applyTheme = function () {
+    var th = app.lib.theme();
+    document.body.className = document.body.className.replace(/ ?\btheme-\w+/g, '') + (th !== 'oled' ? ' theme-' + th : '');
+  };
+
+  /* ---------------- Round 11: accessibility (reduce motion, spoken focus) ---------------- */
+  var A11Y = ITV.a11y, announcer = null, modalSaid = null;
+  // Reduce motion: the setting, or the system preference where the engine reports one.
+  app.reducedMotion = function () {
+    return A11Y.reducedMotion(app.lib && app.lib.pref('reduceMotion'), root.matchMedia ? function (q) { return root.matchMedia(q); } : null);
+  };
+  app.applyMotion = function () {
+    document.body.className = document.body.className.replace(/ ?\breduce-motion\b/g, '') + (app.reducedMotion() ? ' reduce-motion' : '');
+  };
+  // The element that has the remote's focus: a dialog's item, the open rail's item, or the top screen's.
+  function focusedEl() {
+    if (saverOn) return null;
+    if (UI.modalOpen()) { var m = document.querySelector('.modal'); return m ? m.querySelector('.focused') : null; }
+    var cur = app.top();
+    if (!cur) return null;
+    if (app.zone === 'rail' && cur.root) return $('rail').querySelector('.focused');
+    return cur.el && cur.el.querySelector ? cur.el.querySelector('.focused') : null;
+  }
+  function focusedText() {
+    var el = focusedEl();
+    if (!el) return '';
+    var txt = A11Y.labelOf(el), m = UI.modalOpen() ? document.querySelector('.modal') : null;
+    // A dialog says its title once, with the first item that has the focus.
+    if (m && m !== modalSaid) {
+      modalSaid = m;
+      var title = m.querySelector('.modal-title');
+      if (title && title.textContent) txt = A11Y.clean(title.textContent) + '. ' + txt;
+    }
+    if (!m) modalSaid = null;
+    return txt;
+  }
+  app.focusedText = focusedText; // read by the browser checks
+  app.applySpeech = function () {
+    var on = app.lib.pref('a11ySpeak') !== false;
+    if (announcer) announcer.setOn(on);
+    var live = $('a11yLive');
+    if (live && !on) live.textContent = '';
+  };
+  // Called after keys, pointer moves and background updates: speaks once focus has settled.
+  app.a11yPoke = function () { if (announcer) announcer.poke(); };
+  function initA11y() {
+    var live = $('a11yLive');
+    if (!live) return;
+    announcer = new A11Y.Announcer({ read: focusedText, write: function (text) { live.textContent = text; } });
+    app.applySpeech();
+  }
 
   // Screensaver (OLED care): after the chosen idle time anywhere but a playing video, a dark screen
   // with a clock that moves every minute. Any key or pointer move wakes it.
@@ -734,7 +1259,10 @@
     if (autoRefreshDue()) { app.refresh({ quiet: true }); return; }
     // guideTried also limits retries of a guide that keeps failing to one per GUIDE_RETRY.
     var now = Date.now();
-    if (app.epgUrls && app.epgUrls.length && !app.guideLoading && now - (app.guideAt || 0) > GUIDE_MAX_AGE && now - (app.guideTried || 0) > GUIDE_RETRY) loadGuide(app.epgUrls, false);
+    // Stale (older than the refresh interval, at most 12 h) or running out within 3 hours (round 7).
+    var hours = app.lib.pref('refreshHours'), maxAge = hours > 0 ? Math.min(GUIDE_MAX_AGE, hours * 3600000) : GUIDE_MAX_AGE;
+    if (app.epgUrls && app.epgUrls.length && !app.guideLoading && ITV.xmltv.refreshDue({ now: now, at: app.guideAt || 0, tried: app.guideTried || 0,
+      maxAgeMs: maxAge, retryMs: GUIDE_RETRY, endsAt: app.guide && app.guide.endsAt ? app.guide.endsAt() : 0 })) loadGuide(app.epgUrls, false, true);
   }
   app.upkeep = upkeep;
 
@@ -746,36 +1274,69 @@
 
   /* ---------------- boot ---------------- */
   function boot() {
+    var bootAt = Date.now();
+    try { app.health = new ITV.health.Health(app.store); } catch (e) { app.health = null; }
+    try { var pt = root.performance && root.performance.timing; if (pt && pt.navigationStart) hz('timing', 'scripts', bootAt - pt.navigationStart); } catch (e) { /* no timing API */ }
     P.registerKeys();
     var plist = PROF.list(app.store);
     app.profile = PROF.get(app.store, app.store.get('profileId', plist[0].id)) || plist[0];
     app.lib = new ITV.library.Library(app.store, app.profile.id);
     I18N.setLang(app.lib.pref('lang') || I18N.detect());
+    D.cleanTitles = !!app.lib.pref('cleanTitles');
     document.body.className = 'platform-' + P.name;
 
-    app.engine = new ITV.player.Engine(P.createAdapter($('video'), $('avplay')));
+    // Retry count and start timeout come from Settings > Playback; the engine validates them again.
+    app.engine = new ITV.player.Engine(P.createAdapter($('video'), $('avplay')), U.extend({ isOnline: P.online }, app.lib.engineOptions()));
     app.engine.setAspect(app.lib.pref('aspect'));
+    app.applySubStyle();
+    // Offline: the engine waits for the network instead of spending its retries.
+    P.onNetwork(function (on) { app.engine.setOnline(on); });
     app.engine.on('progress', function (pos, dur) { if (app.engine.item) app.lib.saveProgress(app.engine.item, pos, dur); });
+    // Health Center: failures, reconnects and network waits from the engine's 'diag' events; start
+    // latency from a new load to the first picture (retries and network waits included); buffering.
+    // Each play's clock starts at the engine's 'load' (ITV.health.StartTracker); Live TV previews give a
+    // latency sample but are not counted as plays.
+    var starts = null;
+    try { starts = new ITV.health.StartTracker(); } catch (e) { starts = null; }
+    function startSample(r) { if (r) hz('started', r.ms, r.kind, r.play); }
+    app.engine.on('diag', function (d) { var it = app.engine.item; hz('diag', d, it ? app.sourceOf(it) : null); });
+    app.engine.on('load', function (item, info) { if (starts) { try { startSample(starts.load(item ? item.kind : '', info)); } catch (e) { /* ignore */ } } });
+    app.engine.on('state', function (s) {
+      if (starts) { try { startSample(starts.state(s)); } catch (e) { /* ignore */ } }
+      if (s === 'buffering') hz('buffering');
+    });
 
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('click', onClick);
     document.addEventListener('wheel', onWheel);
     document.addEventListener('mouseover', onOver);
+    // Pointer clicks and hovers can move focus too (listeners added after the app's own, so they run after them).
+    document.addEventListener('click', function () { app.a11yPoke(); });
+    document.addEventListener('mouseover', function () { if (UI.pointer.recent()) app.a11yPoke(); });
     P.lifecycle(function () {
       app.engine.suspend();
       app.lib.flush();
+      hz('flush');
     }, function () {
+      // Final review (F3): the 'online' event may have been missed while the app was hidden: resync.
+      app.engine.setOnline(P.online());
       var cur = app.top();
-      if (cur && cur.name === 'player') app.engine.restore();
+      // Restore only a title that still exists (a catch-up or timeshift item has its channel instead).
+      if (cur && cur.name === 'player' && !app.engine.restore(function (it) { return !!(it && it.url && (app.catalog.get(it.id) || (it.catchupOf && app.catalog.get(it.catchupOf)) || it.kind === 'episode')); }) &&
+          app.engine.state === 'idle' && app.top() === cur) app.back();
       else if (cur && cur.resumed) cur.resumed();
       setTimeout(function () { checkReminders(); upkeep(); }, 3000);
     });
-    root.addEventListener('beforeunload', function () { app.lib.flush(); });
+    root.addEventListener('beforeunload', function () { app.lib.flush(); hz('flush'); });
     tickClock();
     setInterval(checkReminders, 20000);
     setInterval(checkIdle, 30000);
+    setInterval(app.chanTick, 60000);
     document.addEventListener('mousemove', function () { app.lastInput = Date.now(); });
     app.applyTextSize();
+    app.applyTheme();
+    app.applyMotion();
+    initA11y();
     setInterval(upkeep, 15 * 60000);
 
     // Sources (migrating the v1.0 single-source setting).
@@ -801,10 +1362,12 @@
     };
     app.booting = true;
     app.go(picking ? 'profiles' : 'home', picking ? { startup: true } : null);
+    if (!picking) hz('timing', 'bootToHome', Date.now() - bootAt);
     app.refresh({ cacheOnly: true, quiet: true }, function (res) {
       app.booting = false;
       var anyCache = false;
       for (var k in res.status) if (res.status.hasOwnProperty(k) && res.status[k].count) anyCache = true;
+      if (anyCache && !picking) hz('timing', 'bootToContent', Date.now() - bootAt);
       var steps = function () {
         // "Play last channel" at startup: Back from the player lands on Home. A due catalog refresh then
         // waits for the player to close (upkeep), so it never stalls the channel that is starting.

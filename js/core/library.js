@@ -7,6 +7,7 @@
   'use strict';
   var isNode = typeof module !== 'undefined' && module.exports;
   var U = isNode ? require('./util.js') : root.ITV.util;
+  var CS = isNode ? require('./chanstats.js') : root.ITV.chanstats;
 
   var FLUSH_MS = 10000;
   var MIN_RESUME_SEC = 15;       // below this we start from the beginning
@@ -17,8 +18,69 @@
   var DEFAULT_PREFS = {
     lang: '', audioLang: '', subLang: '', subtitles: 'auto', autoNext: true, autoNextSec: 10, preview: true,
     refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home', pinHash: '', homeHidden: '',
-    textSize: 'normal', saverMin: 10, stillHours: 4, tipsSeen: false
+    textSize: 'normal', saverMin: 10, stillHours: 4, tipsSeen: false,
+    // Round 5: show titles without tags ("Clean titles"), match Arabic and Latin spellings in Search.
+    cleanTitles: false, searchTranslit: false,
+    // Playback reliability (round 4). Defaults equal the engine's previous fixed values.
+    liveRetries: 5, startTimeoutSec: 20,
+    // Subtitle look (see js/player/subs.js); the defaults are the look I.tv always had.
+    subSize: 'm', subColor: 'white', subBg: 'shadow', subPos: 'bottom',
+    // Round 7 (Live TV): channel sort, filters, merging duplicate channels, preferred quality for backups.
+    // liveMerge: 'strict' (same tvg-id or same name), 'all' (also names without quality/country tags), 'off'.
+    // altQuality: 0 = best first, else 1-4 (SD, HD, FHD, 4K) first.
+    liveSort: 'number', liveCountry: '', liveQuality: 0, liveMerge: 'strict', altQuality: 0,
+    // Round 6: colour theme (Settings > Display). 'oled' is the true-black default.
+    theme: 'oled',
+    // Round 11 (Settings > Display): no slides, fades or zoom on focus; speak the focused item through a
+    // live region for TV screen readers (inert without one). Old saved data has neither key: the defaults.
+    reduceMotion: false, a11ySpeak: true
   };
+  var LIVE_SORTS = ['number', 'name', 'most', 'recent'], LIVE_MERGES = ['strict', 'all', 'off'];
+  // Choices offered in Settings > Playback; anything else (old or hand-edited data) means the default.
+  var RETRY_CHOICES = [3, 5, 8], START_TIMEOUT_CHOICES = [10, 20, 30, 45];
+  var THEMES = ['oled', 'midnight', 'contrast'];
+  // The values each setting can take in the Settings screens (one list, used there and to check imported
+  // settings: a transfer code or backup cannot set what the screens never offer, e.g. refreshing the
+  // catalog every few seconds). A setting not listed here is checked by type only (on/off switches) or
+  // by PREF_TEST; one with no Settings control (subtitles, autoNextSec, liveFormat) keeps its default.
+  var AUDIO_LANGS = ['', 'ar', 'en', 'fr', 'de', 'es', 'tr'], SUB_LANGS = ['', 'off', 'ar', 'en', 'fr', 'de', 'es', 'tr'];
+  var REFRESH_CHOICES = [0, 6, 12, 24, 48], SAVER_CHOICES = [0, 5, 10, 20, 30], STILL_CHOICES = [0, 2, 3, 4, 6];
+  var PREF_CHOICES = {
+    lang: ['', 'en', 'ar'], audioLang: AUDIO_LANGS, subLang: SUB_LANGS, subtitles: ['auto'], autoNextSec: [10],
+    refreshHours: REFRESH_CHOICES, liveFormat: ['ts'], aspect: ['contain', 'cover', 'fill'], startup: ['home', 'last'],
+    textSize: ['normal', 'large'], saverMin: SAVER_CHOICES, stillHours: STILL_CHOICES,
+    liveRetries: RETRY_CHOICES, startTimeoutSec: START_TIMEOUT_CHOICES,
+    // Same lists as js/player/subs.js CHOICES (checked in test/transfer.test.js).
+    subSize: ['s', 'm', 'l'], subColor: ['white', 'yellow'], subBg: ['none', 'shadow', 'box'], subPos: ['bottom', 'raised'],
+    liveSort: LIVE_SORTS, liveQuality: [0, 1, 2, 3, 4], liveMerge: LIVE_MERGES, altQuality: [0, 1, 2, 3, 4], theme: THEMES
+  };
+  var PREF_TEST = {
+    liveCountry: function (v) { return v === '' || /^[A-Z]{2,5}$/.test(v); },
+    homeHidden: function (v) { return v.length <= 400 && /^([A-Za-z-]{1,24}(,[A-Za-z-]{1,24})*)?$/.test(v); }
+  };
+  // prefOk(name, value): true when value has the default's type and is one the Settings screens offer.
+  function prefOk(k, v) {
+    if (!DEFAULT_PREFS.hasOwnProperty(k) || typeof v !== typeof DEFAULT_PREFS[k]) return false;
+    if (typeof v === 'number' && !isFinite(v)) return false;
+    if (PREF_CHOICES.hasOwnProperty(k)) return PREF_CHOICES[k].indexOf(v) >= 0;
+    if (PREF_TEST.hasOwnProperty(k)) return PREF_TEST[k](v);
+    return typeof v === 'boolean' || k === 'pinHash';
+  }
+
+  var COLLECTIONS_MAX = 20, COLLECTION_ITEMS_MAX = 500, COLLECTION_NAME_MAX = 30, VERSIONS_MAX = 500;
+  function plainMap(v) { return v && typeof v === 'object' && Object.prototype.toString.call(v) !== '[object Array]' ? v : {}; }
+  // Saved collections are checked on load: anything malformed is dropped, limits are enforced.
+  function cleanCollections(v) {
+    var out = [];
+    if (Object.prototype.toString.call(v) !== '[object Array]') return out;
+    for (var i = 0; i < v.length && out.length < COLLECTIONS_MAX; i++) {
+      var c = v[i];
+      if (!c || typeof c.id !== 'string' || typeof c.name !== 'string') continue;
+      var ids = Object.prototype.toString.call(c.ids) === '[object Array]' ? c.ids.filter(function (x) { return typeof x === 'string'; }).slice(0, COLLECTION_ITEMS_MAX) : [];
+      out.push({ id: c.id, name: c.name.slice(0, COLLECTION_NAME_MAX), ids: ids, ts: +c.ts || 0 });
+    }
+    return out;
+  }
 
   function Library(store, profileId) {
     this.store = store;
@@ -33,14 +95,25 @@
       hidden: store.get(this.ns + 'hidden', {}),
       reminders: store.get(this.ns + 'reminders', {}),
       chnum: store.get(this.ns + 'chnum', {}),
+      // Round 5. Old saved data has neither key: both start empty.
+      collections: cleanCollections(store.get(this.ns + 'collections', [])),
+      versions: plainMap(store.get(this.ns + 'versions', {})),
+      // Round 9. Channel watch time by time of day, and when recommendations were last reset.
+      chstats: CS.clean(store.get(this.ns + 'chstats', null)),
+      recs: plainMap(store.get(this.ns + 'recs', {})),
+      // Round 7. The viewer's own channel groups ([{id, name, ids, ts}], same shape and limits as collections).
+      chgroups: cleanCollections(store.get(this.ns + 'chgroups', [])),
       prefs: U.extend({}, DEFAULT_PREFS, store.get(this.ns + 'prefs', {}))
     };
     this.dirty = {};
     this.timer = null;
+    this.rev = 0;               // bumped on every change: derived lists (recommendations) are cached per rev
+    this.privateSession = false; // round 9: while on, nothing is added to history, progress or channel stats
   }
 
   Library.prototype.touch = function (key, immediate) {
     this.dirty[key] = true;
+    this.rev++;
     if (immediate) return this.flush();
     var self = this;
     if (!this.timer) this.timer = setTimeout(function () { self.flush(); }, FLUSH_MS);
@@ -90,6 +163,7 @@
 
   // item: catalog item (movie or episode). Live items are ignored: they have no resumable position.
   Library.prototype.saveProgress = function (item, posSec, durSec, immediate) {
+    if (this.privateSession) return; // private session: no progress, and nothing marked watched by playing
     if (!item || (item.kind !== 'movie' && item.kind !== 'episode')) return;
     if (!(durSec > 0) || !isFinite(durSec)) return; // non-seekable / unknown length
     if (isDone(posSec, durSec)) { this.markWatched(item, true); return; }
@@ -126,6 +200,7 @@
     this.touch('watched', true); this.touch('progress', true);
   };
   Library.prototype.isWatched = function (id) { return !!this.data.watched[id]; };
+  Library.prototype.watchedAt = function (id) { return this.data.watched[id] || 0; };
 
   // Continue watching: newest first, one entry per series (its most recent episode).
   Library.prototype.continueWatching = function () {
@@ -144,25 +219,56 @@
   /* ---------- history ---------- */
   Library.prototype.addHistory = function (item) {
     if (!item) return;
+    if (this.privateSession) {
+      // Not saved anywhere: only "previous channel" (Red / PRE-CH) keeps working during the session.
+      if (item.kind === 'live') this.privLive = [item.id].concat((this.privLive || []).filter(function (x) { return x !== item.id; })).slice(0, RECENT_LIVE_MAX);
+      return;
+    }
     var h = this.data.history.filter(function (x) { return x.id !== item.id; });
-    h.unshift({ id: item.id, kind: item.kind, ts: Date.now(), group: item.group || '', seriesId: item.seriesId || '' });
+    var e = { id: item.id, kind: item.kind, ts: Date.now(), group: item.group || '', seriesId: item.seriesId || '' };
+    // Episode numbers (round 9) let "Up next" name the episode of a series whose list is not loaded yet.
+    if (item.kind === 'episode' && item.season) { e.season = item.season; e.episode = item.episode || 0; }
+    h.unshift(e);
     this.data.history = h.slice(0, HISTORY_MAX);
     this.touch('history');
     if (item.kind === 'live') {
       this.data.recentLive = [item.id].concat(this.data.recentLive.filter(function (x) { return x !== item.id; })).slice(0, RECENT_LIVE_MAX);
-      this.touch('recentLive', true);
+      // Batched like history (round 7: no storage write on the zapping path); flushed on leave, suspend and exit.
+      this.touch('recentLive');
     }
   };
   Library.prototype.recentLiveIds = function () { return this.data.recentLive.slice(); };
   Library.prototype.history = function () { return this.data.history.slice(); };
   Library.prototype.clearHistory = function () {
-    this.data.history = []; this.data.recentLive = [];
-    this.touch('history', true); this.touch('recentLive', true);
+    this.data.history = []; this.data.recentLive = []; this.data.chstats = CS.empty();
+    this.touch('history', true); this.touch('recentLive', true); this.touch('chstats', true);
+  };
+
+  /* ---------- round 9: channel watch time, private session, recommendation reset ---------- */
+  // Minutes of live watching (the app adds one per minute of full-screen playback).
+  Library.prototype.addChannelMinutes = function (chId, minutes, now) {
+    if (this.privateSession || !chId) return false;
+    CS.add(this.data.chstats, String(chId), minutes, now || Date.now());
+    this.touch('chstats');
+    return true;
+  };
+  Library.prototype.channelStats = function () { return this.data.chstats; };
+  // Private session: kept in memory only, so it ends when turned off or when the app restarts.
+  Library.prototype.setPrivate = function (on) { this.privateSession = !!on; this.privLive = null; this.rev++; };
+  // Signals the recommender reads are those after this time (history, watched, favorites, list).
+  Library.prototype.recsResetAt = function () { return +this.data.recs.resetAt || 0; };
+  // Clears what the recommendations learn from. Favorites, My List, progress and history stay unless
+  // alsoHistory (then history and Continue Watching are cleared too, as Settings > Clear history does).
+  Library.prototype.resetRecommendations = function (alsoHistory) {
+    this.data.recs = { resetAt: stamp() };
+    this.data.chstats = CS.empty();
+    this.touch('recs', true); this.touch('chstats', true);
+    if (alsoHistory) { this.clearHistory(); this.data.progress = {}; this.touch('progress', true); }
   };
 
   // The channel watched before the current one (recentLive[0] is the current or last one).
   Library.prototype.previousLiveId = function (currentId) {
-    var r = this.data.recentLive;
+    var r = this.privateSession && this.privLive ? this.privLive.concat(this.data.recentLive) : this.data.recentLive;
     for (var i = 0; i < r.length; i++) if (r[i] !== currentId) return r[i];
     return null;
   };
@@ -223,7 +329,8 @@
 
   /* ---------- profiles ---------- */
   // [{id, name, kids}] for the whole TV; each profile keeps its own library under 'p.<id>.'.
-  var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum'];
+  var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum',
+    'collections', 'versions', 'chstats', 'recs', 'chgroups'];
   var profiles = {
     MAX: PROFILES_MAX,
     list: function (store) {
@@ -285,9 +392,113 @@
 
   Library.prototype.reminderCount = function () { var n = 0; for (var k in this.data.reminders) if (this.data.reminders.hasOwnProperty(k)) n++; return n; };
 
+  /* ---------- custom collections (per profile) ---------- */
+  // [{id, name, ids: [content ids, newest first], ts}]. Provider categories are never touched.
+  // Round 7: the viewer's channel groups (key 'chgroups') use the same functions and limits.
+  function collName(name) { return String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, COLLECTION_NAME_MAX); }
+  function findColl(self, key, id) {
+    var l = self.data[key];
+    for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
+    return null;
+  }
+  function createColl(self, key, name, prefix) {
+    name = collName(name);
+    if (!name || self.data[key].length >= COLLECTIONS_MAX) return null;
+    var c = { id: prefix + U.hash(name + '|' + stamp()).slice(0, 7), name: name, ids: [], ts: stamp() };
+    while (findColl(self, key, c.id)) c.id += 'x';
+    self.data[key].push(c);
+    self.touch(key, true);
+    return c;
+  }
+  function renameColl(self, key, id, name) {
+    var c = findColl(self, key, id); name = collName(name);
+    if (!c || !name) return false;
+    c.name = name; self.touch(key, true);
+    return true;
+  }
+  function deleteColl(self, key, id) {
+    var n = self.data[key].length;
+    self.data[key] = self.data[key].filter(function (c) { return c.id !== id; });
+    if (self.data[key].length === n) return false;
+    self.touch(key, true);
+    return true;
+  }
+  function toggleInColl(self, key, id, itemId) {
+    var c = findColl(self, key, id);
+    if (!c || !itemId) return false;
+    var i = c.ids.indexOf(itemId);
+    if (i >= 0) { c.ids.splice(i, 1); self.touch(key, true); return false; }
+    if (c.ids.length >= COLLECTION_ITEMS_MAX) return false;
+    c.ids.unshift(String(itemId)); c.ts = stamp();
+    self.touch(key, true);
+    return true;
+  }
+  Library.prototype.collections = function () { return this.data.collections.slice(); };
+  Library.prototype.collection = function (id) { return findColl(this, 'collections', id); };
+  // Returns the new collection, or null (empty name, or the limit is reached).
+  Library.prototype.createCollection = function (name) { return createColl(this, 'collections', name, 'c'); };
+  Library.prototype.renameCollection = function (id, name) { return renameColl(this, 'collections', id, name); };
+  Library.prototype.deleteCollection = function (id) { return deleteColl(this, 'collections', id); };
+  Library.prototype.inCollection = function (id, itemId) { var c = this.collection(id); return !!c && c.ids.indexOf(itemId) >= 0; };
+  // Adds or removes; returns true when the title is now in the collection (false when full).
+  Library.prototype.toggleInCollection = function (id, itemId) { return toggleInColl(this, 'collections', id, itemId); };
+  Library.prototype.collectionsOf = function (itemId) { return this.data.collections.filter(function (c) { return c.ids.indexOf(itemId) >= 0; }); };
+
+  /* ---------- own channel groups (round 7, per profile) ---------- */
+  // Channel order inside a group: newest added first. Ids are channel ids, so numbers, favorites and
+  // history keep working; a channel that leaves the playlist simply stops showing.
+  Library.prototype.chGroups = function () { return this.data.chgroups.slice(); };
+  Library.prototype.chGroup = function (id) { return findColl(this, 'chgroups', id); };
+  Library.prototype.createChGroup = function (name) { return createColl(this, 'chgroups', name, 'g'); };
+  Library.prototype.renameChGroup = function (id, name) { return renameColl(this, 'chgroups', id, name); };
+  Library.prototype.deleteChGroup = function (id) { return deleteColl(this, 'chgroups', id); };
+  Library.prototype.inChGroup = function (id, chId) { var c = this.chGroup(id); return !!c && c.ids.indexOf(chId) >= 0; };
+  Library.prototype.toggleInChGroup = function (id, chId) { return toggleInColl(this, 'chgroups', id, chId); };
+  Library.prototype.chGroupsOf = function (chId) { return this.data.chgroups.filter(function (c) { return c.ids.indexOf(chId) >= 0; }); };
+  // Live TV view settings, restricted to the offered values (old or hand-edited data means the default).
+  Library.prototype.liveView = function () {
+    var p = this.data.prefs;
+    return {
+      sort: LIVE_SORTS.indexOf(p.liveSort) >= 0 ? p.liveSort : 'number',
+      country: typeof p.liveCountry === 'string' && /^[A-Z]{2,5}$/.test(p.liveCountry) ? p.liveCountry : '',
+      quality: [1, 2, 3, 4].indexOf(p.liveQuality) >= 0 ? p.liveQuality : 0,
+      merge: LIVE_MERGES.indexOf(p.liveMerge) >= 0 ? p.liveMerge : 'strict',
+      altQuality: [0, 1, 2, 3, 4].indexOf(p.altQuality) >= 0 ? p.altQuality : 0
+    };
+  };
+
+  // Colour theme, restricted to the offered themes (old data has none: the default).
+  Library.prototype.theme = function () { var v = this.data.prefs.theme; return THEMES.indexOf(v) >= 0 ? v : 'oled'; };
+
+  /* ---------- chosen version per title group ---------- */
+  Library.prototype.versionFor = function (groupId) { return Object.prototype.hasOwnProperty.call(this.data.versions, groupId) ? this.data.versions[groupId] : ''; };
+  Library.prototype.setVersion = function (groupId, itemId, lazy) {
+    var v = this.data.versions;
+    delete v[groupId];
+    v[groupId] = String(itemId);
+    var keys = Object.keys(v); // insertion order: the oldest choices go first
+    for (var i = 0; i < keys.length - VERSIONS_MAX; i++) delete v[keys[i]];
+    this.touch('versions', !lazy);
+  };
+  // Final review (F1): the version the viewer plays becomes the group's version, so the group card and its
+  // detail page show that copy's resume point, progress and watched mark. Not in a private session (it
+  // records nothing), and no write when it is already the chosen one.
+  Library.prototype.playedVersion = function (groupId, itemId) {
+    if (this.privateSession || !groupId || !itemId || this.versionFor(groupId) === String(itemId)) return false;
+    this.setVersion(groupId, itemId, true);
+    return true;
+  };
+
   /* ---------- prefs ---------- */
   Library.prototype.pref = function (k) { return this.data.prefs[k]; };
   Library.prototype.setPref = function (k, v) { this.data.prefs[k] = v; this.touch('prefs', true); };
+  // Engine options from prefs, restricted to the offered choices.
+  Library.prototype.engineOptions = function () {
+    var p = this.data.prefs;
+    var r = RETRY_CHOICES.indexOf(p.liveRetries) >= 0 ? p.liveRetries : DEFAULT_PREFS.liveRetries;
+    var s = START_TIMEOUT_CHOICES.indexOf(p.startTimeoutSec) >= 0 ? p.startTimeoutSec : DEFAULT_PREFS.startTimeoutSec;
+    return { liveRetries: r, startTimeoutMs: s * 1000 };
+  };
   Library.prototype.exportPrefs = function () {
     // Non-sensitive only: preferences and hidden categories. No sources, no credentials.
     // The parental PIN never leaves the TV: a backup must not carry or overwrite it.
@@ -298,7 +509,7 @@
     var o = JSON.parse(text);
     if (!o || o.v !== 1) throw new Error('bad_format');
     var p = o.prefs || {};
-    for (var k in DEFAULT_PREFS) if (DEFAULT_PREFS.hasOwnProperty(k) && k !== 'pinHash' && p.hasOwnProperty(k) && typeof p[k] === typeof DEFAULT_PREFS[k]) this.data.prefs[k] = p[k];
+    for (var k in DEFAULT_PREFS) if (DEFAULT_PREFS.hasOwnProperty(k) && k !== 'pinHash' && p.hasOwnProperty(k) && prefOk(k, p[k])) this.data.prefs[k] = p[k];
     if (o.hidden && typeof o.hidden === 'object') { this.data.hidden = {}; for (var h in o.hidden) if (o.hidden.hasOwnProperty(h)) this.data.hidden[String(h)] = 1; }
     this.touch('prefs', true); this.touch('hidden', true);
   };
@@ -340,7 +551,9 @@
     return changed;
   };
 
-  var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS, profiles: profiles };
+  var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS, profiles: profiles, RETRY_CHOICES: RETRY_CHOICES, START_TIMEOUT_CHOICES: START_TIMEOUT_CHOICES,
+    COLLECTIONS_MAX: COLLECTIONS_MAX, COLLECTION_ITEMS_MAX: COLLECTION_ITEMS_MAX, COLLECTION_NAME_MAX: COLLECTION_NAME_MAX, PROFILE_KEYS: PROFILE_KEYS, LIVE_SORTS: LIVE_SORTS, LIVE_MERGES: LIVE_MERGES, THEMES: THEMES,
+    AUDIO_LANGS: AUDIO_LANGS, SUB_LANGS: SUB_LANGS, REFRESH_CHOICES: REFRESH_CHOICES, SAVER_CHOICES: SAVER_CHOICES, STILL_CHOICES: STILL_CHOICES, PREF_CHOICES: PREF_CHOICES, prefOk: prefOk };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.library = api; }
 })(this);

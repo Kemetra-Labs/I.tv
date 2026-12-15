@@ -73,6 +73,6 @@ recent channels from I.tv 1.0 are migrated automatically the first time the new 
 | "Could not connect" | Check the server address (include `http://` and the port), the TV's network, and that the provider is up. |
 | A channel shows "This TV cannot play this stream" | The stream's format or codec is not supported by the TV, or the link expired. Try the channel again later or switch the Xtream live format (Settings > Sources > Edit > Live format) between MPEG-TS and HLS. |
 | Channels keep reconnecting | The provider may limit simultaneous connections. Close other apps or devices using the same account. |
-| No TV guide | Add an XMLTV link to the source. Compressed `.xml.gz` guides are not supported. |
+| No TV guide | Add an XMLTV link to the source. Compressed `.xml.gz` guides are read only on newer TVs (webOS 22+, Tizen 2022+); on older TVs use an uncompressed guide link (Settings > Health Center says when this applies). |
 | The catalog looks old | Settings > Sources > Refresh all now. Automatic refresh interval: Settings > Playback. |
 | Start over completely | Settings > Personal data > Reset I.tv (asks for confirmation). |

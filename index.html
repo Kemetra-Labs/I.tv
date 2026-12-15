@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=1920, height=1080">
-  <title>I.tv</title>
+  <title>Zezo T.V</title>
   <link rel="stylesheet" href="css/app.css">
   <!-- Samsung Tizen product APIs (AVPlay). Ignored elsewhere: the path does not resolve outside Tizen. -->
   <script src="$WEBAPIS/webapis/webapis.js"></script>
 </head>
 <body>
   <!-- One shared video surface: HTML5 <video> on webOS/browsers, AVPlay <object> on Tizen. -->
-  <video id="video" class="video" playsinline></video>
+  <video id="video" class="video" playsinline aria-hidden="true"></video>
   <object id="avplay" class="video" type="application/avplayer" style="display:none"></object>
 
   <div id="railScrim" class="rail-scrim"></div>
@@ -19,6 +19,8 @@
 
   <div id="numEntry" class="num-entry"></div>
   <div id="toast" class="toast" role="status"></div>
+  <!-- Round 11: the focused item's title, for TV screen readers (visually hidden; see js/ui/a11y.js). -->
+  <div id="a11yLive" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <div id="busy" class="busy"><div class="spinner"></div><div id="busyText"></div></div>
 
   <script src="js/core/util.js"></script>
@@ -26,16 +28,27 @@
   <script src="js/storage.js"></script>
   <script src="js/core/xtream.js"></script>
   <script src="js/core/xmltv.js"></script>
+  <script src="js/core/titles.js"></script>
+  <script src="js/core/featured.js"></script>
+  <script src="js/core/channels.js"></script>
+  <script src="js/core/catchup.js"></script>
+  <script src="js/core/sports.js"></script>
   <script src="js/core/catalog.js"></script>
+  <script src="js/core/chanstats.js"></script>
   <script src="js/core/library.js"></script>
   <script src="js/core/recommend.js"></script>
   <script src="js/core/sources.js"></script>
+  <script src="js/core/tmdb.js"></script>
+  <script src="js/core/health.js"></script>
   <script src="js/player/engine.js"></script>
+  <script src="js/player/subs.js"></script>
   <script src="js/player/html5.js"></script>
   <script src="js/player/avplay.js"></script>
+  <script src="js/player/caps.js"></script>
   <script src="js/platform.js"></script>
   <script src="js/ui/i18n.js"></script>
   <script src="js/ui/dom.js"></script>
+  <script src="js/ui/a11y.js"></script>
   <script src="js/ui/components.js"></script>
   <script src="js/ui/screens-browse.js"></script>
   <script src="js/ui/screen-detail.js"></script>
@@ -43,6 +56,7 @@
   <script src="js/ui/screen-player.js"></script>
   <script src="js/ui/screen-settings.js"></script>
   <script src="js/ui/screen-profiles.js"></script>
+  <!-- Loaded on first use by app.need() (js/app.js LAZY): js/core/transfer.js, js/ui/screen-transfer.js, js/ui/screen-health.js -->
   <script src="js/app.js"></script>
 </body>
 </html>

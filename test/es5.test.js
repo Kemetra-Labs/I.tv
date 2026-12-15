@@ -22,3 +22,31 @@ test('es5', function () {
   assert.deepStrictEqual(bad, [], '\n' + bad.join('\n'));
   console.log('es5 compatibility scan passed');
 });
+
+// Final review (TV-1): ES5 strict mode makes a duplicate key in an object literal an early SyntaxError, and V8 kept
+// that check until about Chromium 42, so on webOS 3 (Chromium 38) one duplicate stops a whole file from loading.
+// The line scan above cannot see it: parse every file as ES5 with acorn when it is available (not a dependency),
+// and always run a dependency-free duplicate scan over the string tables, where duplicates are most likely.
+test('es5 parse: no strict-mode duplicate keys', function () {
+  var root = path.join(__dirname, '..', 'js');
+  function walk(d) { return fs.readdirSync(d).reduce(function (a, f) { var p = path.join(d, f); return a.concat(fs.statSync(p).isDirectory() ? walk(p) : /\.js$/.test(f) ? [p] : []); }, []); }
+  var src = fs.readFileSync(path.join(root, 'ui', 'i18n.js'), 'utf8');
+  ['en', 'ar'].forEach(function (lang) {
+    var start = src.indexOf('\n    ' + lang + ': {'), end = src.indexOf('\n    }', start);
+    assert(start > 0 && end > start, 'string table ' + lang + ' not found');
+    var seen = {}, dup = [], re = /'([\w.-]+)'\s*:/g, m, block = src.slice(start, end);
+    while ((m = re.exec(block))) { if (seen[m[1]]) dup.push(m[1]); seen[m[1]] = true; }
+    assert.deepStrictEqual(dup, [], 'duplicate ' + lang + ' keys (SyntaxError on Chromium 38): ' + dup.join(', '));
+  });
+  var acorn = null;
+  [function () { return require('acorn'); }, function () { return require('/opt/node-tools/node_modules/acorn'); }].some(function (f) {
+    try { acorn = f(); return true; } catch (e) { return false; }
+  });
+  if (!acorn) { console.log('acorn not available: ES5 parse check skipped (duplicate key scan of i18n.js ran)'); return; }
+  var bad = [];
+  walk(root).concat([path.join(__dirname, '..', 'sw.js')].filter(fs.existsSync)).forEach(function (f) {
+    try { acorn.parse(fs.readFileSync(f, 'utf8'), { ecmaVersion: 5, sourceType: 'script' }); } catch (e) { bad.push(path.relative(root, f) + ': ' + e.message); }
+  });
+  assert.deepStrictEqual(bad, [], '\n' + bad.join('\n'));
+  console.log('es5 parse check passed');
+});

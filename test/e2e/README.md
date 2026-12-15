@@ -11,6 +11,14 @@ ffmpeg -f lavfi -i testsrc=size=320x180:rate=5 -f lavfi -i sine -t 300 -c:v libv
 ffmpeg -f lavfi -i testsrc=size=320x180:rate=5 -t 8 -c:v libvpx -b:v 60k /tmp/fx/short.webm
 cp /tmp/fx/clip.webm /tmp/fx/movie/u/p/1.webm; cp /tmp/fx/short.webm /tmp/fx/series/u/p/11.webm; cp /tmp/fx/clip.webm /tmp/fx/series/u/p/12.webm
 cp test/e2e/play.m3u /tmp/fx/play.m3u
+cp test/e2e/r4.m3u test/e2e/r4.srt /tmp/fx/; cp test/e2e/r4-junk.mp4 /tmp/fx/movie/u/p/   # round 4 fixtures
+cp test/e2e/r8.m3u /tmp/fx/; touch /tmp/fx/r8-guide.xml.gz       # round 8 (r8.js writes a fresh gzip guide into the placeholder)
+cp test/e2e/r5.m3u /tmp/fx/                                     # round 5 (quality versions, Arabic titles, language tags)
+cp test/e2e/r9.m3u /tmp/fx/                                     # round 9 (personalization: films, a 3-episode series, 3 channels)
+cp test/e2e/r7.m3u /tmp/fx/; touch /tmp/fx/r7-guide.xml         # round 7 (r7.js writes a guide timed around "now" into the placeholder)
+sed 's#http://[^ ]*#http://127.0.0.1:9/#' /tmp/fx/playlist.m3u > /tmp/fx/zap.m3u   # zap-perf: same channels, URLs that fail fast
+node test/e2e/r6-fixtures.js /tmp/fx                            # round 6: r6.m3u + synthetic gradient artwork in /tmp/fx/r6art + empty r6-guide.xml
+touch /tmp/fx/big.m3u                                           # perf-dom.js and r6-perf.js write a large playlist into it
 node test/e2e/serve.js /tmp/fx &                                 # serves the app and /fx/ on 127.0.0.1:8099
 SHOTS=/tmp/shots node test/e2e/walkthrough.js en                 # screenshots of every screen (also: ar)
 SHOTS=/tmp/shots node test/e2e/playback.js                       # resume, restart, next episode, errors, preview
@@ -18,4 +26,19 @@ node test/e2e/review-fixes.js                                   # exit confirm, 
 node test/e2e/council-r1.js                                    # CH+ direction, number+OK, last channel, Search overlay, reminders, exit focus
 node test/e2e/council-r2.js [en|ar]                             # channel list over video, guide corner window, sleep timer, PIN, On TV search, Home rows, hover
 SHOTS=/tmp/shots node test/e2e/council-r3.js [en|ar]            # profiles and Kids, channel numbers, favorites list, live pause/rewind, text size, screensaver, still watching, tips
+node test/e2e/r4.js [en|ar]                                     # offline wait/recovery, switch source, stream info, subtitle look/timing, SRT, error box
+SHOTS=/tmp/shots node test/e2e/r8.js [en|ar]                    # Health Center: sections, remote reach, refresh/clear, gzip guide, sanitized report
+SHOTS=/tmp/shots node test/e2e/r5.js [en|ar]                    # search typo/Arabic/transliteration, versions chooser, collections, sort & filter; review fixes: rail/filter counts per card, empty-filter focus, Continue Watching keeps its version, plural counts, Health -> TMDB key row
+SHOTS=/tmp/shots node test/e2e/r9.js [en|ar]                    # Because you watched, Up next, Unfinished, genre chips, More like this, channels now, private session, reset; review fixes: no Unfinished duplicates, transient chip filter, no TMDB in private, index for a replaced catalog, no index build on detail entry
+SHOTS=/tmp/shots node test/e2e/r7.js [en|ar]                    # Live options (sort, country/quality filters, merge), custom channel groups, n-sources entry + Switch source menu, M3U catch-up URL/Start over/pause, Catch-up markers, guide matching in Health, Sports Center chips/sections/hidden/Remind me, On TV sports search; review fixes: chip keeps focus, channel logo + isolated meta in live heroes, toast clear of Sort & filter, full screen from the preview keeps the station's sources, Midnight OSD hints see-through
+node test/e2e/zap-perf.js [baseUrl] [presses] [cpuSlowdown]     # CH+/CH- zap timings (median ms) and storage writes per zap; compare two checkouts by serving each on its own port
+SHOTS=/tmp/shots node test/e2e/r6.js [en|ar]                    # round 6: Home spotlight (Up from the first row, actions, idle rotation, pauses), quality tags, next-episode action/marker, themes, focus ring, player hints, Sports on now row, 24 px floor, RTL
+SHOTS=/tmp/shots node test/e2e/r10.js [en|ar]                   # round 10 (uses r9.m3u): transfer code export in profile A, rejected bad/mistyped codes, typed import with preview + merge in B, pasted re-import adds nothing, Kids PIN + filter, gzip round trip
+SHOTS=/tmp/shots node test/e2e/r11.js [en|ar]                   # round 11 (uses r6 fixtures): spoken focus live region (cards, rail, dialogs, one write per held key), dialog roles, focus kept after background refresh, Reduce motion (no transitions/zoom/rotation/crossfade, survives reload), Read focused item off, High contrast WCAG ratios
+SHOTS=/tmp/shots node test/e2e/final.js [en|ar]                 # final review fixes (uses r5.m3u and r7.m3u): played version becomes the group card with Resume, Sports focus kept after Remind me, offline flag resync, settings restore applied at once, High contrast marker in Arabic, TMDB key keyboard LTR, Health Center / transfer codes loaded on first use
+node test/e2e/r6-shots.js [en|ar] [outDir]                      # round 6: browser-preview screenshots of every main screen (default /mnt/project-files/itv/screens)
+node test/e2e/r6-perf.js [entries] [cpuSlowdown]                # round 6: DOM nodes, composited layers and key -> frame latency on Home and Movies
 ```
+
+The server only serves files that existed when it started: after adding a fixture file, restart it
+(`pkill -f "test/e2e/serve.js"; node test/e2e/serve.js /tmp/fx &`).

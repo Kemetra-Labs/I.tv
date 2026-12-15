@@ -12,6 +12,9 @@
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
   // Let the browser pick each title's direction (mixed Arabic/Latin metadata); alignment follows the UI language.
   function dirAuto(el) { el.setAttribute('dir', 'auto'); return el; }
+  // An isolated run inside a line of the UI's direction: provider text (dir auto) or numbers / times (dir ltr),
+  // so brackets and digits around it keep their place in Arabic lines (CSS .iso: unicode-bidi isolate).
+  function iso(text, dir) { var e = h('span', 'iso', text); e.setAttribute('dir', dir || 'auto'); return e; }
 
   // Remember artwork that failed so we do not request it again (bounded).
   var badImg = new U.LRU(800);
@@ -64,6 +67,15 @@
     return bar;
   }
 
+  // The title to show: the provider's title, or (Settings > Library & metadata > Clean titles) the same
+  // title without tags, quality and a bracketed year, for movies and series. The playlist is unchanged.
+  function title(item) {
+    if (!item) return '';
+    if (!ITV.dom.cleanTitles || (item.kind !== 'movie' && item.kind !== 'series') || !ITV.titles) return item.title;
+    if (item._cleanOf !== item.title) { item._clean = ITV.titles.parse(item.title).clean || item.title; item._cleanOf = item.title; }
+    return item._clean;
+  }
+
   /*
    * card(item, {wide, lib, subtitle, progress})
    * wide: 16:9 landscape (channels, continue watching); otherwise 2:3 poster.
@@ -72,24 +84,29 @@
     o = o || {};
     var el = h('div', 'card ' + (o.wide ? 'card-wide' : 'card-poster') + (item.kind === 'live' ? ' card-live' : ''));
     // TMDB artwork is fetched at card size (w342 posters, w780 wide) instead of the full original.
-    var src = item.logo || item._fallbackLogo || item.backdrop;
+    // Round 6: a wide card of a movie or episode shows its backdrop when there is one (a poster cropped to 16:9 is mostly blur).
+    var src = o.wide && item.kind !== 'live' && item.backdrop ? item.backdrop : item.logo || item._fallbackLogo || item.backdrop;
     if (item.kind !== 'live') src = U.artUrl(src, src === item.backdrop || o.wide ? 'w780' : 'w342');
-    var a = art(src, item.title, item.kind === 'live' ? 'art-logo' : '');
+    var name = title(item);
+    var a = art(src, name, item.kind === 'live' ? 'art-logo' : '');
     // Wide channel tiles without a logo show the channel's name (the number already has its badge).
     if (item.kind === 'live' && o.wide && a.firstChild) { a.firstChild.textContent = item.title; a.firstChild.className += ' art-ph-name'; dirAuto(a.firstChild); }
     el.appendChild(a);
     var lib = o.lib;
     if (lib) {
       var badges = h('div', 'badges');
-      if (lib.isFavorite(item.id)) badges.appendChild(h('span', 'badge fav', '★'));
-      if (lib.isWatched && lib.isWatched(item.id)) badges.appendChild(h('span', 'badge done', '✓'));
+      var bid = (item._ch || item).id; // a programme card shows its channel's star
+      if (lib.isFavorite(bid)) badges.appendChild(h('span', 'badge fav', '★'));
+      if (lib.isWatched && lib.isWatched(bid)) badges.appendChild(h('span', 'badge done', '✓'));
       if (badges.firstChild) el.appendChild(badges);
     }
     if (item.kind === 'live' && item.num) el.appendChild(h('div', 'card-num', String(item.num)));
+    // Round 6: quality tag on movie and series art (HD and better; parsed from the provider's title).
+    else if (item._q >= 2 && item.kind !== 'live' && ITV.titles) el.appendChild(h('div', 'qbadge', ITV.titles.qualityLabel(item._q)));
     var pct = o.progress != null ? o.progress : 0;
     if (pct > 0 && pct < 1) el.appendChild(progressBar(pct));
     var cap = h('div', 'card-cap');
-    cap.appendChild(dirAuto(h('div', 'card-title', item.title), item.title));
+    cap.appendChild(dirAuto(h('div', 'card-title', name), name));
     if (o.subtitle) cap.appendChild(dirAuto(h('div', 'card-sub', o.subtitle), o.subtitle));
     el.appendChild(cap);
     return el;
@@ -101,6 +118,8 @@
       var s = h('span', 'hint');
       var k = h('i', 'key key-' + x[0]);
       if (x[0] === 'ok' || x[0] === 'back') k.textContent = ITV.i18n.t('hint.' + x[0]);
+      // Arrow pairs (round 6, player hints), kept left to right inside Arabic text.
+      else if (x[0] === 'lr' || x[0] === 'ud') k.textContent = x[0] === 'lr' ? '\u202A\u25C0 \u25B6\u202C' : '\u202A\u25B2 \u25BC\u202C';
       s.appendChild(k);
       if (x[1]) s.appendChild(document.createTextNode(x[1]));
       box.appendChild(s);
@@ -108,5 +127,5 @@
     return box;
   }
 
-  ITV.dom = { h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, hints: hints, initials: initials, release: release };
+  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, hints: hints, initials: initials, release: release };
 })(this);

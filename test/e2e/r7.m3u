@@ -1,0 +1,31 @@
+#EXTM3U x-tvg-url="http://localhost:8099/fx/r7-guide.xml"
+#EXTINF:-1 tvg-id="bein1" group-title="Sports",beIN Sports 1 HD
+http://localhost:8099/fx/clip.webm?c=bein-hd
+#EXTINF:-1 tvg-id="bein1" group-title="Sports",beIN Sports 1 SD
+http://localhost:8099/fx/clip.webm?c=bein-sd
+#EXTINF:-1 group-title="Sports",Sport Arena FHD
+http://localhost:8099/fx/clip.webm?c=arena-fhd
+#EXTINF:-1 group-title="Sports",Sport Arena SD
+http://localhost:8099/fx/clip.webm?c=arena-sd
+#EXTINF:-1 tvg-id="skymatch.uk" group-title="Sports",UK: Sky Match HD
+http://localhost:8099/fx/clip.webm?c=sky-uk
+#EXTINF:-1 tvg-id="skymatch.de" group-title="Sports",DE: Sky Match HD
+http://localhost:8099/fx/clip.webm?c=sky-de
+#EXTINF:-1 group-title="Sports Extra",Hidden Sport
+http://localhost:8099/fx/clip.webm?c=hidden
+#EXTINF:-1 tvg-id="arch1" group-title="News" catchup="default" catchup-days="3" catchup-source="http://localhost:8099/fx/clip.webm?start={utc}&end={utcend}&d={duration:60}&t={Y}{m}{d}",Archive One
+http://localhost:8099/fx/clip.webm?c=archive
+#EXTINF:-1 tvg-id="shift1" group-title="News" catchup="shift" catchup-days="2",Shift News
+http://localhost:8099/fx/clip.webm?c=shift
+#EXTINF:-1 tvg-id="nocu" group-title="News" catchup-days="5",Days Only News
+http://localhost:8099/fx/clip.webm?c=daysonly
+#EXTINF:-1 tvg-id="general" group-title="Entertainment",General TV
+http://localhost:8099/fx/clip.webm?c=general
+#EXTINF:-1 group-title="AR | General",AR: MBC 1
+http://localhost:8099/fx/clip.webm?c=mbc1
+#EXTINF:-1 group-title="AR | General",AR: Al Oula SD
+http://localhost:8099/fx/clip.webm?c=oula
+#EXTINF:-1 group-title="FR | General",FR: TF1 HD
+http://localhost:8099/fx/clip.webm?c=tf1
+#EXTINF:-1 group-title="FR | General",FR: France 2 FHD
+http://localhost:8099/fx/clip.webm?c=fr2
