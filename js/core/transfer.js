@@ -384,20 +384,36 @@
       if (own(d.chnum, e[0]) || own(cand, 'k' + e[0])) { res.skipped.kept++; return; }
       cand['k' + e[0]] = e[1]; order.push(e[0]);
     });
-    // Repeat: who shows each number with the candidates applied; drop candidates on a shared number.
-    for (var changed = true; changed;) {
-      changed = false;
-      var owners = {}, k;
-      var note = function (cid, n, isCand) { if (!n) return; var o = owners['n' + n] || (owners['n' + n] = { fixed: 0, cands: [] }); if (isCand) o.cands.push(cid); else o.fixed++; };
-      for (k in prov) if (own(prov, k)) { id = k.slice(1); if (!own(d.chnum, id) && !own(cand, k)) note(id, prov[k], false); }
-      for (k in d.chnum) if (own(d.chnum, k)) note(k, d.chnum[k], false);
-      for (i = 0; i < order.length; i++) if (own(cand, 'k' + order[i])) note(order[i], cand['k' + order[i]], true);
-      for (k in owners) if (own(owners, k)) {
-        var o = owners[k];
-        if (!o.cands.length || o.fixed + o.cands.length < 2) continue;
-        // A number shown here already keeps its channel; two imported channels on one number: the first wins.
-        for (i = o.fixed ? 0 : 1; i < o.cands.length; i++) { delete cand['k' + o.cands[i]]; res.skipped.kept++; changed = true; }
+    // Who shows each number with the candidates applied; drop candidates on a shared number. A dropped
+    // candidate falls back to its provider number, which can make the next number shared, and so on.
+    // Final review (SEC-1): this used to repeat a full pass over every live channel per resolved link of
+    // such a chain (3000 links x 20k channels took ~50 s in Node, on the UI thread). Now the counts are
+    // built once and a worklist re-checks only the number a dropped candidate falls back to: O(live +
+    // candidates). Same result: drops only ever add shown numbers, so any order reaches the same end.
+    var fixed = {}, cands = {}, queue = [], n, k, b;
+    function show(num) { if (num) fixed['n' + num] = (fixed['n' + num] || 0) + 1; }
+    for (k in prov) if (own(prov, k)) { id = k.slice(1); if (!own(d.chnum, id) && !own(cand, k)) show(prov[k]); }
+    for (k in d.chnum) if (own(d.chnum, k)) show(d.chnum[k]);
+    for (i = 0; i < order.length; i++) {
+      n = cand['k' + order[i]];
+      if (!n) continue;
+      b = 'n' + n;
+      if (!cands[b]) { cands[b] = []; queue.push(b); }
+      cands[b].push(order[i]);
+    }
+    while (queue.length) {
+      b = queue.pop();
+      var cs = cands[b], f = fixed[b] || 0;
+      if (!cs || !cs.length || f + cs.length < 2) continue;
+      // A number shown here already keeps its channel; two imported channels on one number: the first wins.
+      var keep = f ? 0 : 1;
+      for (i = keep; i < cs.length; i++) {
+        id = cs[i];
+        delete cand['k' + id]; res.skipped.kept++;
+        n = own(prov, 'k' + id) ? prov['k' + id] : 0;
+        if (n) { show(n); if (cands['n' + n] && cands['n' + n].length) queue.push('n' + n); }
       }
+      cands[b] = cs.slice(0, keep);
     }
     var nn = 0;
     for (i = 0; i < order.length; i++) if (own(cand, 'k' + order[i])) { d.chnum[order[i]] = cand['k' + order[i]]; nn++; }

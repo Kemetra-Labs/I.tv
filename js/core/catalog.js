@@ -175,7 +175,38 @@
     }
   }
 
-  function Catalog(items) {
+  /*
+   * Saved version groups (final review TV-2): grouping costs about a third of a catalog build on lists with
+   * many versions per title, and every start rebuilds the catalog from the saved copy. The app saves
+   * variantSnapshot() next to the saved catalog and passes it back (opts.groups) only when the item set is
+   * the very one it was made from (same saved sources); the snapshot also records the grouping and title
+   * parser versions and the year limit. Anything that does not fit exactly is ignored: groups are rebuilt.
+   * Format: {v, pm, y, list: [[groupId, 'movie'|'series', position, position, ...], ...]} (positions in
+   * kinds[kind], catalog order).
+   */
+  var VARIANT_V = 1;
+  function applyGroups(cat, snap, maxYear) {
+    if (!snap || snap.v !== VARIANT_V || snap.pm !== META_V || snap.y !== maxYear || !(snap.list instanceof Array)) return false;
+    var set = [], ok = true, i, j;
+    for (i = 0; i < snap.list.length && ok; i++) {
+      var e = snap.list[i], kl = e instanceof Array && (e[1] === 'movie' || e[1] === 'series') ? cat.kinds[e[1]] : null;
+      if (!kl || typeof e[0] !== 'string' || e.length < 4 || cat.variants[e[0]]) { ok = false; break; }
+      var g = [];
+      for (j = 2; j < e.length; j++) {
+        var it = kl[e[j]];
+        if (!it || it._g) { ok = false; break; }
+        it._g = e[0]; set.push(it); g.push(it);
+      }
+      if (ok) { cat.variants[e[0]] = g; cat.variantGroups++; cat.variantExtra += g.length - 1; }
+    }
+    if (ok) return true;
+    for (i = 0; i < set.length; i++) delete set[i]._g;
+    cat.variants = Object.create(null); cat.variantGroups = 0; cat.variantExtra = 0;
+    return false;
+  }
+
+  // opts.groups: a variantSnapshot() of this very item set (see above).
+  function Catalog(items, opts) {
     this.items = [];
     this.byId = {};
     this.kinds = { live: [], movie: [], series: [], episode: [] };
@@ -188,7 +219,7 @@
     this.adultGroups = {};  // 'kind|group' -> 1 when every title in it is flagged adult by the provider
     // Null-prototype maps: a category named '__proto__' or 'constructor' stays plain data.
     var groupSeen = { live: Object.create(null), movie: Object.create(null), series: Object.create(null) }, adultCount = {};
-    var vcand = [], maxYear = new Date().getFullYear() + 1;
+    var vcand = [], maxYear = new Date().getFullYear() + 1, snap = opts && opts.groups;
     for (var i = 0; i < (items || []).length; i++) {
       var it = items[i];
       if (!it || !it.id || !this.kinds[it.kind]) continue;
@@ -203,7 +234,7 @@
       it._s = T.searchKey(it._n); // the same string for plain ASCII titles: no extra memory
       this.byId[it.id] = it;
       this.items.push(it);
-      if (it.kind === 'movie' || it.kind === 'series') vcand.push(titleMeta(it, maxYear));
+      if (it.kind === 'movie' || it.kind === 'series') { if (snap) parseMeta(it, maxYear); else vcand.push(titleMeta(it, maxYear)); }
       it._ord = this.kinds[it.kind].length; // playlist position, the tie-break when numbers repeat
       this.kinds[it.kind].push(it);
       if (it.kind !== 'episode') {
@@ -225,9 +256,25 @@
       if (it.seasons) this.attachSeasons(it, it.seasons);
     }
     this.adultCount = adultCount;
-    buildVariants(this, vcand);
+    this.groupsRestored = !!snap && applyGroups(this, snap, maxYear);
+    if (snap && !this.groupsRestored) {
+      for (i = 0; i < this.items.length; i++) { var vi = this.items[i]; if (vi.kind === 'movie' || vi.kind === 'series') vcand.push(titleMeta(vi, maxYear)); }
+    }
+    if (!this.groupsRestored) buildVariants(this, vcand);
     for (var ak in adultCount) if (adultCount.hasOwnProperty(ak) && this.byGroup[ak] && adultCount[ak] === this.byGroup[ak].length) this.adultGroups[ak] = 1;
   }
+
+  // The version groups in the saved form opts.groups takes (see applyGroups); null when there are none.
+  Catalog.prototype.variantSnapshot = function () {
+    if (!this.variantGroups) return null;
+    var list = [];
+    for (var gid in this.variants) {
+      var g = this.variants[gid], e = [gid, g[0].kind];
+      for (var i = 0; i < g.length; i++) e.push(g[i]._ord);
+      list.push(e);
+    }
+    return { v: VARIANT_V, pm: META_V, y: new Date().getFullYear() + 1, list: list };
+  };
 
   // Own channel numbers: map {channelId: number}. Channels keep their provider number otherwise, and
   // channel lists (all, and per category) follow the numbers. Sorting is stable by playlist position.
@@ -282,14 +329,20 @@
   // Every version of a title (itself included), in catalog order.
   Catalog.prototype.variantsOf = function (it) { return (it && it._g && this.variants[it._g]) || (it ? [it] : []); };
   // One entry per version group, the first one the list holds (lists are filtered before this, so a
-  // hidden version never stands in for the group).
-  Catalog.prototype.collapse = function (list) {
+  // hidden version never stands in for the group). prefer(groupId) -> item id (optional): the group's
+  // chosen version takes the group's place when the list holds it (final review F1).
+  Catalog.prototype.collapse = function (list, prefer) {
     if (!this.variantGroups) return list;
     var seen = Object.create(null), out = [];
     for (var i = 0; i < list.length; i++) {
-      var g = list[i]._g;
-      if (g) { if (seen[g]) continue; seen[g] = 1; }
-      out.push(list[i]);
+      var it = list[i], g = it._g;
+      if (g) {
+        var s = seen[g];
+        if (s) { if (s.want && it.id === s.want) { out[s.pos] = it; s.want = ''; } continue; }
+        var want = prefer ? prefer(g) : '';
+        seen[g] = { pos: out.length, want: want && want !== it.id ? want : '' };
+      }
+      out.push(it);
     }
     return out;
   };

@@ -265,3 +265,25 @@ test('load events: new play, preview, promotion, switch, retry', function () {
     'b:{"preview":false}', 'b:{"preview":false}']);
   e.stop();
 });
+
+// Final review (F3): a missed 'online' event must not block playback while navigator.onLine says online.
+test('F3 offline flag is not sticky: the platform check clears it, and the wait polls it', async function () {
+  var a = new FakeAdapter(), net = false, e = new P.Engine(a, Object.assign({}, fast, { offlineWaitMs: 5000, netPollMs: 20, isOnline: function () { return net; } }));
+  e.setOnline(false); // the 'offline' event; the 'online' event never comes
+  net = true;
+  e.play({ id: 'm', kind: 'movie', url: 'u1' });
+  assert.notStrictEqual(e.state, 'offline'); assert.strictEqual(a.loads.length, 1);
+  e.stop();
+  // Waiting, then the network returns without an event: the poll restarts the play.
+  var b = new FakeAdapter(); net = false;
+  var e2 = new P.Engine(b, Object.assign({}, fast, { offlineWaitMs: 5000, netPollMs: 20, isOnline: function () { return net; } }));
+  e2.setOnline(false);
+  e2.play({ id: 'm2', kind: 'movie', url: 'u2' });
+  assert.strictEqual(e2.state, 'offline'); assert.strictEqual(b.loads.length, 0);
+  await wait(50);
+  assert.strictEqual(e2.state, 'offline');
+  net = true;
+  await wait(60);
+  assert.notStrictEqual(e2.state, 'offline'); assert.strictEqual(b.loads.length, 1);
+  e2.stop(); assert.strictEqual(timerCount(e2), 0);
+});

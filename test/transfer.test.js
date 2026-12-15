@@ -420,3 +420,56 @@ test('R10-1 typing: every character of a code is on the code keyboard, and the h
   assert.strictEqual((await decodeP('ITVO' + code.slice(4))).err.code, 'version');
   done(a);
 });
+
+// Final review (SEC-1): a chain of clashes (imported channel i takes the number of channel i-1, every one
+// dropped back onto its provider number in turn) used to cost one full pass over every live channel per link.
+test('SEC-1 channel numbers: a 3000-link clash chain on 20k channels merges quickly and keeps numbers unique', function () {
+  var live = [], list = [], i, N = 20000, K = T.LIMITS.chnum;
+  for (i = 1; i <= N; i++) live.push({ id: 's:l:' + i, num: i });
+  for (i = 2; i <= K + 1; i++) list.push(['s:l:' + i, i - 1]);
+  var b = lib(), t0 = Date.now();
+  var r = T.merge(b, { chnum: list }, { parts: { chnum: true }, live: live });
+  var ms = Date.now() - t0;
+  assert.strictEqual(r.added.chnum, 0); assert.strictEqual(r.skipped.kept, K);
+  assert(ms < 500, 'merge took ' + ms + ' ms');
+  done(b);
+});
+
+// The worklist gives the same answer as the old repeat-until-stable passes (kept here as the reference).
+test('SEC-1 channel numbers: worklist merge equals the reference fixed point on random inputs', function () {
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function reference(dchnum, list, live) {
+    var d = { chnum: JSON.parse(JSON.stringify(dchnum)) }, cand = {}, order = [], prov = {}, i, id, kept = 0;
+    live.forEach(function (c) { var n = c._num0 !== undefined ? c._num0 : c.num; prov['k' + c.id] = n > 0 ? n : 0; });
+    list.forEach(function (e) { if (own(d.chnum, e[0]) || own(cand, 'k' + e[0])) { kept++; return; } cand['k' + e[0]] = e[1]; order.push(e[0]); });
+    for (var changed = true; changed;) {
+      changed = false;
+      var owners = {}, k;
+      var note = function (cid, n, isCand) { if (!n) return; var o = owners['n' + n] || (owners['n' + n] = { fixed: 0, cands: [] }); if (isCand) o.cands.push(cid); else o.fixed++; };
+      for (k in prov) if (own(prov, k)) { id = k.slice(1); if (!own(d.chnum, id) && !own(cand, k)) note(id, prov[k], false); }
+      for (k in d.chnum) if (own(d.chnum, k)) note(k, d.chnum[k], false);
+      for (i = 0; i < order.length; i++) if (own(cand, 'k' + order[i])) note(order[i], cand['k' + order[i]], true);
+      for (k in owners) if (own(owners, k)) {
+        var o = owners[k];
+        if (!o.cands.length || o.fixed + o.cands.length < 2) continue;
+        for (i = o.fixed ? 0 : 1; i < o.cands.length; i++) { delete cand['k' + o.cands[i]]; kept++; changed = true; }
+      }
+    }
+    for (i = 0; i < order.length; i++) if (own(cand, 'k' + order[i])) d.chnum[order[i]] = cand['k' + order[i]];
+    return { chnum: d.chnum, kept: kept };
+  }
+  var seed = 7;
+  function rnd(n) { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; }
+  for (var round = 0; round < 300; round++) {
+    var live = [], list = [], own0 = {}, i, n = 3 + rnd(30);
+    for (i = 0; i < n; i++) live.push({ id: 's:l:' + i, num: 1 + rnd(n) });
+    for (i = 0; i < rnd(5); i++) own0['s:l:' + rnd(n + 3)] = 1 + rnd(n + 4);
+    for (i = 0; i < rnd(2 * n); i++) list.push(['s:l:' + rnd(n + 5), 1 + rnd(n + 4)]);
+    var ref = reference(own0, list, live);
+    var b = lib(); b.data.chnum = JSON.parse(JSON.stringify(own0));
+    var r = T.merge(b, { chnum: list }, { parts: { chnum: true }, live: live });
+    assert.deepStrictEqual(b.data.chnum, ref.chnum, 'round ' + round);
+    assert.strictEqual(r.skipped.kept, ref.kept, 'round ' + round);
+    done(b);
+  }
+});

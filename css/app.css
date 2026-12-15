@@ -754,6 +754,7 @@ body.theme-contrast { color: #fff; }
 .theme-contrast .btn.focused, .theme-contrast .kb-key.focused, .theme-contrast .pin-key.focused, .theme-contrast .card-chip.focused { background-color: #000; color: #fff; border-color: #ffd400; box-shadow: 0 0 0 6px #ffd400; }
 .theme-contrast .card.focused .art { box-shadow: 0 0 0 6px #ffd400; }
 .theme-contrast .vrow.selected { box-shadow: inset 0 0 0 2px #8a8f99, inset 8px 0 0 #fff; }
+[dir=rtl] .theme-contrast .vrow.selected { box-shadow: inset 0 0 0 2px #8a8f99, inset -8px 0 0 #fff; } /* the marker on the leading edge in Arabic (final review RTL-1) */
 .theme-contrast .vrow.focused .cat-count, .theme-contrast .vrow.focused .chan-now, .theme-contrast .vrow.focused .set-note, .theme-contrast .vrow.focused .ep-meta { color: #fff; }
 .theme-contrast .hero-bg, .theme-contrast .detail-bg { opacity: .35; }
 .theme-contrast .key-ok, .theme-contrast .key-back { border-color: #fff; color: #fff; }

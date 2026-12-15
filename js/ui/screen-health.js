@@ -67,7 +67,7 @@
       onSelect: function (r) { if (r.action) r.action(); }
     });
 
-    function H() { return app.health || null; }
+    function H() { if (app.finishGuideStats) app.finishGuideStats(); return app.health || null; } // counts still pending are done now (TV-5)
     function ctx() {
       var caps = {};
       try { caps = ITV.caps.probe(); } catch (e) { caps = {}; }

@@ -184,15 +184,7 @@
     var L = app.lib, langBefore = L.pref('lang');
     var res = T.merge(L, x, { parts: sel, check: checker(app), kids: app.isKids(), live: app.catalog.kinds.live });
     if (res.added.chnum) app.catalog.renumber(L.data.chnum);
-    if (res.prefsChanged.length) {
-      if (app.applyTheme) app.applyTheme();
-      if (app.applyMotion) app.applyMotion();
-      if (app.applySpeech) app.applySpeech();
-      if (app.applyTextSize) app.applyTextSize();
-      if (app.applySubStyle) app.applySubStyle();
-      if (app.applyEngineOptions) app.applyEngineOptions();
-      ITV.dom.cleanTitles = !!L.pref('cleanTitles');
-    }
+    if (res.prefsChanged.length) app.applyPrefs();
     app.refreshScreens();
     if (done) done();
     var lines = [], added = countsText(res.added, sel);

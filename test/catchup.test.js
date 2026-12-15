@@ -96,3 +96,19 @@ test('M3U parser: catchup attributes, header defaults, timeshift, correction', f
   var plain = M3U.parse('#EXTM3U\n#EXTINF:-1,Plain\nhttp://h.example/p.ts\n')[0];
   assert.strictEqual(plain.catchup, ''); assert.strictEqual(C.info(plain), null);
 });
+
+// Final review (TV-3): entries without any catch-up attribute skip those lookups; the result must not change.
+test('M3U parser: entries without catch-up attributes keep the header defaults; any case still read', function () {
+  var text = '#EXTM3U catchup="shift" catchup-days="3" catchup-correction="1.5" catchup-source="?s={utc}"\n' +
+    '#EXTINF:-1 tvg-id="a" group-title="G",Plain\nhttp://h/1.ts\n' +
+    '#EXTINF:-1 CATCHUP-DAYS="0" group-title="G",Off by its own zero\nhttp://h/2.ts\n' +
+    '#EXTINF:-1 TimeShift="2",Shift\nhttp://h/3.ts\n' +
+    '#EXTINF:-1 tvg-rec="5",Rec\nhttp://h/4.ts\n';
+  var c = M3U.parseFull(text).channels;
+  assert.deepStrictEqual([c[0].catchup, c[0].catchupDays, c[0].catchupCorrection, c[0].catchupSource, c[0].timeshift], ['shift', 3, 1.5, '?s={utc}', 0]);
+  assert.strictEqual(c[1].catchupDays, 0);
+  assert.strictEqual(c[2].timeshift, 2);
+  assert.strictEqual(c[3].catchupDays, 5);
+  var none = M3U.parseFull('#EXTM3U\n#EXTINF:-1 tvg-id="x",X\nhttp://h/x.ts\n').channels[0];
+  assert.deepStrictEqual([none.catchup, none.catchupDays, none.catchupCorrection, none.catchupSource, none.timeshift], ['', 0, 0, '', 0]);
+});

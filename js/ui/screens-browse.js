@@ -305,7 +305,7 @@
     for (var i = 0; i < list.length && out.length < n; i++) {
       var it = list[i];
       if (ITV.catalog.isHidden(it, h)) continue;
-      if (it._g) { if (seen[it._g]) continue; seen[it._g] = 1; }
+      if (it._g) { if (seen[it._g]) continue; seen[it._g] = 1; it = app.versionFor(it); } // the group's chosen version (F1)
       out.push(it);
     }
     return out;
@@ -618,7 +618,10 @@
     };
     job.timer = setTimeout(step, 300);
   }
-  function progCard(e) { return { id: e.ch.id, kind: 'live', title: e.prog.title, logo: e.ch.logo, num: e.ch.num, group: e.ch.group, _ch: e.ch, _prog: e.prog, _sport: e.sport }; }
+  // Final review (F2/UX-1): one channel can have several programmes in a row, and Rows keeps focus by id, so
+  // each programme card has its own id (channel actions use _ch, never the card's id).
+  function progId(ch, prog) { return ch.id + '@' + prog.start; }
+  function progCard(e) { return { id: progId(e.ch, e.prog), kind: 'live', title: e.prog.title, logo: e.ch.logo, num: e.ch.num, group: e.ch.group, _ch: e.ch, _prog: e.prog, _sport: e.sport }; }
   function sportName(id) { return t('sport.' + id); }
   function sportsRows(app, params, rebuild) {
     if (!app.guide || app.guide.isEmpty()) return [];
@@ -736,7 +739,7 @@
     function baseList(g) { return !g ? [] : g.all ? visibleAll() : app.catalog.inGroup(kind, g.name, app.hidden()); }
     function shownList(g) {
       if (!g) return [];
-      var f = function (list) { return app.collapse(CAT.filter(CAT.sort(list, sort), filt)); };
+      var f = function (list) { return app.collapse(CAT.filter(CAT.sort(list, sort), filt), sort === 'quality'); };
       if (!g.all) return f(baseList(g));
       // The whole "All" list is reused until the catalog, hidden set, sort or filters change.
       var key = JSON.stringify(app.hidden()) + '|' + sort + '|' + JSON.stringify(filt);
@@ -898,7 +901,7 @@
     app.guide.search(q, now, now + 24 * 3600000, 80).forEach(function (r) {
       var ch = map[r.key];
       if (!ch || out.length >= 30) return;
-      out.push({ id: ch.id, kind: 'live', title: r.prog.title, logo: ch.logo, num: ch.num, _ch: ch, _prog: r.prog });
+      out.push({ id: progId(ch, r.prog), kind: 'live', title: r.prog.title, logo: ch.logo, num: ch.num, _ch: ch, _prog: r.prog });
     });
     return out;
   }

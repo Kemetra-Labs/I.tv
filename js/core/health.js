@@ -234,22 +234,35 @@
 
   // Guide statistics: programmes, guide channels with programmes, and how many catalog channels
   // that have an epg id (tvg-id / epg_channel_id) found guide data. Pure; O(channels).
-  function guideStats(guide, catalog) {
-    var out = { programmes: 0, channels: 0, withEpgId: 0, matched: 0, byName: 0 };
-    var progs = (guide && guide.programmes) || {};
-    for (var k in progs) if (has(progs, k) && progs[k] && progs[k].length) { out.channels++; out.programmes += progs[k].length; }
-    var live = (catalog && catalog.kinds && catalog.kinds.live) || [];
-    for (var i = 0; i < live.length; i++) {
-      var ch = live[i], hit = guide && guide.resolve ? guide.resolve(ch) : '';
+  // Final review (TV-5): the first sweep resolves every live channel against the guide, which is slow on a TV
+  // right after a load; the app runs it in idle slices (GuideStatsJob.step(n): n channels per call, true when
+  // done) and only the Health Center waits for it.
+  function GuideStatsJob(guide, catalog) {
+    this.guide = guide; this.live = (catalog && catalog.kinds && catalog.kinds.live) || []; this.i = -1;
+    this.out = { programmes: 0, channels: 0, withEpgId: 0, matched: 0, byName: 0 };
+  }
+  GuideStatsJob.prototype.step = function (n) {
+    var out = this.out, guide = this.guide, live = this.live;
+    if (this.i < 0) {
+      var progs = (guide && guide.programmes) || {};
+      for (var k in progs) if (has(progs, k) && progs[k] && progs[k].length) { out.channels++; out.programmes += progs[k].length; }
+      this.i = 0;
+    }
+    for (var end = Math.min(live.length, this.i + (n || 0)); this.i < end; this.i++) {
+      var ch = live[this.i], hit = guide && guide.resolve ? guide.resolve(ch) : '';
       if (ch.epgId) { out.withEpgId++; if (hit) out.matched++; }
       else if (hit) out.byName++;
     }
-    return out;
-  }
-  // info: {ok, error, fromCache, urls, gzRead, gzSkipped} from ITV.sources.loadEpg; stats from guideStats.
+    return this.i >= live.length;
+  };
+  GuideStatsJob.prototype.result = function () { return this.out; };
+  function guideStats(guide, catalog) { var j = new GuideStatsJob(guide, catalog); j.step(Infinity); return j.result(); }
+  // info: {ok, error, fromCache, urls, gzRead, gzSkipped} from ITV.sources.loadEpg; stats from guideStats
+  // (null: not counted yet, the last counts stay until guideStatsDone gives this guide's).
   P.guideResult = function (info, stats) {
-    info = info || {}; stats = stats || {};
+    info = info || {};
     var prev = this.d.guide || {}, t = this.now();
+    stats = stats || prev;
     var g = {
       at: info.ok && !info.fromCache ? t : (info.ok && info.updated ? int(info.updated) : int(prev.at)), tried: t, ok: !!info.ok,
       error: info.ok ? '' : code(info.error) || 'other', fromCache: !!info.fromCache,
@@ -260,6 +273,14 @@
     };
     this.d.guide = g;
     if (!g.ok) this._event({ type: 'guide', cls: g.error });
+    this._save();
+  };
+
+  // The guide statistics of the guide guideResult recorded, once counted (TV-5).
+  P.guideStatsDone = function (stats) {
+    var g = this.d.guide;
+    if (!g || !stats) return;
+    g.programmes = int(stats.programmes); g.channels = int(stats.channels); g.withEpgId = int(stats.withEpgId); g.matched = int(stats.matched); g.byName = int(stats.byName);
     this._save();
   };
 
@@ -470,7 +491,7 @@
   ['sourceAttempt', 'sourceResult', 'catalogCounts', 'guideResult', 'diag', 'buffering', 'started', 'timing', 'cacheUsage', 'clear', 'close', 'flush', 'summary', 'problems', 'report']
     .forEach(function (m) { P[m] = guard(P[m]); });
 
-  var api = { Health: Health, StartTracker: StartTracker, clean: clean, sanitize: sanitize, sanitizeDeep: sanitizeDeep, guideStats: guideStats, median: median,
+  var api = { Health: Health, StartTracker: StartTracker, clean: clean, sanitize: sanitize, sanitizeDeep: sanitizeDeep, guideStats: guideStats, GuideStatsJob: GuideStatsJob, median: median,
     localBytes: localBytes, approxBytes: approxBytes, estimate: estimate, LIMITS: LIMITS, KEY: KEY, AUTH_ERRORS: AUTH_ERRORS, PLAY_CLASSES: PLAY_CLASSES };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.health = api; }

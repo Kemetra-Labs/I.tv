@@ -95,8 +95,9 @@
     var lib = o.lib;
     if (lib) {
       var badges = h('div', 'badges');
-      if (lib.isFavorite(item.id)) badges.appendChild(h('span', 'badge fav', '★'));
-      if (lib.isWatched && lib.isWatched(item.id)) badges.appendChild(h('span', 'badge done', '✓'));
+      var bid = (item._ch || item).id; // a programme card shows its channel's star
+      if (lib.isFavorite(bid)) badges.appendChild(h('span', 'badge fav', '★'));
+      if (lib.isWatched && lib.isWatched(bid)) badges.appendChild(h('span', 'badge done', '✓'));
       if (badges.firstChild) el.appendChild(badges);
     }
     if (item.kind === 'live' && item.num) el.appendChild(h('div', 'card-num', String(item.num)));

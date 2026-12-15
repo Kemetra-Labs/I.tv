@@ -338,7 +338,12 @@
         out.push({ label: t('set.import'), action: function () { guard(function () {
           var code = root.prompt ? root.prompt(t('set.importPrompt'), '') : null;
           if (!code) return;
-          try { L.importPrefs(code); app.toast(t('set.importOk')); refill(); } catch (e) { app.toast(t('set.importBad')); }
+          var langBefore = L.pref('lang');
+          try { L.importPrefs(code); } catch (e) { app.toast(t('set.importBad')); return; }
+          // Final review (F4): the restored settings and hidden categories take effect now, not after a restart.
+          if ((L.pref('lang') || '') !== (langBefore || '')) { setLanguage(app, L.pref('lang')); return; }
+          app.applyPrefs(); app.refreshScreens();
+          app.toast(t('set.importOk')); refill();
         }); } });
         out.push({ label: t('set.reset'), action: function () { guard(function () {
           UI.confirm(t('set.resetConfirm'), function () {
@@ -349,8 +354,8 @@
           }, t('common.remove'), { safe: true });
         }); } });
         // Round 10 (last, so the rows above keep their places): transfer codes between the owner's TVs and profiles.
-        out.push({ id: 'xferOut', label: t('set.xferOut'), note: t('set.xferOutHint'), action: function () { ITV.transferUI.exportMenu(app); } });
-        out.push({ id: 'xferIn', label: t('set.xferIn'), note: t('set.xferInHint', { p: app.profileName(app.profile) }), action: function () { ITV.transferUI.importFlow(app, refill); } });
+        out.push({ id: 'xferOut', label: t('set.xferOut'), note: t('set.xferOutHint'), action: function () { app.need('transfer', function (err) { if (!err) ITV.transferUI.exportMenu(app); }); } });
+        out.push({ id: 'xferIn', label: t('set.xferIn'), note: t('set.xferInHint', { p: app.profileName(app.profile) }), action: function () { app.need('transfer', function (err) { if (!err) ITV.transferUI.importFlow(app, refill); }); } });
       } else if (sec === 'health') {
         // The Health Center is its own screen; this row says whether anything needs a look.
         var probs = [];
@@ -409,7 +414,8 @@
           if (!ITV.tmdb.keyType(key)) { app.toast(t('set.tmdbKeyBad')); return; }
           app.setTmdbConf({ on: true, key: key }); app.toast(t('set.tmdbKeySaved')); refill();
         };
-        var enter = function () { UI.prompt({ title: t('set.tmdbKey'), note: t('set.tmdbKeyNote'), layout: 'key', layouts: ['key'], caps: true, maxLen: 400, onDone: save }); };
+        // A Latin key: the keyboard is not mirrored in Arabic (final review RTL-2, as transfer codes).
+        var enter = function () { UI.prompt({ title: t('set.tmdbKey'), note: t('set.tmdbKeyNote'), layout: 'key', layouts: ['key'], caps: true, ltr: true, maxLen: 400, onDone: save }); };
         if (!tc.key) { enter(); return; }
         UI.menu({ title: t('set.tmdbKey'), items: [{ label: t('set.tmdbKey'), value: 'edit' }, { label: t('set.tmdbKeyRemove'), value: 'remove' }],
           onPick: function (it) {

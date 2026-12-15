@@ -275,3 +275,24 @@ test('started(ms, kind, false) records latency without a play; close() stops all
     assert.strictEqual(st2.get(H.KEY, null), null);
   });
 });
+
+// Final review (TV-5): the counts are worked out in slices; a guide result without them keeps the last counts.
+test('guide statistics in slices, recorded after the guide result', function () {
+  var items = [];
+  for (var i = 1; i <= 10; i++) items.push({ id: 's:l:' + i, sourceId: 's', kind: 'live', title: 'Ch ' + i, group: 'G', epgId: i <= 8 ? 'e' + i : '' });
+  var cat = new CAT.Catalog(items);
+  var progs = {}; for (i = 1; i <= 4; i++) progs['e' + i] = [{ start: 1, stop: 2, title: 'x' }];
+  progs.n9 = [{ start: 1, stop: 2, title: 'y' }];
+  var g = new XMLTV.Guide({ channels: { n9: { name: 'Ch 9' } }, programmes: progs });
+  var j = new H.GuideStatsJob(g, cat), steps = 0;
+  while (!j.step(3)) steps++;
+  assert.strictEqual(steps, 3);
+  assert.deepStrictEqual(j.result(), H.guideStats(g, cat));
+  var h = new H.Health(store(), { now: clock(), writeDelayMs: 0 });
+  h.guideResult({ ok: true, urls: 1 }, { programmes: 7, channels: 2, withEpgId: 3, matched: 1, byName: 0 });
+  h.guideResult({ ok: true, urls: 1 }, null);
+  assert.strictEqual(h.summary().guide.programmes, 7); // not counted yet: the last counts stay
+  h.guideStatsDone(j.result());
+  var s = h.summary().guide;
+  assert.deepStrictEqual([s.programmes, s.channels, s.withEpgId, s.matched, s.byName], [5, 5, 8, 4, 1]);
+});

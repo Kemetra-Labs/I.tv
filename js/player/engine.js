@@ -47,13 +47,14 @@
     backoffBaseMs: 1000,
     backoffCapMs: 15000,
     progressEveryMs: 15000,  // how often onProgress fires while playing (persisted by the caller)
-    offlineWaitMs: 120000    // longest total wait for the network to come back, per play
+    offlineWaitMs: 120000,   // longest total wait for the network to come back, per play
+    netPollMs: 3000          // while waiting: how often navigator.onLine is asked again (a missed 'online' event)
   };
   // [min, max, integer?] for every numeric option: bad values (NaN, strings, negatives, huge numbers
   // from a hand-edited backup) are clamped or replaced by the default, never passed to setTimeout.
   var LIMITS = {
     startTimeoutMs: [1, 300000], stallTimeoutMs: [1, 300000], liveRetries: [0, 20, 1], vodRetries: [0, 10, 1],
-    backoffBaseMs: [0, 60000], backoffCapMs: [0, 120000], progressEveryMs: [0, 600000], offlineWaitMs: [0, 900000]
+    backoffBaseMs: [0, 60000], backoffCapMs: [0, 120000], progressEveryMs: [0, 600000], offlineWaitMs: [0, 900000], netPollMs: [10, 60000]
   };
   function validate(base, opts) {
     var out = U.extend({}, base);
@@ -117,9 +118,15 @@
   // Change options at runtime (Settings > Playback). Validated like the constructor's.
   Engine.prototype.setOptions = function (opts) { this.o = validate(this.o, opts); return this.o; };
   Engine.prototype.maxRetries = function () { return this.live ? this.o.liveRetries : this.o.vodRetries; };
+  // Final review (F3): the 'offline' flag comes from the window events, and a TV can miss the 'online'
+  // event (Wi-Fi back while the app was suspended or hidden). When the platform check (navigator.onLine)
+  // says online, that wins and clears the flag, so one missed event cannot block every later play.
   Engine.prototype._isOnline = function () {
-    if (!this.online) return false;
-    try { return this.o.isOnline ? this.o.isOnline() !== false : true; } catch (e) { return true; }
+    if (!this.o.isOnline) return this.online;
+    var on;
+    try { on = this.o.isOnline() !== false; } catch (e) { on = true; }
+    if (on && !this.online) this.online = true;
+    return on;
   };
   Engine.prototype.sourceInfo = function () { return { index: this.urlIdx + 1, count: this.urls.length }; };
   Engine.prototype.format = function () { return formatOf(this.urls[this.urlIdx]); };
@@ -344,6 +351,15 @@
       self._diag(ERR.OFFLINE, {}, 'fail');
       self._fail(ERR.OFFLINE);
     });
+    // Ask the platform again now and then: the 'online' event may never come (F3).
+    if (this.o.isOnline) {
+      var poll = function () {
+        if (self.state !== 'offline') return;
+        if (self._isOnline()) { self.setOnline(true); return; }
+        self._timer('netpoll', self.o.netPollMs, poll);
+      };
+      this._timer('netpoll', this.o.netPollMs, poll);
+    }
   };
 
   // Called by the app from the platform's online/offline events.

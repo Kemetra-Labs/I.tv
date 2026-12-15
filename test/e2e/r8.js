@@ -62,6 +62,9 @@ const SECRETS = ['/u/p/', 'localhost:8099', '127.0.0.1', ':8099', 'r8user', 'r8s
   check('catalogLoaded', await until(() => ITV.app.catalog.count() === 5 && !ITV.app.loading && !!ITV.app.guideAt, null, 10000));
 
   /* 1. Compressed guide read (DecompressionStream in desktop Chromium) */
+  // Final review (TV-5): the match counts are worked out in idle slices after the guide load (the Health Center
+  // finishes them at once when opened): wait for the idle job here, the counts checked are the same.
+  r.guideStatsIdle = await until(() => { const g = ITV.app.health.summary().guide; return !!(g && g.programmes > 0); }, null, 10000);
   r.guide = await ev(() => ITV.app.health.summary().guide);
   check('gzGuideRead', r.guide && r.guide.gzRead === 1 && r.guide.gzSkipped === 0 && r.guide.programmes > 0);
   check('guideMatchCounts', r.guide && r.guide.withEpgId === 3 && r.guide.matched === 2);

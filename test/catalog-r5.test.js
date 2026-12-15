@@ -187,3 +187,45 @@ test('facets: a group of versions counts once per value', function () {
   ['Action', 'Crime'].forEach(function (g) { assert.strictEqual(c.collapse(CAT.filter(c.kinds.movie, { genre: g })).length, count('genre', g)); });
   assert.strictEqual(c.collapse(CAT.filter(c.kinds.movie, { res: 4 })).length, count('res', 4));
 });
+
+// Final review (F1): a group card is the group's chosen version (the one the viewer played) when the list holds it.
+test('versions: collapse puts the chosen version in the group card, only when the list holds it', function () {
+  var c = new CAT.Catalog([mv('a', 'Inception (2010) 4K'), mv('b', 'AR: Inception (2010) FHD'), mv('d', 'Dune'), mv('c', 'Inception 2010')]);
+  var pick = function (want) { return function (g) { return g === c.get('a')._g ? want : ''; }; };
+  var ids = function (l) { return l.map(function (x) { return x.id; }); };
+  assert.deepStrictEqual(ids(c.collapse(c.kinds.movie, pick('c'))), ['c', 'd']); // takes the first card's place
+  assert.deepStrictEqual(ids(c.collapse(c.kinds.movie, pick('a'))), ['a', 'd']);
+  assert.deepStrictEqual(ids(c.collapse(c.kinds.movie, pick(''))), ['a', 'd']);
+  assert.deepStrictEqual(ids(c.collapse([c.get('a'), c.get('d')], pick('b'))), ['a', 'd']); // a filtered list without it
+  assert.deepStrictEqual(ids(c.collapse(c.kinds.movie)), ['a', 'd']);
+});
+
+// Final review (TV-2): saved version groups make a restart skip the grouping pass, with the same result.
+test('versions: a saved group snapshot gives the same groups; a snapshot that does not fit is ignored', function () {
+  function list() {
+    return [mv('a', 'Inception (2010) 4K'), mv('b', 'AR: Inception (2010) FHD'), mv('d', 'Dune'), mv('c', 'Inception 2010'),
+      { id: 's1', kind: 'series', title: 'Show (2001)', group: 'S' }, { id: 's2', kind: 'series', title: 'Show (2001) HD', group: 'S' },
+      mv('l', 'Le Fabuleux Destin (2001)', { tmdb: '194' }), mv('m', 'Amelie FHD', { tmdb: '194' })];
+  }
+  function shape(c) { return { g: c.items.map(function (x) { return x.id + '=' + (x._g || ''); }), v: Object.keys(c.variants).map(function (k) { return k + ':' + c.variants[k].map(function (x) { return x.id; }).join(); }), n: [c.variantGroups, c.variantExtra] }; }
+  var full = new CAT.Catalog(CAT.serialize(list()));
+  var snap = JSON.parse(JSON.stringify(full.variantSnapshot()));
+  assert.strictEqual(snap.list.length, 3);
+  var again = new CAT.Catalog(CAT.serialize(list()), { groups: snap });
+  assert.strictEqual(again.groupsRestored, true);
+  assert.deepStrictEqual(shape(again), shape(full));
+  assert.strictEqual(again.get('a')._q, 4); // title metadata is still there
+  // Does not fit: another item set, other versions, malformed data -> rebuilt, same as a full build.
+  var other = list().slice(0, 4);
+  var bad = [snap, { v: 99, pm: snap.pm, y: snap.y, list: snap.list }, { v: snap.v, pm: snap.pm, y: snap.y - 1, list: snap.list },
+    { v: snap.v, pm: snap.pm, y: snap.y, list: [['vX', 'movie', 0, 99]] }, { v: snap.v, pm: snap.pm, y: snap.y, list: [['vX', 'live', 0, 1]] },
+    { v: snap.v, pm: snap.pm, y: snap.y, list: [['vX', 'movie', 0, 1], ['vY', 'movie', 1, 2]] }, { v: snap.v, pm: snap.pm, y: snap.y, list: 'x' }, 'junk'];
+  bad.forEach(function (s, i) {
+    var items = i === 0 ? other : list();
+    var c = new CAT.Catalog(CAT.serialize(items), { groups: s });
+    if (i === 0) { assert.strictEqual(c.groupsRestored, false); assert.deepStrictEqual(shape(c), shape(new CAT.Catalog(CAT.serialize(other)))); return; }
+    assert.strictEqual(c.groupsRestored, false, 'snapshot ' + i);
+    assert.deepStrictEqual(shape(c), shape(full), 'snapshot ' + i);
+  });
+  assert.strictEqual(new CAT.Catalog([mv('d', 'Dune')]).variantSnapshot(), null);
+});

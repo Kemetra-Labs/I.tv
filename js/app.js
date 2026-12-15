@@ -127,6 +127,34 @@
 
   app.top = function () { return app.stack[app.stack.length - 1] || null; };
 
+  /* Rarely used modules load on first use (final review TV-6: less script to parse on every start, which
+     is slow on Chromium 38/47). Each script is a plain <script> added in order; no build step. Health
+     recording (js/core/health.js) stays in index.html: it runs from the start. */
+  var LAZY = { transfer: ['js/core/transfer.js', 'js/ui/screen-transfer.js'], health: ['js/ui/screen-health.js'] };
+  var lazyState = {};
+  // need(name, cb(err)): cb runs once the module's scripts ran (at once when they already have).
+  app.need = function (name, cb) {
+    var st = lazyState[name];
+    if (st === 'ok') { cb(null); return; }
+    if (st && st.length) { st.push(cb); return; }
+    if (!LAZY[name]) { cb(new Error('unknown module')); return; }
+    var waiting = lazyState[name] = [cb], files = LAZY[name], i = 0;
+    var finish = function (err) {
+      lazyState[name] = err ? null : 'ok'; // a failed load may be tried again
+      if (err) app.toast(t('common.loadFailed'));
+      for (var k = 0; k < waiting.length; k++) waiting[k](err);
+    };
+    (function next() {
+      if (i >= files.length) { finish(null); return; }
+      var el = document.createElement('script');
+      el.src = files[i++];
+      el.onload = next;
+      el.onerror = function () { finish(new Error('load')); };
+      document.body.appendChild(el);
+    })();
+  };
+  function lazyFor(screenName) { return !ITV.screens[screenName] && LAZY.hasOwnProperty(screenName) ? screenName : ''; }
+
   function screen(name) {
     if (!app.screens[name]) {
       var s = ITV.screens[name](app);
@@ -158,6 +186,8 @@
       app.requirePin(function () { app.go('settings', U.extend(U.extend({}, params || {}), { pinned: true })); });
       return;
     }
+    var lz = lazyFor(name);
+    if (lz) { app.need(lz, function (err) { if (!err) app.go(name, params); }); return; }
     var s = screen(name);
     var prev = app.top();
     if (s.root && !(params && params.overlay)) app.stack = [];
@@ -253,6 +283,7 @@
     }
     var startAt = opts.startAt != null ? opts.startAt : (opts.restart ? 0 : app.lib.resumePosition(item.id));
     app.lib.addHistory(item);
+    app.notePlayedVersion(item);
     app.go('player', { item: item, startAt: startAt, urls: opts.urls, catchup: opts.catchup });
   };
 
@@ -289,8 +320,20 @@
     var v = app.catalog.get(id);
     return v && v._g === item._g && !app.isBlocked(v) ? v : item;
   };
-  // Grids and rows: one card per group (after hidden titles are filtered out).
-  app.collapse = function (list) { return app.catalog.collapse(list); };
+  // Final review (F1): playing a version (from a filtered grid, Favorites, My List, a collection, Continue
+  // Watching) remembers it for its group, like the Versions menu, so the group card shows its progress.
+  app.notePlayedVersion = function (item) {
+    if (!item) return;
+    var it = item.kind === 'episode' && item.seriesId ? app.catalog.get(item.seriesId) : item;
+    if (it && it._g && (it.kind === 'movie' || it.kind === 'series')) app.lib.playedVersion(it._g, it.id);
+  };
+  // Grids and rows: one card per group (after hidden titles are filtered out). The card is the group's
+  // chosen version when the list holds it (so a filtered grid never shows a version outside its filter);
+  // firstOnly: the list's own first version (a list sorted by quality shows the best one, as sorted).
+  app.collapse = function (list, firstOnly) {
+    var lib = app.lib;
+    return app.catalog.collapse(list, firstOnly ? null : function (g) { return lib.versionFor(g); });
+  };
 
   /* TMDB metadata (round 5): optional, off by default, the user's own key, kept on this TV only
      ('tmdb' in the store, outside every profile and outside the settings backup code). */
@@ -421,6 +464,10 @@
     var step = function () {
       var j = altsJob;
       if (!j || j.cat !== c || app.catalog !== c || altsCat === c) return;
+      // Final review (TV-4): not under the full-screen player (a channel starting is where every ms counts),
+      // like the search index, recommendations and Sports; getAlts() still finishes it at once when needed.
+      var top = app.top();
+      if (top && top.name === 'player') { altsTimer = setTimeout(step, 10000); return; }
       var t0 = Date.now(), done = false;
       while (!done && Date.now() - t0 < ALT_SLICE_MS) done = j.job.step(ALT_SLICE_UNITS);
       var took = Date.now() - t0;
@@ -732,11 +779,23 @@
   function saveSources() { app.store.set('sources', app.sources); }
   app.saveSources = saveSources;
 
-  function buildCatalog(items) {
+  // Final review (TV-2): the version groups of a full load are saved ('vgroups') with the saved copies
+  // they come from (each source's snapshot time and count), so a start from those copies skips grouping.
+  function groupsSig(res) {
+    var parts = [String(res.items.length)];
+    if (!app.sources.length) return '';
+    for (var i = 0; i < app.sources.length; i++) {
+      var st = res.status[app.sources[i].id];
+      if (!st || !st.snapTs) return '';
+      parts.push(app.sources[i].id + ':' + st.snapTs + ':' + st.count);
+    }
+    return parts.join('|');
+  }
+  function buildCatalog(items, groups) {
     var t0 = Date.now(), old = app.catalog, loaded = [];
     // Keep series episode lists that were loaded on demand (Xtream) across a refresh.
     if (old && old.kinds) old.kinds.series.forEach(function (sr) { if (sr._details && sr.seasons && sr._sig) loaded.push(sr); });
-    app.catalog = new ITV.catalog.Catalog(items);
+    app.catalog = new ITV.catalog.Catalog(items, groups ? { groups: groups } : null);
     loaded.forEach(function (sr) {
       var cur = app.catalog.get(sr.id), src = cur && app.sourceOf(cur);
       // Only while the source's server and login are unchanged: the episode URLs embed them.
@@ -749,7 +808,8 @@
     // Round 7: guide matches are remembered per channel list; channels that are the same station
     // (alternatives) are worked out shortly after, off the start-up path (app.getAlts).
     if (app.guide && app.guide.clearMemo) app.guide.clearMemo();
-    app.perf = { catalogMs: Date.now() - t0, items: app.catalog.count() };
+    app.perf = { catalogMs: Date.now() - t0, items: app.catalog.count(), groupsRestored: !!app.catalog.groupsRestored };
+    if (app.catalog.groupsRestored) app.groupsRestores = (app.groupsRestores || 0) + 1; // starts that reused the saved version groups (TV-2)
     prepareAlts();
     migrateV1();
     prepareSearch();
@@ -788,6 +848,13 @@
         if (!opts.quiet) app.toast(t('toast.moreLoading'), 4000);
       } : null
     }, function (err, res) {
+      var sig = groupsSig(res);
+      // A start from the saved copies: read the saved version groups first (a full load groups afresh).
+      if (sig && opts.cacheOnly) app.cache.get('vgroups', function (e, snap) { var hit = !!(snap && snap.sig === sig); finish(res, hit ? snap.groups : null, hit ? '' : sig); });
+      else finish(res, null, sig);
+    });
+    // saveSig: save this build's version groups under it (empty: they are saved already).
+    function finish(res, groups, saveSig) {
       app.loading = false;
       app.busy(false);
       var loadMs = Date.now() - loadStart;
@@ -796,7 +863,8 @@
       var now = Date.now();
       app.sources.forEach(function (s) { var st = res.status[s.id]; if (st && st.ok) s.lastRefresh = now; });
       saveSources();
-      buildCatalog(res.items);
+      buildCatalog(res.items, groups);
+      if (saveSig) app.cache.set('vgroups', { sig: saveSig, groups: app.catalog.variantSnapshot() });
       // Reading the saved catalog vs a full network refresh; the build itself is timed separately.
       hz('timing', opts.cacheOnly ? 'cacheRestore' : 'networkLoad', loadMs);
       hz('timing', 'catalogBuild', app.perf.catalogMs);
@@ -808,11 +876,39 @@
       setTimeout(maybeTips, 600);
       var next = app.pendingRefresh;
       if (next) { app.pendingRefresh = null; app.refresh(next.opts, next.done); }
-    });
+    }
   };
 
   // After adding a source: Home, unless the viewer already moved on (a first load opens early).
   app.goHomeFromSetup = function () { var tp = app.top(); if (!tp || tp.name === 'welcome' || tp.name === 'source') app.go('home'); };
+
+  // Health Center guide statistics (TV-5): every live channel is resolved against the guide, in 8 ms slices
+  // after a quiet moment, never under the full-screen player; the Health Center finishes it when opened.
+  var gsJob = null, gsTimer = null;
+  function prepareGuideStats(guide) {
+    clearTimeout(gsTimer); gsJob = null;
+    if (!app.health || !ITV.health.GuideStatsJob) return;
+    var j = gsJob = { guide: guide, cat: app.catalog, job: new ITV.health.GuideStatsJob(guide, app.catalog) };
+    var step = function () {
+      if (gsJob !== j) return;
+      if (app.guide !== j.guide || app.catalog !== j.cat) { gsJob = null; return; } // a newer load counts again
+      var top = app.top();
+      if (top && top.name === 'player') { gsTimer = setTimeout(step, 10000); return; }
+      var t0 = Date.now(), done = false;
+      while (!done && Date.now() - t0 < 8) done = j.job.step(50);
+      if (!done) { gsTimer = setTimeout(step, 30); return; }
+      gsJob = null;
+      hz('guideStatsDone', j.job.result());
+    };
+    gsTimer = setTimeout(step, 2500);
+  }
+  app.finishGuideStats = function () {
+    var j = gsJob;
+    if (!j) return;
+    clearTimeout(gsTimer); gsJob = null;
+    if (app.guide !== j.guide || app.catalog !== j.cat) return;
+    try { j.job.step(Infinity); hz('guideStatsDone', j.job.result()); } catch (e) { /* diagnostics never break the app */ }
+  };
 
   // force: ignore the saved copy's age (Refresh guide / Refresh now); the saved copy stays the fallback.
   function loadGuide(urls, cacheFirst, force) {
@@ -830,9 +926,9 @@
         // (round 7 fix: it counted as fresh, so a day-old saved guide waited another 12 h for upkeep).
         if (!err) app.guideAt = fromCache && info && info.updated ? info.updated : Date.now();
         if (!fromCache) hz('timing', 'guideLoad', Date.now() - g0);
-        var gs = null;
-        try { if (app.health) gs = ITV.health.guideStats(guide, app.catalog); } catch (e) { gs = null; }
-        hz('guideResult', info || { ok: !err, error: err && err.code }, gs);
+        // Final review (TV-5): the match counts are worked out in idle slices (prepareGuideStats), not here.
+        hz('guideResult', info || { ok: !err, error: err && err.code }, null);
+        prepareGuideStats(guide);
         refreshScreens(true);
       }
     });
@@ -994,6 +1090,12 @@
 
   /* ---------------- comfort: text size, screensaver, "Still watching?", remote tips ---------------- */
   app.lastInput = Date.now();
+  // Final review (F4): after settings arrive from outside (a settings backup code, a transfer code), make
+  // every stored setting take effect now, as the individual Settings rows do.
+  app.applyPrefs = function () {
+    app.applyTheme(); app.applyMotion(); app.applySpeech(); app.applyTextSize(); app.applySubStyle(); app.applyEngineOptions();
+    ITV.dom.cleanTitles = !!app.lib.pref('cleanTitles');
+  };
   app.applyTextSize = function () {
     document.body.className = document.body.className.replace(/ ?\btext-large\b/g, '') + (app.lib.pref('textSize') === 'large' ? ' text-large' : '');
   };
@@ -1216,6 +1318,8 @@
       app.lib.flush();
       hz('flush');
     }, function () {
+      // Final review (F3): the 'online' event may have been missed while the app was hidden: resync.
+      app.engine.setOnline(P.online());
       var cur = app.top();
       // Restore only a title that still exists (a catch-up or timeshift item has its channel instead).
       if (cur && cur.name === 'player' && !app.engine.restore(function (it) { return !!(it && it.url && (app.catalog.get(it.id) || (it.catchupOf && app.catalog.get(it.catchupOf)) || it.kind === 'episode')); }) &&

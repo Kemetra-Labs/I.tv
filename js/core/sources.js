@@ -188,7 +188,7 @@
 
   /*
    * loadAll(sources, cache, opts, cb): network first, cached copy if the network fails.
-   * cb(null, {items, epgUrls, status: {sourceId: {ok, error, fromCache, count, info}}})
+   * cb(null, {items, epgUrls, status: {sourceId: {ok, error, fromCache, count, info, snapTs}}})
    */
   function loadAll(sources, cache, opts, cb) {
     opts = opts || {};
@@ -204,7 +204,7 @@
           if (snap && snap.items) {
             out.items = out.items.concat(snap.items);
             if (snap.epgUrl) out.epgUrls.push(snap.epgUrl);
-            st.count = snap.items.length; st.cachedAt = snap.ts;
+            st.count = snap.items.length; st.cachedAt = snap.ts; st.snapTs = snap.ts;
           }
           out.status[s.id] = st;
           next();
@@ -214,11 +214,12 @@
       if (opts.progress) opts.progress(s, 'start');
       loadSource(s, function (err, res) {
         if (err) return useCache(err);
-        var items = CAT.serialize(res.items);
+        var items = CAT.serialize(res.items), ts = Date.now();
         out.items = out.items.concat(items);
         if (res.epgUrl) out.epgUrls.push(res.epgUrl);
-        out.status[s.id] = { ok: true, count: items.length, info: res.info, unsupported: res.unsupported, skipped: res.skipped };
-        cache.set(key, { ts: Date.now(), items: items, epgUrl: res.epgUrl }, function () { next(); });
+        // snapTs: which saved copy the items are (final review TV-2: saved version groups are tied to it).
+        out.status[s.id] = { ok: true, count: items.length, info: res.info, unsupported: res.unsupported, skipped: res.skipped, snapTs: ts };
+        cache.set(key, { ts: ts, items: items, epgUrl: res.epgUrl }, function () { next(); });
       }, function (step) { if (opts.progress) opts.progress(s, step); },
       // A first load can show the channels while movies and series are still downloading.
       opts.partial ? function (live) { opts.partial(out.items.concat(CAT.serialize(live))); } : null);

@@ -472,13 +472,21 @@
 
   /* ---------- chosen version per title group ---------- */
   Library.prototype.versionFor = function (groupId) { return Object.prototype.hasOwnProperty.call(this.data.versions, groupId) ? this.data.versions[groupId] : ''; };
-  Library.prototype.setVersion = function (groupId, itemId) {
+  Library.prototype.setVersion = function (groupId, itemId, lazy) {
     var v = this.data.versions;
     delete v[groupId];
     v[groupId] = String(itemId);
     var keys = Object.keys(v); // insertion order: the oldest choices go first
     for (var i = 0; i < keys.length - VERSIONS_MAX; i++) delete v[keys[i]];
-    this.touch('versions', true);
+    this.touch('versions', !lazy);
+  };
+  // Final review (F1): the version the viewer plays becomes the group's version, so the group card and its
+  // detail page show that copy's resume point, progress and watched mark. Not in a private session (it
+  // records nothing), and no write when it is already the chosen one.
+  Library.prototype.playedVersion = function (groupId, itemId) {
+    if (this.privateSession || !groupId || !itemId || this.versionFor(groupId) === String(itemId)) return false;
+    this.setVersion(groupId, itemId, true);
+    return true;
   };
 
   /* ---------- prefs ---------- */

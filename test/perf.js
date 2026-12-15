@@ -10,6 +10,8 @@
 // idle slices in the app; timed whole here), Home's personal rows (2 "Because you watched" seeds + genres) and
 // one "More like this".
 // dupCatalogMs / dupVariantGroups: catalog build on a duplicate-heavy movie list (see dupTitles).
+// Final review (TV-2): dupColdRestoreMs = cold restore of that list from its saved copy (what every TV start does),
+// dupColdRestoreSavedMs = the same with the saved version groups (app.js 'vgroups'), which skips the grouping pass.
 // Round 7: altsMs (same-station groups over the live channels, done after every catalog build), guideMatchMs (first
 // guide lookup of every live channel: the name index and per-channel matching), sportsMs (Sports Center data over
 // every live channel, programmes classified on first use).
@@ -22,8 +24,8 @@ function median(a) { a = a.slice().sort(function (x, y) { return x - y; }); retu
 
 // Child mode: time a cold rebuild from a serialized catalog file.
 if (process.argv[2] === '--cold') {
-  var text = fs.readFileSync(process.argv[3], 'utf8');
-  var cold = ms(function () { return new CAT.Catalog(JSON.parse(text)); });
+  var text = fs.readFileSync(process.argv[3], 'utf8'), gtext = process.argv[4] ? fs.readFileSync(process.argv[4], 'utf8') : '';
+  var cold = ms(function () { return new CAT.Catalog(JSON.parse(text), gtext ? { groups: JSON.parse(gtext) } : null); });
   process.stdout.write(String(cold.ms));
   process.exit(0);
 }
@@ -128,6 +130,11 @@ SIZES.forEach(function (n) {
   fs.writeFileSync(file, ser.r);
   var colds = [0, 1, 2].map(function () { return +cp.execFileSync(process.execPath, [__filename, '--cold', file]).toString(); });
   fs.unlinkSync(file);
+  var dcat = new CAT.Catalog(dupTitles(n)), dfile = path.join(os.tmpdir(), 'itv-perf-dup-' + n + '.json'), gfile = path.join(os.tmpdir(), 'itv-perf-dupg-' + n + '.json');
+  fs.writeFileSync(dfile, JSON.stringify(CAT.serialize(dcat.items))); fs.writeFileSync(gfile, JSON.stringify(dcat.variantSnapshot()));
+  var dcolds = [0, 1, 2].map(function () { return +cp.execFileSync(process.execPath, [__filename, '--cold', dfile]).toString(); });
+  var dcoldsG = [0, 1, 2].map(function () { return +cp.execFileSync(process.execPath, [__filename, '--cold', dfile, gfile]).toString(); });
+  fs.unlinkSync(dfile); fs.unlinkSync(gfile);
   var epg = ms(function () { return XMLTV.parse(g.xml, {}); });
   var live = cat.kinds.live;
   var guide = new XMLTV.Guide(epg.r);
@@ -156,6 +163,7 @@ SIZES.forEach(function (n) {
     translitMaxMs: +Math.max.apply(null, tl).toFixed(2), vocabWordIndexMs: +wi.ms.toFixed(1), vocabExactMedianMs: +median(vExact).toFixed(2),
     vocabTypoMedianMs: +median(vTypo).toFixed(2), vocabTypoMaxMs: +Math.max.apply(null, vTypo).toFixed(2), variantGroups: cat.variantGroups,
     dupCatalogMs: +median(dups.map(function (d) { return d.ms; })).toFixed(1), dupVariantGroups: dups[0].r.variantGroups,
+    dupColdRestoreMs: +median(dcolds).toFixed(1), dupColdRestoreSavedMs: +median(dcoldsG).toFixed(1),
     recIndexMs: +recIdx.ms.toFixed(1), recHomeMs: +recHome.ms.toFixed(1), recBecauseRows: recHome.r[0].length, recSimilarMs: +recSim.ms.toFixed(1),
     cacheKB: Math.round(ser.r.length / 1024), cacheRestoreMs: +restore.ms.toFixed(1), coldRestoreMs: +median(colds).toFixed(1),
     liveChannels: live.length, altsMs: +alts.ms.toFixed(1), altGroups: alts.r.count, altsDupMs: +dalts.ms.toFixed(1), altDupGroups: dalts.r.count, altStepP99Ms: +sliceP99.toFixed(2), altStepMaxMs: +sliceMax.toFixed(2),

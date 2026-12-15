@@ -2,11 +2,15 @@
 (function (root) {
   'use strict';
 
+  // Final review (TV-3): one compiled pattern per attribute name, and no copy of the line per lookup.
+  var ATTR_RE = {};
   function attr(line, name) {
-    var re = new RegExp('[\\s,]' + name + '="([^"]*)"', 'i');
-    var m = (' ' + line).match(re);
+    var re = ATTR_RE[name] || (ATTR_RE[name] = new RegExp('(?:^|[\\s,])' + name + '="([^"]*)"', 'i'));
+    var m = re.exec(line);
     return m ? m[1].trim() : '';
   }
+  // Every catch-up attribute name holds one of these: entries without any (most) skip those lookups.
+  var CATCHUP_HINT = /catchup|tvg-rec|timeshift/i;
 
   // Name is the text after the first comma that sits outside quoted attributes, so titles may
   // contain commas ("Crouching Tiger, Hidden Dragon").
@@ -73,6 +77,7 @@
         head.catchupCorrection = numAttr(line, ['catchup-correction'], head.catchupCorrection, true);
       } else if (line.indexOf('#EXTINF') === 0) {
         if (pending) out.skipped++; // previous entry had no URL
+        var cu = CATCHUP_HINT.test(line);
         pending = {
           name: titleOf(line) || attr(line, 'tvg-name'),
           logo: attr(line, 'tvg-logo'),
@@ -80,12 +85,12 @@
           tvgId: attr(line, 'tvg-id'),
           tvgName: attr(line, 'tvg-name'),
           chno: parseInt(attr(line, 'tvg-chno'), 10) || 0,
-          catchup: attr(line, 'catchup') || attr(line, 'catchup-type') || head.catchup,
-          catchupDays: numAttr(line, ['catchup-days', 'tvg-rec'], head.catchupDays || 0),
-          catchupSource: attr(line, 'catchup-source') || head.catchupSource,
+          catchup: cu ? attr(line, 'catchup') || attr(line, 'catchup-type') || head.catchup : head.catchup,
+          catchupDays: cu ? numAttr(line, ['catchup-days', 'tvg-rec'], head.catchupDays || 0) : head.catchupDays || 0,
+          catchupSource: cu ? attr(line, 'catchup-source') || head.catchupSource : head.catchupSource,
           // SIPTV-style `timeshift="N"`: shift mode with N days (used only when no catchup mode is given).
-          timeshift: parseInt(attr(line, 'timeshift'), 10) || 0,
-          catchupCorrection: numAttr(line, ['catchup-correction'], head.catchupCorrection || 0, true)
+          timeshift: cu ? parseInt(attr(line, 'timeshift'), 10) || 0 : 0,
+          catchupCorrection: cu ? numAttr(line, ['catchup-correction'], head.catchupCorrection || 0, true) : head.catchupCorrection || 0
         };
       } else if (line.indexOf('#EXTGRP:') === 0 && pending) {
         pending.group = pending.group || line.substring(8).trim();

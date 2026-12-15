@@ -4,15 +4,17 @@ Feasibility first, then only small, safe builds. Everything here was checked aga
 vendor forums where the container could reach them (2026-12-15). Nothing in this file was observed on a TV.
 Statements marked **UNVERIFIED** are inferences or come from non-staff posts.
 
-Status words: **EXPERIMENTAL built** (shipped behind a setting, not on by default), **IMPLEMENTED** (shipped),
-**NOT SUPPORTED** (the platform does not allow it for this app), **DEFERRED** (possible, not worth it now).
+Status words (the seven used in every doc, see docs/LEDGER.md "Status words"): **IMPLEMENTED AND VERIFIED** (with
+where it was verified), **IMPLEMENTED** (built, not verified beyond review), **PARTIALLY IMPLEMENTED**, **EXPERIMENTAL**
+(shipped behind a setting, off by default), **DEFERRED** (possible, not worth it now), **NOT SUPPORTED** (the platform
+does not allow it for this app) and **BLOCKED**; **DEVICE VALIDATION REQUIRED** marks what no TV has confirmed yet.
 
 | # | Experiment | Verdict |
 | --- | --- | --- |
 | 1 | MultiView (picture-in-picture, two channels, sports multi-screen, separate audio) | **NOT SUPPORTED** on webOS; **DEFERRED** on Tizen (DEVICE VALIDATION REQUIRED, second provider connection) |
 | 2 | Recording / local timeshift | **NOT SUPPORTED** (webOS); **DEFERRED** (Tizen, would need a new privilege and USB); provider archive stays the route |
 | 3 | Voice search | **NOT SUPPORTED** in I.tv Search on webOS (the system voice fills native text fields only, such as the source forms; Search uses the app's own keyboard, and a hidden-field route is UNVERIFIED and not built); Tizen VoiceInteraction **DEFERRED** (needs a manifest privilege, owner action) |
-| 4 | Advanced accessibility | **IMPLEMENTED**: Reduce motion, spoken focus (live region), dialog roles, focus kept after background updates, webOS `supportsAudioGuidance`; screen-reader behaviour on TVs DEVICE VALIDATION REQUIRED |
+| 4 | Advanced accessibility | **IMPLEMENTED AND VERIFIED** in Node + desktop Chromium: Reduce motion, spoken focus (live region), dialog roles, focus kept after background updates, webOS `supportsAudioGuidance`; screen-reader behaviour on TVs DEVICE VALIDATION REQUIRED |
 | 5 | "Surprise me" | **DEFERRED**: the pick is trivial, a place for the button is not (see below) |
 
 No Settings > Experimental section was added: nothing was built behind an experimental flag this round.
@@ -161,13 +163,13 @@ change behaviour on every screen; instead:
 | Part | Status | Notes |
 | --- | --- | --- |
 | Spoken focus: one polite live region (`#a11yLive`, `role=status`, `aria-atomic`), visually hidden | IMPLEMENTED AND VERIFIED in desktop Chromium; TV reading DEVICE VALIDATION REQUIRED | `js/ui/a11y.js` Announcer: after 350 ms without a key / pointer / background update it writes the focused item's text (card: number, title, subtitle; rail item; dialog item, with the dialog title once) only when it changed. A held arrow key gives one announcement. Text goes in with `textContent`. On Tizen 4.0 a polite region may be ignored (assertive only): not switched to assertive, because assertive interrupts and would cut every previous phrase |
-| Settings > Display > Read focused item (On by default) | IMPLEMENTED AND VERIFIED (Node + desktop) | Pref `a11ySpeak` (default true; inert without a screen reader). Off empties the region and stops all work. Lets a viewer turn it off if a TV reads twice |
-| Settings > Display > Reduce motion (Off by default) | IMPLEMENTED AND VERIFIED (Node + desktop) | Pref `reduceMotion`; body class `reduce-motion`: no transitions or animations, no zoom on focus (the focus ring stays), no screen fade, no spotlight idle rotation and no crossfade (Right still moves to the next title, instantly). Loading spinners keep turning. Also on when the engine reports `prefers-reduced-motion: reduce` (Chromium 74+; shown as "On (TV setting)"); older TV engines answer no |
-| ARIA: dialogs | IMPLEMENTED | Menus, confirms, PIN pad and text prompts are `role=dialog`, `aria-modal=true`, `aria-label` = title (attribute, not HTML) |
-| ARIA: rail name, video | IMPLEMENTED | Rail `aria-label` from i18n (was English "Main" in Arabic too); `<video>` `aria-hidden` (no controls to read) |
+| Settings > Display > Read focused item (On by default) | IMPLEMENTED AND VERIFIED (Node + desktop Chromium); TV reading DEVICE VALIDATION REQUIRED | Pref `a11ySpeak` (default true; inert without a screen reader). Off empties the region and stops all work. Lets a viewer turn it off if a TV reads twice |
+| Settings > Display > Reduce motion (Off by default) | IMPLEMENTED AND VERIFIED (Node + desktop Chromium); TV behaviour DEVICE VALIDATION REQUIRED | Pref `reduceMotion`; body class `reduce-motion`: no transitions or animations, no zoom on focus (the focus ring stays), no screen fade, no spotlight idle rotation and no crossfade (Right still moves to the next title, instantly). Loading spinners keep turning. Also on when the engine reports `prefers-reduced-motion: reduce` (Chromium 74+; shown as "On (TV setting)"); older TV engines answer no |
+| ARIA: dialogs | IMPLEMENTED AND VERIFIED in desktop Chromium; TV reading DEVICE VALIDATION REQUIRED | Menus, confirms, PIN pad and text prompts are `role=dialog`, `aria-modal=true`, `aria-label` = title (attribute, not HTML) |
+| ARIA: rail name, video | IMPLEMENTED AND VERIFIED in desktop Chromium; TV reading DEVICE VALIDATION REQUIRED | Rail `aria-label` from i18n (was English "Main" in Arabic too); `<video>` `aria-hidden` (no controls to read) |
 | webOS `supportsAudioGuidance: true` in appinfo.json | IMPLEMENTED — DEVICE VALIDATION REQUIRED | Documented key; what Audio Guidance then reads on each webOS version is not known without a TV |
 | Focus never lost after background updates | IMPLEMENTED AND VERIFIED in desktop Chromium | Found and fixed two real cases: (a) Movies/Series grid jumped to the first title whenever a background refresh rebuilt the screen (now: same title by id, else same place); (b) Home rows: a row rebuilt in the background (Sports on now, built in slices) disappeared for a moment and focus went to the top row; now focus stays at the same height and returns to the same title when the row is back, unless the viewer moved meanwhile. Rows also keep the same title by id inside a kept row |
-| High contrast theme check | CHECKED in desktop Chromium | WCAG ratio of every visible text node over a solid background (text over artwork excluded): Home, Movies, Settings and a dialog, minimum 6.14:1 (en and ar); focus ring #ffd400 |
+| High contrast theme check | IMPLEMENTED AND VERIFIED in desktop Chromium; look on a TV panel DEVICE VALIDATION REQUIRED | WCAG ratio of every visible text node over a solid background (text over artwork excluded): Home, Movies, Settings and a dialog, minimum 6.14:1 (en and ar); focus ring #ffd400 |
 
 **Resource cost.** One hidden `div`; one `querySelector` and at most one text write per settled focus change; a
 `setTimeout` per key (cleared on the next). Reduce motion removes work.

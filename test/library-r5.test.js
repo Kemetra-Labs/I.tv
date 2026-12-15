@@ -94,3 +94,18 @@ test('chosen versions: remembered per group, bounded', function () {
   assert.strictEqual(lib.versionFor('g519'), 'id519');
   assert.strictEqual(lib.versionFor('g2'), ''); // the oldest choices leave first
 });
+
+// Final review (F1): playing a version remembers it for its group (not in a private session, no needless write).
+test('chosen versions: the played version is remembered', function () {
+  var store = S.makeStore(S.memoryLs()), lib = new LIB.Library(store, 'default');
+  assert.strictEqual(lib.playedVersion('g1', 'b'), true);
+  assert.strictEqual(lib.versionFor('g1'), 'b');
+  assert.strictEqual(lib.playedVersion('g1', 'b'), false);
+  lib.flush();
+  assert.strictEqual(new LIB.Library(store, 'default').versionFor('g1'), 'b');
+  lib.setPrivate(true);
+  assert.strictEqual(lib.playedVersion('g1', 'c'), false);
+  assert.strictEqual(lib.versionFor('g1'), 'b');
+  assert.strictEqual(lib.playedVersion('', 'c'), false);
+  clearTimeout(lib.timer);
+});

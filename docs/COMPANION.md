@@ -55,7 +55,7 @@ forum answers (linked below) or are marked **UNVERIFIED**. No server, cloud piec
 
 | Option | Works on retail TVs? | Needs | Verdict |
 | --- | --- | --- | --- |
-| A. Transfer code (built) | Yes; no network | nothing | **IMPLEMENTED** (see below) |
+| A. Transfer code (built) | Yes; no network | nothing | **IMPLEMENTED AND VERIFIED** in Node + desktop Chromium; typing on a TV remote **DEVICE VALIDATION REQUIRED** (see below) |
 | B. TV connects out to a local bridge (an Android companion app; PC/NAS as an alternative) | Yes in principle (TV is a WebSocket client); **DEVICE VALIDATION REQUIRED** | a bridge program; owner approval | **Recommended** next step if a live companion is wanted |
 | C. Cloud relay | Yes | a server, accounts, privacy policy, cost | Not recommended (breaks "no backend"; personal data leaves the home) |
 | D. LG Connect SDK / Samsung Smart View SDK | Yes, per platform | a native Android app per vendor SDK; Samsung store app id; two TV code paths | Deferred: option B covers both TVs with one Android app |
