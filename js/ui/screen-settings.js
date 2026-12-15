@@ -14,7 +14,7 @@
   ITV.screens.welcome = function (app) {
     var el = D.h('div', 'scr scr-welcome');
     var box = D.h('div', 'welcome-box');
-    var brand = D.h('div', 'welcome-brand'); brand.appendChild(document.createTextNode('I')); brand.appendChild(D.h('span', '', '.')); brand.appendChild(document.createTextNode('tv'));
+    var brand = D.h('div', 'welcome-brand'); brand.appendChild(ITV.brand.img('full', 'welcome-logo'));
     box.appendChild(brand);
     box.appendChild(D.h('div', 'welcome-title', t('setup.welcome')));
     box.appendChild(D.h('div', 'welcome-intro', t('setup.intro')));
@@ -201,7 +201,8 @@
     var rows = new UI.VList(rowsEl, {
       rowH: 96, height: 860,
       render: function (r) {
-        var e = D.h('div', 'set-row' + (r.info ? ' info' : ''));
+        var e = D.h('div', 'set-row' + (r.info ? ' info' : '') + (r.brand ? ' brand' : ''));
+        if (r.brand) e.appendChild(ITV.brand.img('mark', 'set-brand'));
         e.appendChild(D.dirAuto(D.h('span', 'set-label', r.label), r.label));
         if (r.value != null) e.appendChild(D.dirAuto(D.h('span', 'set-value', String(r.value)), String(r.value)));
         if (r.note) e.appendChild(D.dirAuto(D.h('div', 'set-note', r.note), r.note));
@@ -387,7 +388,7 @@
         out.push({ label: t('set.tmdbAttr'), note: t('set.tmdbLogo'), info: true });
       } else if (sec === 'about') {
         var pi = ITV.platform.info();
-        out.push({ label: t('set.version'), value: 'I.tv ' + app.version, info: true });
+        out.push({ label: t('set.version'), value: ITV.brand.NAME + ' ' + app.version, info: true, brand: true });
         out.push({ label: t('set.platform'), value: pi.name + (pi.engine !== '?' ? ' · Chromium ' + pi.engine : ''), info: true });
         // What the platform itself reports (canPlayType); nothing is assumed.
         var caps = ITV.caps.probe(), fm = ITV.caps.playable(caps);

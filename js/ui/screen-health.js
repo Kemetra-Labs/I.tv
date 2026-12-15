@@ -192,7 +192,7 @@
       } else if (sec === 'app') {
         var pi = P.info(), caps = {};
         try { caps = ITV.caps.probe(); } catch (e) { caps = { types: {} }; }
-        out.push({ label: t('health.version'), value: 'I.tv ' + app.version, info: true });
+        out.push({ label: t('health.version'), value: ITV.brand.NAME + ' ' + app.version, info: true });
         out.push({ label: t('health.platform'), value: ltr(pi.name + (pi.engine !== '?' ? ' · Chromium ' + pi.engine : '')), info: true });
         out.push({ label: t('health.player'), value: caps.avplay && P.isTizen ? t('health.playerAvplay') : t('health.playerHtml5'), info: true });
         var fm = ITV.caps.playable(caps);

@@ -147,7 +147,7 @@ const SECRETS = ['/u/p/', 'localhost:8099', '127.0.0.1', ':8099', 'r8user', 'r8s
   await goSection(2); await goSection(3);
   r.appRows = await rowLabels();
   const vLabel = await t('health.version'), storageLabel = await t('health.storageLocal'), homeLabel = await t('health.tHome');
-  check('appVersionRow', r.appRows.some(x => x.label === vLabel && x.value.indexOf('I.tv') === 0));
+  check('appVersionRow', r.appRows.some(x => x.label === vLabel && x.value.indexOf('Zezo T.V') === 0));
   await p.screenshot({ path: shots + '/r8-' + lang + '-app.png' });
   // The list is windowed: walk down it to see the timing and storage rows.
   await press(END);

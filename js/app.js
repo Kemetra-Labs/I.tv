@@ -92,10 +92,10 @@
   function renderRail() {
     var rail = $('rail');
     D.clear(rail);
+    // Zezo T.V: the mark always, the wordmark beside it when the rail opens (our own SVG files, as <img>).
     var brand = D.h('div', 'rail-brand');
-    brand.appendChild(document.createTextNode('I'));
-    brand.appendChild(D.h('span', '', '.'));
-    brand.appendChild(document.createTextNode('tv'));
+    brand.appendChild(ITV.brand.img('mark', 'rail-mark'));
+    brand.appendChild(ITV.brand.img('word', 'rail-word'));
     rail.appendChild(brand);
     var items = railItems();
     var cur = app.top() ? app.top().name : '';
@@ -955,6 +955,8 @@
 
   /* ---------------- input ---------------- */
   function onKey(e) {
+    // Any key while the launch intro is up only skips it (js/ui/brand.js).
+    if (app.intro && app.intro.key()) { e.preventDefault(); e.stopPropagation(); app.lastInput = Date.now(); return; }
     var k = P.keyOf(e);
     if (!k) return;
     app.lastInput = Date.now();
@@ -1337,6 +1339,7 @@
     app.applyTheme();
     app.applyMotion();
     initA11y();
+    startIntro();
     setInterval(upkeep, 15 * 60000);
 
     // Sources (migrating the v1.0 single-source setting).
@@ -1346,7 +1349,7 @@
       saveSources();
       app.store.remove('source');
     }
-    if (!app.sources.length) { app.go('welcome'); return; }
+    if (!app.sources.length) { app.go('welcome'); introReady(); return; }
 
     // Home (or "Who's watching?") opens at once with card outlines while the saved catalog is read,
     // then refreshes from the network if it is stale.
@@ -1363,6 +1366,7 @@
     app.booting = true;
     app.go(picking ? 'profiles' : 'home', picking ? { startup: true } : null);
     if (!picking) hz('timing', 'bootToHome', Date.now() - bootAt);
+    else introReady(); // "Who's watching?" is ready at once
     app.refresh({ cacheOnly: true, quiet: true }, function (res) {
       app.booting = false;
       var anyCache = false;
@@ -1379,8 +1383,26 @@
       // With "Who's watching?" open, these run once the viewer keeps this profile (another one reloads).
       if (picking && !startupPicked) { if (anyCache) startupSteps = steps; else app.refresh({}); return; }
       steps();
+      introReady(); // Home has the saved catalog (or its outlines when there is none): the intro may end
     });
   }
+
+  // Launch intro (js/ui/brand.js): the light sweeps across the stage from index.html, or the stage goes at once
+  // when it was already shown in this session (profile switch, language change) or boot came too late for it
+  // (INTRO.LATE_MS). It ends when the first screen is ready, at the latest after ITV.brand.INTRO.CAP_MS, or on
+  // any key. In full mode it holds a first screen that is ready sooner until INTRO.MIN_MS (0.9 s) plus the fade:
+  // an accepted startup cost (docs/LEDGER.md, BR-3); Reduce motion adds none.
+  function startIntro() {
+    try {
+      app.intro = new ITV.brand.Intro(document.getElementById('intro'), { reduceMotion: app.reducedMotion() });
+      app.intro.start();
+    } catch (e) {
+      var el = document.getElementById('intro');
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+      app.intro = null;
+    }
+  }
+  function introReady() { if (app.intro) { try { app.intro.ready(); } catch (e) { /* the cap still ends it */ } } }
 
   document.addEventListener('DOMContentLoaded', boot);
 })(this);

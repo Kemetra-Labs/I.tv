@@ -7,6 +7,7 @@
   "title": "Zezo T.V",
   "icon": "assets/icon.png",
   "largeIcon": "assets/largeIcon.png",
+  "splashBackground": "assets/splash.png",
   "bgColor": "#0b0e14",
   "resolution": "1920x1080",
   "disableBackHistoryAPI": true,

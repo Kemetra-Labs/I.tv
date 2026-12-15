@@ -8,7 +8,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STAGE="$ROOT/dist/tizen-app"
 sh "$ROOT/scripts/stage.sh" "$STAGE"
 cp "$ROOT/tizen/config.xml" "$STAGE/"
-cp "$ROOT/assets/largeIcon.png" "$STAGE/icon.png"
+# Zezo T.V launcher icon, 512 x 423 (drawn by scripts/brand/build.js); config.xml points at icon.png.
+cp "$ROOT/assets/tizen-icon.png" "$STAGE/icon.png"
 if ! command -v tizen >/dev/null 2>&1; then
   echo "Staged Tizen app in $STAGE"
   echo "The tizen CLI is not installed, so no signed .wgt was built. See docs/INSTALL.md (Samsung)."

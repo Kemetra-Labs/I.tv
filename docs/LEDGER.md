@@ -2,8 +2,8 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-15, branch `claude/project-thread-fcume5`, close-out of rounds 4-11 (documentation and
-packaging only; no feature work). Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
+_Last updated: 2026-12-15, branch `claude/project-thread-fcume5`: Zezo T.V branding (logo, icons, splash, launch
+intro, backdrops; see "Branding"), after the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
 [docs/TEST-MATRIX.md](TEST-MATRIX.md). Nothing in this ledger has been observed on a television._
 
@@ -31,7 +31,7 @@ statuses (final review DOC-2).
 
 ```
 index.html ─ scripts in order: core → player → platform → ui → app
-             34 app files load at start (700,171 bytes); 3 load on first use (66,633 bytes, see "Lazy modules")
+             35 app files load at start (708,406 bytes with brand.js); 3 load on first use (66,633 bytes, see "Lazy modules")
 js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EPG matching, refresh rules)
            titles    (R5) title parser (year, quality, codec, HDR, language tags), Arabic search keys, typo index
            featured  (R6) Home spotlight picks
@@ -53,7 +53,8 @@ js/player/ engine (state machine, retries, offline wait, diag events, suspend/re
            SRT → WebVTT) · html5 adapter (webOS/browser) · avplay adapter (Tizen, DEVICE VALIDATION REQUIRED) ·
            caps (R4: capability probe shown in Settings > About)
 js/platform.js  keys per platform, Tizen key registration, exit, lifecycle, network events, adapter choice
-js/ui/     i18n (en/ar, plural forms) · dom · a11y (R11: live-region announcer) · components (Rows, Grid, VList,
+js/ui/     i18n (en/ar, plural forms) · dom · a11y (R11: live-region announcer) · brand (Zezo T.V logo images,
+           launch intro) · components (Rows, Grid, VList,
            Buttons, Keyboard incl. code/key layouts, prompt, menu, dialogs with ARIA) · screens-browse (Home,
            Movies, Series, Search, My List, Sports, similar) · screen-detail · screen-live · screen-player ·
            screen-settings · screen-profiles · screen-health (R8, lazy) · screen-transfer (R10, lazy)
@@ -158,6 +159,10 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | App | Onboarding, source forms, test connection, settings reset, screensaver, large text, tips | IMPLEMENTED AND VERIFIED (desktop) | walkthrough.js, council-r3.js |
 | App | Lazy modules (Health Center, transfer codes) | IMPLEMENTED AND VERIFIED (unit, desktop); TV load time DEVICE VALIDATION REQUIRED | lazy.test.js, final.js |
 | App | v1.0 → v2 data migration | IMPLEMENTED AND VERIFIED (unit) | app.js migrateV1, sources.migrateLegacy |
+| Branding | Zezo T.V logo (mark + wordmark SVG) in the rail, welcome screen, Settings > About and the Health Center version row; user strings say Zezo T.V | IMPLEMENTED AND VERIFIED (unit, desktop en + ar) | brand.test.js, branding.js |
+| Branding | Launch intro (once per launch, still logo matching the webOS splash + light sweep, minimum 0.9 s, cap 2.1 s + 0.4 s fade, none after a boot slower than 5.5 s, any key skips, Reduce motion still logo) | IMPLEMENTED AND VERIFIED (unit, desktop); timing on a TV DEVICE VALIDATION REQUIRED | brand.test.js, branding.js; TEST-MATRIX BR-3 to BR-6 |
+| Branding | Launcher icons (webOS 80/130, Tizen 512×423) and webOS splash (`splashBackground`) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | sizes checked in brand.test.js; field in the webOS CLI 3.2.6 appinfo schema; TEST-MATRIX BR-1, BR-2 |
+| Branding | Branded backdrops (welcome, Home spotlight without art, Settings / Health header, empty states; none in High contrast) | IMPLEMENTED AND VERIFIED (desktop: contrast ≥ 4.5:1 measured); panel look DEVICE VALIDATION REQUIRED | branding.js; TEST-MATRIX BR-7 |
 | Package | webOS package (.ipk) | IMPLEMENTED AND VERIFIED (build only: 164,464 bytes, 2026-12-15); install DEVICE VALIDATION REQUIRED | `npm run package:webos` |
 | Package | Tizen package (.wgt) | BLOCKED (Tizen CLI + Samsung certificate with the TV's DUID: owner action); staging folder builds | `npm run package:tizen` |
 
@@ -286,15 +291,16 @@ first thing to measure on a TV (TEST-MATRIX row 2, R8-4, FR-3). Desktop Chromium
    script's file name change together).
 5. Optional: a TMDB key to try enrichment (EXPERIMENTAL, off by default); a provider with a real catch-up archive
    for R7-1 / R7-2.
-6. Supply branding assets (logo, launcher icons, launch screen, backgrounds) for the branding PR.
+6. Review the Zezo T.V branding (logo, icons, splash, intro, backdrops: previews in
+   `/mnt/project-files/itv/branding/`) and approve or ask for changes; then check BR-1 to BR-7 on a TV.
 7. Decide whether a phone may ever send provider logins (companion bridge, Android first); recommended: no, or a
    one-shot action confirmed on the TV with the PIN.
 
 ## Next highest-value tasks
 
 1. Run docs/TEST-MATRIX.md on the owner's TV(s); fix what fails (expect AVPlay, track and network-event details).
-2. **Branding PR (planned):** "Zezo T.V" logo and in-app wordmark, launcher icons, launch / splash screen,
-   backgrounds; the strings that still say I.tv ("This is not an I.tv transfer code", "I.tv restarts") follow.
+2. **Branding:** IMPLEMENTED (see "Branding" below); next is TEST-MATRIX BR-1 to BR-7 on a TV and the owner's
+   review of the artwork.
 3. **Player controls PR (planned):** an episodes panel in the player, previous / next episode, jump to a time.
 4. Measure start-up on an old TV; if slow, move more rarely used modules (profiles, sports, recommend) to `app.need`.
 5. Version bump to 2.0.0 once the owner agrees.
@@ -310,6 +316,81 @@ first thing to measure on a TV (TEST-MATRIX row 2, R8-4, FR-3). Desktop Chromium
 - **Delivery:** rounds 4–11 ship as one PR, merged after an independent review. Branding (logo, icons, launch
   screen, backgrounds) and the new player controls (episodes panel, previous/next episode, jump to a time)
   follow as separate PRs.
+
+## Branding: Zezo T.V (2026-12-15)
+
+Status: **IMPLEMENTED — DEVICE VALIDATION REQUIRED** for the launcher icons, the webOS splash and the intro's timing
+and look on a TV; the in-app logic and layout are IMPLEMENTED AND VERIFIED in Node and desktop Chromium (en + ar).
+Owner decision: the app is called "Zezo T.V"; the package id, repository, storage keys (`itv.*`), the transfer-code
+prefix (`ITV1`), the diagnostics report name (`itv-diagnostics`) and code comments keep I.tv as technical identifiers.
+
+- **Logo** (original, drawn from geometry by `scripts/brand/build.js`, no fonts or third-party art): the mark is a
+  rounded brand tile (#ff5a82 → #e0245a → #a5113f) with a white Z whose last stroke ends in a play head; the wordmark
+  is "Zezo" in white rounded geometric strokes and "T.V" in a pink-to-coral gradient. Files: `assets/logo.svg`
+  (557×120 lockup), `logo-mark.svg`, `logo-word.svg`, `watermark.svg` (glyph only). Shown as `<img>` of our own SVG
+  files (`ITV.brand.img`, js/ui/brand.js); no markup from strings.
+- **Where:** rail (mark over the icon column, wordmark beside it when the rail opens; mirrored order in Arabic),
+  welcome screen (lockup), Settings > About (mark on the version row, "Zezo T.V 1.0.0"), Health Center version row
+  ("Zezo T.V 1.0.0"), every user string that said I.tv (en + ar, 34 strings). The screensaver shows only a moving
+  clock and no brand, so it was left unchanged (a static logo would work against its OLED purpose).
+- **Icons:** `assets/icon.png` 80×80 and `largeIcon.png` 130×130 (the mark tile on a transparent background, 4 %
+  inset), `assets/tizen-icon.png` 512×423 (mark and wordmark on a dark tile; `scripts/package-tizen.sh` copies it to
+  `icon.png`, which `tizen/config.xml` names). LG and Samsung developer sites were not reachable from the build
+  machine: 80/130 are the sizes appinfo.json already used, 512×423 is Samsung's TV icon size as remembered, not
+  re-checked. DEVICE VALIDATION REQUIRED (TEST-MATRIX BR-1).
+- **webOS splash:** appinfo.json `"splashBackground": "assets/splash.png"` (1920×1080, 119 KB, palette PNG). It is a
+  render of the intro stage itself (the `#intro` markup from index.html styled by css/app.css, `still`), so the
+  lockup sits at the same 1.6× size and place (`INTRO.LOCKUP`: 891×192 at 514, 444) and the logo is visible on the
+  stage's first frame: no blink or jump at the hand-off (branding.js compares the script-less stage to splash.png
+  pixel by pixel; on a TV DEVICE VALIDATION REQUIRED, BR-2). The
+  field name is in the appinfo schema shipped with `@webos-tools/cli` 3.2.6 ("shown in loading screen"), and
+  `ares-package` accepts it. Not observed on a TV (BR-2). Tizen has no equivalent in config.xml; nothing added there.
+- **Launch intro** (`js/ui/brand.js`, `#intro` in index.html before the scripts, CSS at the end of css/app.css):
+  flat black stage with a static radial brand glow (a child no larger than its ellipse, 1640×800, so less to
+  rasterize than a full-screen gradient); the lockup is still and visible from the first frame; a soft elliptical
+  light crosses it (0.1-0.9 s); transform and opacity only, no filters. It fades out (0.4 s) at
+  `max(first screen ready, 0.9 s)`, never later than 2.1 s, so it is gone by 2.5 s at worst. **Accepted startup
+  cost:** on a launch with no key pressed, a first screen that is ready before 0.9 s stays covered until then, and
+  is fully visible at about 1.34 s (was 1.84 s with the first 1.4 s minimum). Reduce motion and later launches in
+  the session add nothing. TV boot-to-usable measurements (BR-3) must count this. "Ready" = Home with the
+  saved catalog (or its outlines), the welcome screen, or "Who's watching?". Any key skips it (0.2 s fade; the key
+  does nothing else), as does a pointer click. Reduce motion (setting or system): the logo shows still and the stage
+  fades 0.2 s once the screen is ready, no minimum. Once per launch: sessionStorage `itv.intro` (profile switch and
+  language change reload without it; whether a TV clears sessionStorage when the app is closed is
+  DEVICE VALIDATION REQUIRED, BR-6). A stylesheet safety fade hides the stage after 6 s if the scripts never take
+  it over; any error in the intro code removes it. A boot that comes later than `INTRO.LATE_MS` (5.5 s after
+  navigationStart, or the stage's computed style already fading/hidden when Navigation Timing is missing) gets no
+  intro at all: the stage is removed and the session flag set, so the intro never comes back after the safety
+  fade (branding.js holds app.js back 6.8 s to prove it). Measured (desktop Chromium): fade at 900 ms, gone at
+  1,340 ms. While the stage is up `body.intro-on` keeps the 1920×1080 backdrop JPEG off the Home hero and the
+  welcome screen (gradient only), so its fetch and decode land after the stage is gone, not under the animation
+  and Home's first frame (branding.js checks the request comes after removal). Raster cost on webOS 3 / Tizen 2017
+  is DEVICE VALIDATION REQUIRED (BR-3).
+- **Backdrops:** `assets/bg-brand.jpg` (1920×1080, 69 KB: near-black, crimson glow top right, violet glow bottom
+  left, faint light streaks and glyph watermark, dark reading side, light noise against banding) on the welcome
+  screen and behind the Home spotlight / hero when the item has no artwork (`.hero-bg.brand-bg`; provider art still
+  replaces it). Arabic uses `assets/bg-brand-rtl.jpg` (70 KB): the same drawing mirrored (glow and streaks on the
+  left, dark side behind the right-aligned text) with the glyph watermark drawn the right way round, not reversed;
+  the hero anchors it to the left edge where `[dir=rtl] .hero-bg` sits. Settings and the Health Center get a static CSS gradient light behind the title (mirrored in
+  Arabic); empty states a faint glyph above the message. High contrast removes every one of them (and the intro's
+  glow and light). Midnight keeps them (they are dark, no seams). Measured contrast (text made transparent, brightest
+  pixel behind the text): welcome title 13.7:1, welcome text 6.13:1, Home hero title / meta / kind 17.7 / 12.7 /
+  11.4:1, Settings title 17.7:1 (en and ar).
+- **Packages:** the webOS package grows from 164,464 to 482,094 bytes (splash 119 KB, backdrops 69 + 70 KB, the Tizen icon
+  35 KB travels in both packages because `scripts/stage.sh` copies `assets/` whole).
+- **Tests:** `test/brand.test.js` (11 tests: mode, end time, fade, controller with fake timers for minimum / cap /
+  key / click / Reduce motion / once per session, icon and splash sizes, SVG safety, index.html order, no CSS
+  variables or blur, no I.tv in strings); `test/e2e/branding.js [en|ar]`. `test/e2e/serve.js` serves `.svg` and
+  `.jpg` with their types; `test/e2e/r8.js` expects "Zezo T.V" in the version row. Existing suites are unaffected:
+  their first `goto` plays the intro, the `reload` after their set-up does not.
+- **Not done:** no animated or video splash (the webOS splash is a still image); no logo in the screensaver; no
+  `requiredACG` change.
+- **Branding review fixes:** intro no longer comes back after the css safety fade on a slow boot (LATE_MS);
+  "not a Zezo T.V transfer code" (was "an"); minimum 1.4 → 0.9 s with honest comments (accepted cost above);
+  backdrop JPEG deferred until the stage is gone and the stage glow shrunk to its ellipse; mirrored Arabic
+  backdrop; splash rendered from the intro stage, logo still from the first frame (the rise-in animation is gone:
+  it made the logo blink out after the splash). brand.test.js 15 tests; branding.js adds slow boot, splash match,
+  deferred backdrop and Arabic mirror checks.
 
 ---
 

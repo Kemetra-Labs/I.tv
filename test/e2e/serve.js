@@ -27,7 +27,7 @@ files.set('/index.html', path.join(repo, 'index.html'));
 ['css', 'js', 'assets', 'sample'].forEach(function (d) { walk(path.join(repo, d), '/' + d, files); });
 walk(fixturesDir(process.argv[2]), '/fx', files);
 
-const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.m3u': 'audio/x-mpegurl', '.xml': 'application/xml', '.png': 'image/png', '.json': 'application/json', '.webm': 'video/webm' };
+const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.m3u': 'audio/x-mpegurl', '.xml': 'application/xml', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.json': 'application/json', '.webm': 'video/webm' };
 http.createServer(function (req, res) {
   let key;
   try { key = decodeURIComponent(req.url.split('?')[0]); } catch (e) { key = ''; }
