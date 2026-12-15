@@ -4,10 +4,11 @@
   "vendor": "Kemetra Labs",
   "type": "web",
   "main": "index.html",
-  "title": "I.tv",
+  "title": "Zezo T.V",
   "icon": "assets/icon.png",
   "largeIcon": "assets/largeIcon.png",
   "bgColor": "#0b0e14",
   "resolution": "1920x1080",
-  "disableBackHistoryAPI": true
+  "disableBackHistoryAPI": true,
+  "accessibility": { "supportsAudioGuidance": true }
 }

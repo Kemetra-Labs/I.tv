@@ -152,8 +152,8 @@
     hintsHero.className += ' hidden';
     el.appendChild(hintsHero);
     var rot = new ITV.featured.Rotator({ every: FEATURE_EVERY,
-      // Only on screen, with the spotlight focused, no dialog, the rail closed and the TV app visible.
-      canRun: function () { return zone === 'hero' && feat.length > 1 && !/hidden/.test(el.className) && !UI.modalOpen() && app.zone !== 'rail' && !(typeof document !== 'undefined' && document.hidden); },
+      // Only on screen, with the spotlight focused, Reduce motion off, no dialog, the rail closed and the TV app visible.
+      canRun: function () { return zone === 'hero' && feat.length > 1 && !(app.reducedMotion && app.reducedMotion()) && !/hidden/.test(el.className) && !UI.modalOpen() && app.zone !== 'rail' && !(typeof document !== 'undefined' && document.hidden); },
       onTick: function () { fIdx = (fIdx + 1) % feat.length; showFeature(true); } });
     function featureActions(entry) {
       var it = entry.item, L = app.lib, list = [], exact = entry.why === 'continue';
@@ -186,7 +186,8 @@
     function showFeature(fade) {
       var entry = feat[fIdx];
       if (!entry) return;
-      var actionsEl = hero.feature(entry, fIdx, feat.length, fade);
+      // Round 11: with Reduce motion the next title replaces the last one at once (no crossfade).
+      var actionsEl = hero.feature(entry, fIdx, feat.length, fade && !(app.reducedMotion && app.reducedMotion()));
       var keep = heroBtns ? heroBtns.i : 0;
       heroBtns = new UI.Buttons(actionsEl);
       heroBtns.set(featureActions(entry));
@@ -742,11 +743,17 @@
       if (!allCache || allCache.catalog !== app.catalog || allCache.key !== key) allCache = { catalog: app.catalog, key: key, items: f(visibleAll()) };
       return allCache.items;
     }
-    function fill() {
+    // keep (a background update of the same category): focus stays on the same title, else the same place.
+    function fill(keep) {
       clearTimeout(fillTimer); fillTimer = null;
       var g = cats.current();
       var items = shownList(g);
-      grid.setItems(items);
+      if (keep === true) {
+        var was = grid.current(), at = -1;
+        if (was && was.id != null) for (var j = 0; j < items.length; j++) if (items[j].id === was.id) { at = j; break; }
+        if (at >= 0) grid.i = at;
+        grid.setItems(items, true);
+      } else grid.setItems(items);
       var parts = [t('common.items', { n: items.length }), t('common.sort', { s: t('sort.' + sort) })];
       var fl = FILTERS.filter(function (k) { return filt[k]; }).map(function (k) { return filterValue(k, filt[k]); });
       if (fl.length) parts.push(t('filter.active', { f: fl.join(', ') }));
@@ -784,10 +791,10 @@
       var h = app.hidden();
       groups = countedGroups(h);
       var prev = cats.current();
-      var idx = 0;
-      if (keep && prev) for (var i = 0; i < groups.length; i++) if (groups[i].name === prev.name) idx = i;
+      var idx = 0, same = false;
+      if (keep && prev) for (var i = 0; i < groups.length; i++) if (groups[i].name === prev.name) { idx = i; same = true; }
       cats.setItems(groups, idx);
-      fill();
+      fill(same);
     }
     // Options: Sort, then each filter the current category has enough data for, then Clear.
     function options() {

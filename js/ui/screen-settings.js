@@ -177,9 +177,8 @@
   };
 
   /* ---------------- Settings ---------------- */
-  var AUDIO_LANGS = ['', 'ar', 'en', 'fr', 'de', 'es', 'tr'];
-  var SUB_LANGS = ['', 'off', 'ar', 'en', 'fr', 'de', 'es', 'tr'];
-  var REFRESH = [0, 6, 12, 24, 48];
+  // The choices live in js/core/library.js, which also checks imported settings against them.
+  var AUDIO_LANGS = ITV.library.AUDIO_LANGS, SUB_LANGS = ITV.library.SUB_LANGS, REFRESH = ITV.library.REFRESH_CHOICES;
   function langName(c) { return { '': t('set.langAuto'), off: t('common.off'), ar: 'العربية', en: 'English', fr: 'Français', de: 'Deutsch', es: 'Español', tr: 'Türkçe' }[c] || c; }
   function cycle(list, v) { var i = list.indexOf(v); return list[(i + 1) % list.length]; }
   function fmtDate(ms) { if (!ms) return ''; var d = new Date(ms); return d.getFullYear() + '-' + U.pad2(d.getMonth() + 1) + '-' + U.pad2(d.getDate()) + ' ' + U.formatTime(ms); }
@@ -260,7 +259,7 @@
         out.push({ label: t('set.preview'), value: pref('preview') ? t('common.on') : t('common.off'), action: function () { setPref('preview', !pref('preview')); } });
         out.push({ label: t('set.audioLang'), value: langName(pref('audioLang')), action: function () { setPref('audioLang', cycle(AUDIO_LANGS, pref('audioLang'))); } });
         out.push({ label: t('set.subLang'), value: langName(pref('subLang')), action: function () { setPref('subLang', cycle(SUB_LANGS, pref('subLang'))); } });
-        out.push({ label: t('set.aspect'), value: t('aspect.' + pref('aspect')), action: function () { var a = cycle(['contain', 'cover', 'fill'], pref('aspect')); app.engine.setAspect(a); setPref('aspect', a); } });
+        out.push({ label: t('set.aspect'), value: t('aspect.' + pref('aspect')), action: function () { var a = cycle(ITV.library.PREF_CHOICES.aspect, pref('aspect')); app.engine.setAspect(a); setPref('aspect', a); } });
         var LIB = ITV.library;
         out.push({ label: t('set.retries'), value: String(L.engineOptions().liveRetries), note: t('set.retriesHint'), action: function () {
           setPref('liveRetries', cycle(LIB.RETRY_CHOICES, L.engineOptions().liveRetries)); app.applyEngineOptions();
@@ -289,13 +288,19 @@
           setPref('textSize', pref('textSize') === 'large' ? 'normal' : 'large'); app.applyTextSize();
         } });
         out.push({ label: t('set.saver'), value: pref('saverMin') ? t('common.minutes', { n: pref('saverMin') }) : t('common.off'), note: t('set.saverHint'),
-          action: function () { setPref('saverMin', cycle([0, 5, 10, 20, 30], pref('saverMin'))); } });
+          action: function () { setPref('saverMin', cycle(ITV.library.SAVER_CHOICES, pref('saverMin'))); } });
         out.push({ label: t('set.still'), value: pref('stillHours') ? t('set.hours', { n: pref('stillHours') }) : t('common.off'), note: t('set.stillHint'),
-          action: function () { setPref('stillHours', cycle([0, 2, 3, 4, 6], pref('stillHours'))); } });
+          action: function () { setPref('stillHours', cycle(ITV.library.STILL_CHOICES, pref('stillHours'))); } });
         out.push({ label: t('set.tips'), action: function () { app.showTips(0); } });
         // Round 6 (last, so the earlier rows keep their places): colour theme (true black by default; applied at once as a body class).
         out.push({ label: t('set.theme'), value: t('theme.' + L.theme()), note: t('set.themeNote'), action: function () {
           setPref('theme', cycle(ITV.library.THEMES, L.theme())); app.applyTheme();
+        } });
+        // Round 11 (appended after Theme): Reduce motion and spoken focus for TV screen readers.
+        out.push({ label: t('set.reduceMotion'), value: pref('reduceMotion') ? t('common.on') : app.reducedMotion() ? t('set.motionSystem') : t('common.off'),
+          note: t('set.reduceMotionNote'), action: function () { setPref('reduceMotion', !pref('reduceMotion')); app.applyMotion(); } });
+        out.push({ label: t('set.a11ySpeak'), value: pref('a11ySpeak') !== false ? t('common.on') : t('common.off'), note: t('set.a11ySpeakNote'), action: function () {
+          setPref('a11ySpeak', pref('a11ySpeak') === false); app.applySpeech();
         } });
       } else if (sec === 'language') {
         [['', t('set.langAuto')], ['en', 'English'], ['ar', 'العربية']].forEach(function (l) {
@@ -343,6 +348,9 @@
             app.store.clearAll(); app.cache.clear(function () { root.location.reload(); });
           }, t('common.remove'), { safe: true });
         }); } });
+        // Round 10 (last, so the rows above keep their places): transfer codes between the owner's TVs and profiles.
+        out.push({ id: 'xferOut', label: t('set.xferOut'), note: t('set.xferOutHint'), action: function () { ITV.transferUI.exportMenu(app); } });
+        out.push({ id: 'xferIn', label: t('set.xferIn'), note: t('set.xferInHint', { p: app.profileName(app.profile) }), action: function () { ITV.transferUI.importFlow(app, refill); } });
       } else if (sec === 'health') {
         // The Health Center is its own screen; this row says whether anything needs a look.
         var probs = [];

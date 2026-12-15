@@ -30,12 +30,42 @@
     // altQuality: 0 = best first, else 1-4 (SD, HD, FHD, 4K) first.
     liveSort: 'number', liveCountry: '', liveQuality: 0, liveMerge: 'strict', altQuality: 0,
     // Round 6: colour theme (Settings > Display). 'oled' is the true-black default.
-    theme: 'oled'
+    theme: 'oled',
+    // Round 11 (Settings > Display): no slides, fades or zoom on focus; speak the focused item through a
+    // live region for TV screen readers (inert without one). Old saved data has neither key: the defaults.
+    reduceMotion: false, a11ySpeak: true
   };
   var LIVE_SORTS = ['number', 'name', 'most', 'recent'], LIVE_MERGES = ['strict', 'all', 'off'];
   // Choices offered in Settings > Playback; anything else (old or hand-edited data) means the default.
   var RETRY_CHOICES = [3, 5, 8], START_TIMEOUT_CHOICES = [10, 20, 30, 45];
   var THEMES = ['oled', 'midnight', 'contrast'];
+  // The values each setting can take in the Settings screens (one list, used there and to check imported
+  // settings: a transfer code or backup cannot set what the screens never offer, e.g. refreshing the
+  // catalog every few seconds). A setting not listed here is checked by type only (on/off switches) or
+  // by PREF_TEST; one with no Settings control (subtitles, autoNextSec, liveFormat) keeps its default.
+  var AUDIO_LANGS = ['', 'ar', 'en', 'fr', 'de', 'es', 'tr'], SUB_LANGS = ['', 'off', 'ar', 'en', 'fr', 'de', 'es', 'tr'];
+  var REFRESH_CHOICES = [0, 6, 12, 24, 48], SAVER_CHOICES = [0, 5, 10, 20, 30], STILL_CHOICES = [0, 2, 3, 4, 6];
+  var PREF_CHOICES = {
+    lang: ['', 'en', 'ar'], audioLang: AUDIO_LANGS, subLang: SUB_LANGS, subtitles: ['auto'], autoNextSec: [10],
+    refreshHours: REFRESH_CHOICES, liveFormat: ['ts'], aspect: ['contain', 'cover', 'fill'], startup: ['home', 'last'],
+    textSize: ['normal', 'large'], saverMin: SAVER_CHOICES, stillHours: STILL_CHOICES,
+    liveRetries: RETRY_CHOICES, startTimeoutSec: START_TIMEOUT_CHOICES,
+    // Same lists as js/player/subs.js CHOICES (checked in test/transfer.test.js).
+    subSize: ['s', 'm', 'l'], subColor: ['white', 'yellow'], subBg: ['none', 'shadow', 'box'], subPos: ['bottom', 'raised'],
+    liveSort: LIVE_SORTS, liveQuality: [0, 1, 2, 3, 4], liveMerge: LIVE_MERGES, altQuality: [0, 1, 2, 3, 4], theme: THEMES
+  };
+  var PREF_TEST = {
+    liveCountry: function (v) { return v === '' || /^[A-Z]{2,5}$/.test(v); },
+    homeHidden: function (v) { return v.length <= 400 && /^([A-Za-z-]{1,24}(,[A-Za-z-]{1,24})*)?$/.test(v); }
+  };
+  // prefOk(name, value): true when value has the default's type and is one the Settings screens offer.
+  function prefOk(k, v) {
+    if (!DEFAULT_PREFS.hasOwnProperty(k) || typeof v !== typeof DEFAULT_PREFS[k]) return false;
+    if (typeof v === 'number' && !isFinite(v)) return false;
+    if (PREF_CHOICES.hasOwnProperty(k)) return PREF_CHOICES[k].indexOf(v) >= 0;
+    if (PREF_TEST.hasOwnProperty(k)) return PREF_TEST[k](v);
+    return typeof v === 'boolean' || k === 'pinHash';
+  }
 
   var COLLECTIONS_MAX = 20, COLLECTION_ITEMS_MAX = 500, COLLECTION_NAME_MAX = 30, VERSIONS_MAX = 500;
   function plainMap(v) { return v && typeof v === 'object' && Object.prototype.toString.call(v) !== '[object Array]' ? v : {}; }
@@ -471,7 +501,7 @@
     var o = JSON.parse(text);
     if (!o || o.v !== 1) throw new Error('bad_format');
     var p = o.prefs || {};
-    for (var k in DEFAULT_PREFS) if (DEFAULT_PREFS.hasOwnProperty(k) && k !== 'pinHash' && p.hasOwnProperty(k) && typeof p[k] === typeof DEFAULT_PREFS[k]) this.data.prefs[k] = p[k];
+    for (var k in DEFAULT_PREFS) if (DEFAULT_PREFS.hasOwnProperty(k) && k !== 'pinHash' && p.hasOwnProperty(k) && prefOk(k, p[k])) this.data.prefs[k] = p[k];
     if (o.hidden && typeof o.hidden === 'object') { this.data.hidden = {}; for (var h in o.hidden) if (o.hidden.hasOwnProperty(h)) this.data.hidden[String(h)] = 1; }
     this.touch('prefs', true); this.touch('hidden', true);
   };
@@ -514,7 +544,8 @@
   };
 
   var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS, profiles: profiles, RETRY_CHOICES: RETRY_CHOICES, START_TIMEOUT_CHOICES: START_TIMEOUT_CHOICES,
-    COLLECTIONS_MAX: COLLECTIONS_MAX, COLLECTION_ITEMS_MAX: COLLECTION_ITEMS_MAX, COLLECTION_NAME_MAX: COLLECTION_NAME_MAX, PROFILE_KEYS: PROFILE_KEYS, LIVE_SORTS: LIVE_SORTS, LIVE_MERGES: LIVE_MERGES, THEMES: THEMES };
+    COLLECTIONS_MAX: COLLECTIONS_MAX, COLLECTION_ITEMS_MAX: COLLECTION_ITEMS_MAX, COLLECTION_NAME_MAX: COLLECTION_NAME_MAX, PROFILE_KEYS: PROFILE_KEYS, LIVE_SORTS: LIVE_SORTS, LIVE_MERGES: LIVE_MERGES, THEMES: THEMES,
+    AUDIO_LANGS: AUDIO_LANGS, SUB_LANGS: SUB_LANGS, REFRESH_CHOICES: REFRESH_CHOICES, SAVER_CHOICES: SAVER_CHOICES, STILL_CHOICES: STILL_CHOICES, PREF_CHOICES: PREF_CHOICES, prefOk: prefOk };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.library = api; }
 })(this);

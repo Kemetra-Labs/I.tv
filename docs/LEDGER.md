@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-15, branch `claude/project-thread-fcume5` (round 6: premium visual system; round 9: personalization; round 5: smart library; round 8: performance and Health Center; round 4: playback reliability)._
+_Last updated: 2026-12-15, branch `claude/project-thread-fcume5` (round 11: experiments feasibility and accessibility; round 10: transfer codes and companion feasibility; round 6: premium visual system; round 9: personalization; round 5: smart library; round 8: performance and Health Center; round 4: playback reliability)._
 
 ## Objective
 
@@ -18,7 +18,7 @@ index.html ─ scripts in order: core → player → platform → ui → app
 js/core/      util · xtream (API client + normalizers) · xmltv (parser + Guide) · catalog (items, ids,
               topics, search) · chanstats (channel time by time of day) · library (progress, favorites,
               watchlist, history, prefs) · recommend (local, explainable) ·
-              sources (validation, loading, cache fallback, EPG)
+              sources (validation, loading, cache fallback, EPG) · transfer (round 10: transfer codes)
 js/m3u.js     M3U parser (also detects HLS manifests)
 js/storage.js Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
 js/player/    engine (state machine, retries, stale-callback guard, suspend/restore) +
@@ -84,13 +84,18 @@ Decisions:
 | Round 9 personalization (Because you watched, More like this, genres, Up next, channels now, private session) | IMPLEMENTED AND VERIFIED in desktop Chromium + Node | see "Round 9" below; TV speed DEVICE VALIDATION REQUIRED |
 | Round 6 visual system (OLED black default, Midnight / High contrast themes, one focus ring, Home spotlight, quality tags, next-episode action, player hints) | IMPLEMENTED AND VERIFIED in desktop Chromium + Node | see "Round 6" below; look on a TV panel DEVICE VALIDATION REQUIRED |
 | Local profiles | DEFERRED | library is already namespaced per profile |
-| Mobile companion / pairing | DEFERRED | not needed for core use |
+| Mobile companion / pairing | NOT SUPPORTED as a direct phone-to-TV link; local bridge DEFERRED (owner decision) | round 10: docs/COMPANION.md (no listening sockets or discovery for web apps) |
+| Transfer codes between TVs and profiles (no network) | IMPLEMENTED AND VERIFIED in Node + desktop Chromium; typing on a TV remote DEVICE VALIDATION REQUIRED | round 10: test/transfer.test.js, test/e2e/r10.js [en, ar] |
 | webOS package (.ipk) | IMPLEMENTED AND VERIFIED (build) | `npm run package:webos` → 63 KB ipk; install DEVICE VALIDATION REQUIRED |
 | Tizen package (.wgt) | BLOCKED | needs Tizen Studio CLI + Samsung certificate with the TV's DUID |
 | Health Center (Settings > Health Center): sources, guide, playback, app, report | IMPLEMENTED AND VERIFIED in desktop Chromium | test/health.test.js, test/e2e/r8.js [en, ar]; TV behaviour DEVICE VALIDATION REQUIRED |
 | Diagnostics recorder (js/core/health.js), bounded, local only | IMPLEMENTED AND VERIFIED (unit) | test/health.test.js (bounds, malformed data, sanitization) |
 | Sanitized diagnostic report (on screen; download in desktop browsers only) | IMPLEMENTED AND VERIFIED | test/health.test.js, test/e2e/r8.js |
 | Compressed XMLTV guides (.xml.gz) via DecompressionStream | IMPLEMENTED AND VERIFIED in Node and desktop Chromium; on TVs: only engines with Chromium 80+ (webOS 22+, Tizen 2022+), DEVICE VALIDATION REQUIRED | test/gz.test.js, test/e2e/r8.js; older engines skip and the Health Center says so |
+| MultiView / picture-in-picture (two streams) | NOT SUPPORTED on webOS (LG FAQ: one video at a time); DEFERRED on Tizen (AVPlayStore + IN_APP_MULTIVIEW, Tizen 7.0+, second provider connection) | round 11: docs/EXPERIMENTS.md |
+| Local recording | NOT SUPPORTED on webOS (no file writes for web apps); DEFERRED on Tizen (filesystem.write privilege, second connection) | round 11: docs/EXPERIMENTS.md; provider archive remains the route |
+| Voice search | NOT SUPPORTED in I.tv Search on webOS (system voice fills native text fields only, e.g. the source forms; no app API); Tizen VoiceInteraction DEFERRED (privilege = owner action, 2021+ TVs) | round 11: docs/EXPERIMENTS.md |
+| Reduce motion, spoken focus (live region), dialog ARIA roles, focus kept after background updates | IMPLEMENTED AND VERIFIED in Node + desktop Chromium; TV screen-reader reading DEVICE VALIDATION REQUIRED | round 11: test/a11y-r11.test.js, test/e2e/r11.js [en, ar] |
 | v1.0 → v2 data migration (favorites/recent by URL, single source) | IMPLEMENTED | app.js migrateV1, sources.migrateLegacy (tested) |
 
 ## Validation results (2026-12-14)
@@ -749,3 +754,118 @@ warm 1.5-8 ms (Home builds it in slices only). Validation: `npm run test:all` 30
 `test/r7-fixes.test.js`); e2e with `SHOTS=/tmp/shots`, all exit 0: walkthrough en/ar, playback, review-fixes,
 council-r1, council-r2/r3, r4, r8, r5, r9, r7, r6 in en and ar; `r6-shots.js` en/ar re-run (14-player-vod now shows the
 film player; the script fails if the expected screen is not on top).
+
+## Round 10: mobile companion feasibility and transfer codes (2026-12-15)
+
+Part 1, feasibility (docs/COMPANION.md, with sources): an I.tv web app cannot be a server on either platform
+(LG staff: "webOS TV cannot be used as a server"; webOS JS services exit on a 5-second timer; no server socket
+API for web apps; Tizen WebAssembly sockets and .NET services UNVERIFIED), cannot discover (no UDP in web pages)
+and is suspended when hidden. The vendor routes (Connect SDK, Smart View SDK) need native phone apps (Samsung:
+store-issued app id). Recommendation: if a live companion is wanted, an optional local bridge (PC/NAS, later a
+phone app) that the TV connects OUT to over WebSocket, paired with a rotating 6-digit code; no cloud. Owner
+decision needed: approve or decline the bridge, and whether a phone may ever send provider logins (recommended:
+no, or a one-shot action confirmed on the TV with the PIN). Nothing was built for it.
+
+Part 2, transfer codes (no network):
+
+| Capability | Status | Notes |
+| --- | --- | --- |
+| Create transfer code (Settings > Personal data, last rows) | IMPLEMENTED AND VERIFIED (Node + desktop Chromium, en + ar) | Per part choice with counts; viewing history off by default; never sources, logins, PIN, TMDB key, health data, channel statistics or artwork URLs; settings only those changed from defaults; numbered lines of 4-character groups; download as a file only in a desktop browser |
+| Code format | IMPLEMENTED AND VERIFIED (Node) | `ITV1` + P/Z + 8-hex FNV-1a checksum of the JSON + Crockford base32 (case-insensitive, O→0, I/L→1); short keys, id prefix table, times as seconds before the code's time |
+| gzip ("Shorter code") | IMPLEMENTED AND VERIFIED in Node + desktop Chromium; on TVs only with CompressionStream (Chromium 80+), DEVICE VALIDATION REQUIRED | Offered only where CompressionStream exists, off by default (a code made on a new TV must stay readable on webOS 3 / Tizen 2017); a Z code on an engine without DecompressionStream gets its own message; gzip output capped (bomb guard) |
+| Enter transfer code | IMPLEMENTED AND VERIFIED in desktop Chromium; remote typing DEVICE VALIDATION REQUIRED | PIN first (when set); on-screen keyboard layout `code` (digits + the 22 letters used), USB keyboard, paste on desktop; strict validation (version, checksum, size, every field's type, reserved names); preview with counts and a tick per part (settings and history unticked) |
+| Merge into the current profile only | IMPLEMENTED AND VERIFIED (Node + desktop) | Rules in js/core/transfer.js merge(); unknown ids kept (≤1,000 per import); Kids: only ids the Kids rules allow, unknown ids dropped, no "Hide adult"; importing the same code twice adds nothing |
+
+Files: new `js/core/transfer.js` (index.html after health.js), new `js/ui/screen-transfer.js` (after
+screen-profiles.js), `js/ui/screen-settings.js` (two rows appended to Personal data), `js/ui/components.js`
+(`prompt` options `cls` and `paste`; keyboard layout `code`), `js/ui/i18n.js` (xfer.* in en + ar, plural forms),
+`css/app.css` (transfer screen, wrapping code field; no custom properties), `docs/COMPANION.md`.
+Tests: `test/transfer.test.js` (8 tests: round trip, gzip + bomb, corrupted/malicious input incl. `__proto__`,
+merge rules, limits and " (2)" names, unknown-id bound and Kids filter, profile isolation, size),
+`test/e2e/r10.js [en|ar]` (uses r9.m3u: export in A, bad and mistyped codes rejected in B, typed import with
+preview and merge checks, pasted second import adds nothing, A unchanged, Kids needs PIN and keeps only Kids
+titles, gzip round trip in the page).
+
+Measured (Node 22, server CPU): 20 favorites + 10 My List → 873 characters plain / 373 gzip; e2e profile
+(4 favorites, 1 list, 1 collection, 1 group, 2 progress/watched, 1 channel number, 4 settings) → 652 characters;
+100 favorites + 50 list + 100 watched + 200 progress + 5 collections → 27,671 plain / 5,570 gzip; encode ≤ 7 ms,
+decode ≤ 6 ms, merge ≤ 2.2 ms at 1,000 favorites. Codes over 1,000 characters show a "long to type" note.
+
+Not done, and why: no bridge, server or cloud piece (needs owner approval); no QR code (needs a QR encoder,
+i.e. new code of real size, and the phone side to read it, which is the companion question again); no
+import from a file on the TV (TV web apps have no file picker). Collection matching is by name
+(case-insensitive); two different 30-character names that share their first 26 characters and a title could be
+taken for the same list.
+
+Validation (round 10): `npm run test:all` 31 files pass (new `test/transfer.test.js`); `npm run bench` runs
+(transfer code paths are not in the catalog bench; numbers above come from a scratch Node script). E2E with
+`SHOTS=/tmp/shots`, all exit 0 with no page errors: walkthrough en/ar, playback, review-fixes, council-r1,
+council-r2/r3, r4, r8, r5, r9, r7, r6 and the new r10, each in en and ar where offered.
+
+## Round 11: experimental features, feasibility first (2026-12-15)
+
+Feasibility with sources in `docs/EXPERIMENTS.md`. Verdicts: MultiView NOT SUPPORTED on webOS (LG FAQ: two video
+tags are not supported) and DEFERRED on Tizen (AVPlayStore allows 4 player instances for pre-buffering;
+IN_APP_MULTIVIEW scaler property only from Tizen 7.0; a second stream is a second provider connection);
+recording NOT SUPPORTED on webOS (LG: web apps cannot write to TV storage or USB) and DEFERRED on Tizen
+(filesystem.write privilege + second connection); voice search NOT SUPPORTED in I.tv Search on webOS (the system voice
+fills native text fields only, e.g. the source forms; no app API), Tizen VoiceInteraction needs the voicecontrol privilege (owner decision) and Tizen 6.0+; "Surprise me"
+DEFERRED (no free place for the button without moving stable focus paths). Nothing experimental was built, so
+there is no Settings > Experimental section.
+
+Built (accessibility):
+
+| Capability | Status | Notes |
+| --- | --- | --- |
+| Spoken focus (`#a11yLive`, polite, atomic, visually hidden) | IMPLEMENTED AND VERIFIED in desktop Chromium; TV reading DEVICE VALIDATION REQUIRED | `js/ui/a11y.js` (after dom.js): Announcer debounces 350 ms after keys, pointer and background refreshes, writes only changed text; card = number, title, subtitle; dialogs say their title once |
+| Settings > Display > Reduce motion (pref `reduceMotion`, default false) | IMPLEMENTED AND VERIFIED | body class `reduce-motion`; also follows `prefers-reduced-motion` where the engine knows it (Chromium 74+) |
+| Settings > Display > Read focused item (pref `a11ySpeak`, default true) | IMPLEMENTED AND VERIFIED | Off empties the region; both prefs travel in transfer codes when changed (type-checked like the others) |
+| Dialog ARIA (role=dialog, aria-modal, aria-label) | IMPLEMENTED | menu, confirm, PIN, prompt |
+| appinfo.json `accessibility.supportsAudioGuidance: true` | IMPLEMENTED — DEVICE VALIDATION REQUIRED | documented LG key |
+| Focus after background updates | FIXED | Movies/Series grid reset to the first title on every background refresh; Home lost the focused row when it was rebuilt in slices. Now: same title by id, else same place; a row that comes back takes focus back unless the viewer moved |
+| High contrast check | CHECKED | min 6.14:1 on Home, Movies, Settings and a dialog (text over artwork excluded) |
+
+Files: new `js/ui/a11y.js`, `docs/EXPERIMENTS.md`, `test/a11y-r11.test.js`, `test/e2e/r11.js`; changed
+`index.html` (live region, script, video aria-hidden), `appinfo.json`, `css/app.css` (`.sr-only`, `.reduce-motion`),
+`js/app.js` (a11y glue, applyMotion/applySpeech, rail aria-label), `js/core/library.js` (two prefs),
+`js/ui/components.js` (dialog roles, Rows focus keeping), `js/ui/screens-browse.js` (spotlight under Reduce motion,
+grid focus keeping), `js/ui/screen-settings.js` (two Display rows appended after Theme), `js/ui/screen-transfer.js`,
+`js/ui/i18n.js` (en + ar), `test/e2e/README.md`.
+
+## Round 10 / 11 review fixes (2026-12-15)
+
+Independent review of the uncommitted round 10/11 work. Fixed:
+
+| Finding | Fix | Evidence |
+| --- | --- | --- |
+| Imported settings checked by type only (refreshHours 0.0001 reloads the catalog at every upkeep; saverMin / stillHours near 0) | `library.js` now holds the Settings choice lists (`REFRESH_CHOICES`, `SAVER_CHOICES`, `STILL_CHOICES`, `AUDIO_LANGS`, `SUB_LANGS`, `PREF_CHOICES`) and `prefOk(name, value)`; transfer `parse()` drops any value the screens never offer, `build()` never exports one, and the older Settings backup (`importPrefs`) uses the same check. `screen-settings.js` cycles the same lists | unit `R10-1 settings` (crafted code, every default and every offered value valid, subtitle lists equal `subs.CHOICES`) |
+| Channel-number merge ignored provider numbers (two channels shown as "5") | `merge(..., {live})` counts every number a channel here shows (own or provider `_num0`); imported numbers are applied together, so a swap made on the other TV comes across in either order; a number that would still be shown twice is dropped, repeated until each number is shown once | unit `R10-2 channel numbers` (clash, swap both orders, chained drop, renumbered channels); r10 e2e `channelNumberClashKept` |
+| encode() could make codes decode() always refuses (over 300,000 characters) | encode() refuses with `size` (toast "Too much for one code") when the code would pass `LIMITS.code`; never builds a plain code that cannot fit | unit `R10 size` (largest caps refused; near-limit codes round-trip) |
+| Code screen built every line at once | windowed: 11 lines in the page, UP/DOWN 4 lines, CH ±11; "Lines 1-11 of 21. Up / Down shows more lines." under the panel | r10 e2e `codeWindowed`, `linePosition`, `linePositionEnd` |
+| str() could split an emoji; export then threw URIError on Chromium < 72 | trailing high surrogate dropped; encode() catches stringify/UTF-8 errors and reports `corrupt` (toast "could not be created") | unit `R10 lone surrogate` |
+| 'ITV1' could not be typed: the code keyboard had no i | layout `code` is now `0123456789 / abcdefghij / kmnpqrstvw / xyz` (i reads as 1 in the body); decode also reads `1TV1` / `LTV1` and I/L/O in the version digit | unit `R10-1 typing` (every character of a code is on the layout); r10 e2e types the Kids import as `1TV1…` |
+| One error, Back or Clear threw away the typed code | an error offers "Correct the code" (focused; Back too) and reopens the prompt with the text; Back on a non-empty code asks "Discard the code you typed?" (Keep typing focused); Clear needs a second press ("Press again to clear"); the field shows the typed code in numbered lines of groups, as on the code screen | r10 e2e `errorKeepsText`, `backAsks`, `backKeepsText`, `clearArms`, `clearSecondPress`, `typoKeptInLines` |
+| Empty export made a code that only said "nothing to add" after typing | Create code with every ticked part empty shows "The chosen items are empty in this profile" and stays in the menu | r10 e2e `emptyExportRefused` (Kids profile, settings unticked) |
+| Code keyboard mirrored in Arabic | `prompt({ltr})` sets dir=ltr on the keyboard and field for codes | r10 e2e `codeKeyboardLtr` (ar: 0 left of 9) |
+| Voice search verdict "IMPLEMENTED by the platform" (not a status word; Search has no text field) | EXPERIMENTS.md and this ledger: NOT SUPPORTED in I.tv Search on webOS; hidden-input route DEFERRED | docs |
+
+**Owner decision open: app name.** The working tree renames the launcher title to "Zezo T.V" (appinfo.json
+`title`, tizen/config.xml `<name>`, index.html `<title>`). No round 10/11 task asked for it and nothing in the
+repository records the decision; the rail logo, i18n strings ("This is not an I.tv transfer code", "I.tv
+restarts") and docs still say I.tv. The review fix round did not revert it (it may be the owner's own edit) and
+did not spread it. Owner: confirm the new name (then the in-app brand and strings should follow, and the store /
+package identity checked) or revert the three lines.
+
+New strings (en + ar): xfer.emptyParts, xfer.makeFailed, xfer.lines, xfer.linesAll, xfer.scrollHint,
+xfer.editCode, xfer.discard, xfer.discardYes, xfer.keepTyping, kb.clearAgain.
+
+
+## Owner decisions (2026-12-15)
+
+- **Launcher name:** the app is listed as **"Zezo T.V"** on both TVs (`appinfo.json` title, `tizen/config.xml`
+  name, `index.html` title). The owner chose this spelling; the in-app wordmark is updated with the new logo
+  in a separate branding PR.
+- **Phone companion:** Android only; iOS is not needed (see docs/COMPANION.md). No bridge or app is built yet.
+- **Delivery:** rounds 4–11 ship as one PR, merged after an independent review. Branding (logo, icons, launch
+  screen, backgrounds) and the new player controls (episodes panel, previous/next episode, jump to a time)
+  follow as separate PRs.

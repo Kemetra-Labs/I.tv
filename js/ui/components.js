@@ -40,17 +40,36 @@
 
   // rows: [{id, title, items, type:'poster'|'wide', sub(item), progress(item), onSelect(item, i), onKey(k, item, i), focusId}]
   Rows.prototype.setRows = function (rows, keepFocus) {
-    var prevId = this.rows[this.r] && this.rows[this.r].id, prevC = {};
+    var prevId = this.rows[this.r] && this.rows[this.r].id, prevC = {}, prevR = this.r, found = false;
+    // Round 11: a background update keeps focus on the same title (by id) when its row still has it.
+    var prevItem = keepFocus ? this.current() : null, prevItemId = prevItem && prevItem.id;
     this.rows.forEach(function (r) { prevC[r.id] = r.c; });
     this.rows = rows.filter(function (r) { return r.items && r.items.length; });
     this.r = 0;
     for (var i = 0; i < this.rows.length; i++) {
       var row = this.rows[i];
       row.c = keepFocus && prevC[row.id] != null ? U.clamp(prevC[row.id], 0, row.items.length - 1) : 0;
+      if (keepFocus && row.id === prevId) {
+        this.r = i; found = true;
+        if (prevItemId != null) for (var m = 0; m < row.items.length; m++) if (row.items[m] && row.items[m].id === prevItemId) { row.c = m; break; }
+      }
       // A row may name the card to focus (its items moved: e.g. a chip row that gained an "All" chip).
       if (row.focusId != null) for (var f = 0; f < row.items.length; f++) if (row.items[f] && row.items[f].id === row.focusId) { row.c = f; break; }
-      if (keepFocus && row.id === prevId) this.r = i;
     }
+    // The focused row went away (e.g. Home's Sports row, rebuilt in the background): stay at the same height,
+    // not the top, and remember it: when it comes back before the viewer moves, the focus returns to it.
+    var lost = this.lost;
+    if (keepFocus && !found && prevId != null) {
+      if (this.rows.length) this.r = U.clamp(prevR, 0, this.rows.length - 1);
+      this.lost = { id: lost ? lost.id : prevId, item: lost ? lost.item : prevItemId };
+    } else if (keepFocus && lost) {
+      // Still away (another background build first): keep waiting for it.
+      for (var q = 0; q < this.rows.length; q++) if (this.rows[q].id === lost.id) {
+        this.r = q; this.lost = null;
+        for (var n = 0; lost.item != null && n < this.rows[q].items.length; n++) if (this.rows[q].items[n] && this.rows[q].items[n].id === lost.item) { this.rows[q].c = n; break; }
+        break;
+      }
+    } else this.lost = null;
     var top = 0;
     for (var j = 0; j < this.rows.length; j++) { this.rows[j].top = top; top += ROW_H[this.rows[j].type || 'poster']; }
     D.clear(this.track);
@@ -110,6 +129,7 @@
   Rows.prototype.setFocused = function (f) { this.focused = f; if (this.rows.length) this.render(); };
 
   Rows.prototype.key = function (k) {
+    this.lost = null; // the viewer moved: a row that comes back later does not take the focus
     var row = this.rows[this.r];
     if (!row) return false;
     var d = hdir(k);
@@ -137,6 +157,7 @@
 
   // Pointer (Magic Remote / mouse): click a card to focus it, click again to select.
   Rows.prototype.click = function (target) {
+    this.lost = null;
     while (target && target !== this.el && !(target.getAttribute && target.getAttribute('data-c'))) target = target.parentNode;
     if (!target || target === this.el || !target.getAttribute) return false;
     var c = +target.getAttribute('data-c');
@@ -344,9 +365,17 @@
   /* ---------------- Modal menu / confirm dialog ---------------- */
   // ITV.ui.menu({title, items:[{label, value, active}], onPick(item), onClose()})
   var modal = null;
+  // Round 11: every dialog layer is an ARIA dialog named by its title (an attribute: never parsed as HTML).
+  function dialogLayer(title) {
+    var layer = D.h('div', 'modal');
+    layer.setAttribute('role', 'dialog');
+    layer.setAttribute('aria-modal', 'true');
+    if (title) layer.setAttribute('aria-label', String(title));
+    return layer;
+  }
   function menu(opts) {
     close();
-    var layer = D.h('div', 'modal');
+    var layer = dialogLayer(opts.title);
     var box = D.h('div', 'modal-box');
     if (opts.title) box.appendChild(D.dirAuto(D.h('div', 'modal-title', opts.title), opts.title));
     if (opts.text) box.appendChild(D.dirAuto(D.h('div', 'modal-text', opts.text), opts.text));
@@ -383,7 +412,7 @@
     close();
     // reveal: show the digits (channel numbers); maxLen: up to this many; submit: an OK key on the pad.
     var t = ITV.i18n.t, entered = '', at = 0, MAX = opts.maxLen || 4, KEYS = opts.submit ? PAD.concat(['ok']) : PAD;
-    var layer = D.h('div', 'modal');
+    var layer = dialogLayer(opts.title);
     var box = D.h('div', 'modal-box pin-box');
     box.appendChild(D.dirAuto(D.h('div', 'modal-title', opts.title), opts.title));
     var dots = D.h('div', 'pin-dots'), msg = D.h('div', 'pin-msg'), pad = D.h('div', 'pin-pad');
@@ -467,7 +496,11 @@
     en: ['abcdefg', 'hijklmn', 'opqrstu', 'vwxyz12', '3456789', '0.-\'&:'],
     ar: ['ابتثجحخ', 'دذرزسشص', 'ضطظعغفق', 'كلمنهوي', 'ءةىأإآ1', '234567890'],
     // Keys and tokens (TMDB): letters, digits and the symbols a key can hold; Caps switches case.
-    key: ['abcdefghij', 'klmnopqrst', 'uvwxyz0123', '456789._-']
+    key: ['abcdefghij', 'klmnopqrst', 'uvwxyz0123', '456789._-'],
+    // Round 10 transfer codes (Crockford base32): digits, the 22 letters a code body can hold (no l, o, u)
+    // and the i of the 'ITV1' header (in the body an i reads as 1). test/transfer.test.js checks that
+    // every character of a code is on this layout.
+    code: ['0123456789', 'abcdefghij', 'kmnpqrstvw', 'xyz']
   };
   // opts: {layout, layouts: ['en', 'ar'] (the language key cycles them), caps: show a Caps key,
   //        done: label of a Done key (onDone), space: false to leave out Space}
@@ -480,7 +513,7 @@
     var rows = LAYOUTS[this.layout].map(function (s) { return (up ? s.toUpperCase() : s).split(''); });
     var last = [];
     if (this.o.space !== false) last.push({ k: 'space', l: t('search.space') });
-    last.push({ k: 'del', l: t('search.del') }, { k: 'clear', l: t('search.clear') });
+    last.push({ k: 'del', l: t('search.del') }, { k: 'clear', l: this.clearArmed ? t('kb.clearAgain') : t('search.clear') });
     if (this.layouts.length > 1) last.push({ k: 'lang', l: t('search.lang') });
     if (this.o.caps) last.push({ k: 'caps', l: t('kb.caps') });
     if (this.o.done) last.push({ k: 'done', l: this.o.done });
@@ -504,11 +537,17 @@
   };
   Keyboard.prototype.setFocused = function (f) { this.focused = f; this.render(); };
   Keyboard.prototype.press = function () {
-    var key = this.rows()[this.r][this.c];
+    var key = this.rows()[this.r][this.c], isClear = typeof key === 'object' && key.k === 'clear';
+    if (this.clearArmed && !isClear) { this.clearArmed = false; this.render(); }
     if (typeof key === 'object') {
       if (key.k === 'space') this.text += ' ';
       else if (key.k === 'del') this.text = this.text.slice(0, -1);
-      else if (key.k === 'clear') this.text = '';
+      else if (key.k === 'clear') {
+        // safeClear (long transfer codes): the first OK asks 'Press again to clear', the second clears.
+        if (this.o.safeClear && this.text && !this.clearArmed) { this.clearArmed = true; this.render(); return; }
+        if (this.clearArmed) { this.clearArmed = false; this.render(); }
+        this.text = '';
+      }
       else if (key.k === 'lang') { var i = this.layouts.indexOf(this.layout); this.layout = this.layouts[(i + 1) % this.layouts.length]; this.render(); return; }
       else if (key.k === 'caps') { this.upper = !this.upper; this.render(); return; }
       else if (key.k === 'done') { if (this.o.onDone) this.o.onDone(this.text); return; }
@@ -519,6 +558,7 @@
     if (this.o.onChange) this.o.onChange(this.text);
   };
   Keyboard.prototype.key = function (k) {
+    if (this.clearArmed && k !== 'OK') { this.clearArmed = false; this.render(); }
     var rows = this.rows(), d = hdir(k);
     if (d) { var c = this.c + d; if (c < 0 || c >= rows[this.r].length) return false; this.c = c; this.render(); return true; }
     if (k === 'UP') { if (this.r === 0) return false; this.r--; this.c = Math.min(this.c, rows[this.r].length - 1); this.render(); return true; }
@@ -538,23 +578,34 @@
   /* ---------------- Text entry dialog (on-screen keyboard) ---------------- */
   // prompt({title, value, note, layout, layouts, caps, maxLen, onDone(text), onCancel}): the remote types
   // on the app's keyboard; a physical keyboard types directly. Done (or the green key) finishes.
+  // Round 10: cls adds a class to the box (e.g. 'prompt-code': a wrapping field for long codes);
+  // paste: true accepts pasted text (desktop browsers and keyboards that paste), cut at maxLen.
+  // Round 10 review: ltr: true lays the keyboard and field out left to right in Arabic too (Latin codes);
+  // format(text) -> what the field shows (e.g. numbered lines of four-character groups); safeClear: Clear
+  // asks to be pressed twice. onCancel(text) gets the text typed so far.
   function prompt(opts) {
     close();
     var t = ITV.i18n.t;
-    var layer = D.h('div', 'modal');
-    var box = D.h('div', 'modal-box prompt-box');
+    var layer = dialogLayer(opts.title);
+    var box = D.h('div', 'modal-box prompt-box' + (opts.cls ? ' ' + opts.cls : ''));
     box.appendChild(D.dirAuto(D.h('div', 'modal-title', opts.title), opts.title));
     var field = D.h('div', 'prompt-field');
     box.appendChild(field);
     if (opts.note) box.appendChild(D.dirAuto(D.h('div', 'modal-text', opts.note), opts.note));
     var kbEl = D.h('div', 'kb prompt-kb');
+    if (opts.ltr) kbEl.setAttribute('dir', 'ltr');
     box.appendChild(kbEl);
     layer.appendChild(box);
     document.body.appendChild(layer);
-    function show(txt) { field.textContent = txt || '\u00a0'; D.dirAuto(field, txt); }
+    function show(txt) {
+      var shown = opts.format && txt ? opts.format(txt) : txt;
+      field.textContent = shown || '\u00a0';
+      if (opts.ltr) field.setAttribute('dir', 'ltr'); else D.dirAuto(field, txt);
+      if (opts.cls) field.scrollTop = field.scrollHeight;
+    }
     function finish(txt) { if (!modal || modal.layer !== layer) return; detach(); close(); if (opts.onDone) opts.onDone(txt); }
     var kb = new Keyboard(kbEl, { layout: opts.layout || (ITV.i18n.current() === 'ar' ? 'ar' : 'en'), layouts: opts.layouts, caps: opts.caps,
-      maxLen: opts.maxLen, done: t('common.done'), onChange: show, onDone: finish });
+      maxLen: opts.maxLen, done: t('common.done'), onChange: show, onDone: finish, safeClear: !!opts.safeClear });
     kb.text = String(opts.value || '');
     show(kb.text);
     kb.focused = true; kb.render();
@@ -563,16 +614,24 @@
       if (opts.maxLen && kb.text.length >= opts.maxLen) return;
       kb.text += String.fromCharCode(e.charCode); show(kb.text);
     }
-    function detach() { document.removeEventListener('keypress', onPress); }
+    function onPaste(e) {
+      var d = e.clipboardData || root.clipboardData, txt = '';
+      try { txt = d ? String(d.getData('text') || d.getData('Text') || '') : ''; } catch (x) { txt = ''; }
+      if (!txt) return;
+      if (e.preventDefault) e.preventDefault();
+      kb.text = (kb.text + txt).slice(0, opts.maxLen || 1000000); show(kb.text);
+    }
+    function detach() { document.removeEventListener('keypress', onPress); if (opts.paste) document.removeEventListener('paste', onPaste); }
     document.addEventListener('keypress', onPress);
-    modal = { layer: layer, opts: { onClose: function () { detach(); if (opts.onCancel) opts.onCancel(); } },
+    if (opts.paste) document.addEventListener('paste', onPaste);
+    modal = { layer: layer, opts: { onClose: function () { detach(); if (opts.onCancel) opts.onCancel(kb.text); } },
       typing: function () { kb.text = kb.text.slice(0, -1); show(kb.text); }, key: function (k) {
       if (k === 'GREEN') { finish(kb.text); return true; }
       kb.key(k);
       return true;
     } };
     layer.addEventListener('click', function (e) {
-      if (e.target === layer) { detach(); close(); if (opts.onCancel) opts.onCancel(); return; }
+      if (e.target === layer) { detach(); close(); if (opts.onCancel) opts.onCancel(kb.text); return; }
       kb.click(e.target);
     });
   }
@@ -591,5 +650,5 @@
   }
 
   ITV.ui = { playStatus: playStatus, Rows: Rows, Grid: Grid, VList: VList, Buttons: Buttons, Keyboard: Keyboard, menu: menu, confirm: confirm, pin: pin, prompt: prompt, pointer: pointer,
-    closeModal: close, modalKey: modalKey, modalOpen: isOpen, hdir: hdir };
+    closeModal: close, modalKey: modalKey, modalOpen: isOpen, hdir: hdir, KB_LAYOUTS: LAYOUTS };
 })(this);

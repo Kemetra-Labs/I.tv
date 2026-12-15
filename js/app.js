@@ -108,6 +108,7 @@
       it.setAttribute('data-i', i);
       rail.appendChild(it);
     }
+    rail.setAttribute('aria-label', t('a11y.nav'));
     rail.className = 'rail' + (app.zone === 'rail' ? ' open' : '') + (app.top() && app.top().root ? '' : ' hidden');
     var clock = D.h('div', 'rail-clock', U.formatTime(Date.now()));
     rail.appendChild(clock);
@@ -844,6 +845,7 @@
       if (!guideOnly || app.screens[k].guideAware) app.screens[k].dataChanged(guideOnly);
     }
     renderRail();
+    app.a11yPoke();
   }
   app.refreshScreens = refreshScreens;
 
@@ -864,6 +866,7 @@
     if (saverOn) { hideSaver(); e.preventDefault(); e.stopPropagation(); return; }
     var handled = dispatch(k);
     if (handled) { e.preventDefault(); e.stopPropagation(); }
+    app.a11yPoke();
   }
 
   function dispatch(k) {
@@ -927,7 +930,7 @@
     try { cur.click(tgt); } finally { UI.pointer.hovering = false; }
   }
 
-  function onWheel(e) { var n = Date.now(); if (n - lastWheel < 150) return; lastWheel = n; dispatch(e.deltaY > 0 ? 'DOWN' : 'UP'); }
+  function onWheel(e) { var n = Date.now(); if (n - lastWheel < 150) return; lastWheel = n; dispatch(e.deltaY > 0 ? 'DOWN' : 'UP'); app.a11yPoke(); }
 
   /* ---------------- parental PIN ---------------- */
   // requirePin(fn): runs fn at once without a PIN, or after the right PIN. One unlock lasts 5 minutes.
@@ -999,6 +1002,53 @@
     var th = app.lib.theme();
     document.body.className = document.body.className.replace(/ ?\btheme-\w+/g, '') + (th !== 'oled' ? ' theme-' + th : '');
   };
+
+  /* ---------------- Round 11: accessibility (reduce motion, spoken focus) ---------------- */
+  var A11Y = ITV.a11y, announcer = null, modalSaid = null;
+  // Reduce motion: the setting, or the system preference where the engine reports one.
+  app.reducedMotion = function () {
+    return A11Y.reducedMotion(app.lib && app.lib.pref('reduceMotion'), root.matchMedia ? function (q) { return root.matchMedia(q); } : null);
+  };
+  app.applyMotion = function () {
+    document.body.className = document.body.className.replace(/ ?\breduce-motion\b/g, '') + (app.reducedMotion() ? ' reduce-motion' : '');
+  };
+  // The element that has the remote's focus: a dialog's item, the open rail's item, or the top screen's.
+  function focusedEl() {
+    if (saverOn) return null;
+    if (UI.modalOpen()) { var m = document.querySelector('.modal'); return m ? m.querySelector('.focused') : null; }
+    var cur = app.top();
+    if (!cur) return null;
+    if (app.zone === 'rail' && cur.root) return $('rail').querySelector('.focused');
+    return cur.el && cur.el.querySelector ? cur.el.querySelector('.focused') : null;
+  }
+  function focusedText() {
+    var el = focusedEl();
+    if (!el) return '';
+    var txt = A11Y.labelOf(el), m = UI.modalOpen() ? document.querySelector('.modal') : null;
+    // A dialog says its title once, with the first item that has the focus.
+    if (m && m !== modalSaid) {
+      modalSaid = m;
+      var title = m.querySelector('.modal-title');
+      if (title && title.textContent) txt = A11Y.clean(title.textContent) + '. ' + txt;
+    }
+    if (!m) modalSaid = null;
+    return txt;
+  }
+  app.focusedText = focusedText; // read by the browser checks
+  app.applySpeech = function () {
+    var on = app.lib.pref('a11ySpeak') !== false;
+    if (announcer) announcer.setOn(on);
+    var live = $('a11yLive');
+    if (live && !on) live.textContent = '';
+  };
+  // Called after keys, pointer moves and background updates: speaks once focus has settled.
+  app.a11yPoke = function () { if (announcer) announcer.poke(); };
+  function initA11y() {
+    var live = $('a11yLive');
+    if (!live) return;
+    announcer = new A11Y.Announcer({ read: focusedText, write: function (text) { live.textContent = text; } });
+    app.applySpeech();
+  }
 
   // Screensaver (OLED care): after the chosen idle time anywhere but a playing video, a dark screen
   // with a clock that moves every minute. Any key or pointer move wakes it.
@@ -1158,6 +1208,9 @@
     document.addEventListener('click', onClick);
     document.addEventListener('wheel', onWheel);
     document.addEventListener('mouseover', onOver);
+    // Pointer clicks and hovers can move focus too (listeners added after the app's own, so they run after them).
+    document.addEventListener('click', function () { app.a11yPoke(); });
+    document.addEventListener('mouseover', function () { if (UI.pointer.recent()) app.a11yPoke(); });
     P.lifecycle(function () {
       app.engine.suspend();
       app.lib.flush();
@@ -1178,6 +1231,8 @@
     document.addEventListener('mousemove', function () { app.lastInput = Date.now(); });
     app.applyTextSize();
     app.applyTheme();
+    app.applyMotion();
+    initA11y();
     setInterval(upkeep, 15 * 60000);
 
     // Sources (migrating the v1.0 single-source setting).

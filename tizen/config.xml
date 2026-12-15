@@ -5,7 +5,7 @@
   <tizen:profile name="tv-samsung"/>
   <content src="index.html"/>
   <icon src="icon.png"/>
-  <name>I.tv</name>
+  <name>Zezo T.V</name>
   <description>Personal player for IPTV sources you are entitled to.</description>
   <author>Kemetra Labs</author>
   <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
