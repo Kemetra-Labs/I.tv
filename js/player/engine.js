@@ -156,6 +156,9 @@
     opts = opts || {};
     if (this.item && item && this.item.id === item.id && !opts.force &&
         (this.state === 'playing' || this.state === 'loading' || this.state === 'buffering')) {
+      // The backup list may have grown since the stream started (Live preview started before the station's
+      // sources were known, or with fewer): take the new list, keeping the source that is playing.
+      if (opts.urls) this._adoptUrls(opts.urls);
       if (this.preview && !opts.preview) { this.preview = false; this.emit('load', item, { promoted: true }); }
       return false;
     }
@@ -178,12 +181,24 @@
     return true;
   };
 
+  // Replace the source list without restarting: the playing URL keeps playing and keeps its place
+  // (put first when the new list does not hold it).
+  Engine.prototype._adoptUrls = function (urls) {
+    var list = (urls || []).filter(Boolean), cur = this.urls[this.urlIdx];
+    if (!list.length) return;
+    var at = cur ? list.indexOf(cur) : 0;
+    if (at < 0) { list = [cur].concat(list); at = 0; }
+    this.urls = list; this.urlIdx = at;
+  };
+
   // Next alternate URL (item.alts), on request. The current connection is closed first (adapter.load
   // stops the previous source), so there is never more than one.
-  Engine.prototype.switchSource = function () {
+  // idx (round 7): a given source (the player's source list); without it, the next one.
+  Engine.prototype.switchSource = function (idx) {
     if (!this.item || this.urls.length < 2) return false;
+    if (idx != null && (idx < 0 || idx >= this.urls.length || idx === this.urlIdx)) return false;
     if (!this.live) { var p = this.position(); if (p > 0) this.lastPos = p; }
-    this.urlIdx = (this.urlIdx + 1) % this.urls.length;
+    this.urlIdx = idx != null ? idx : (this.urlIdx + 1) % this.urls.length;
     this.attempt = 0;
     this.error = null;
     this.switching = true;

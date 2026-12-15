@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-15, branch `claude/project-thread-fcume5` (round 9: personalization; round 5: smart library; round 8: performance and Health Center; round 4: playback reliability)._
+_Last updated: 2026-12-15, branch `claude/project-thread-fcume5` (round 6: premium visual system; round 9: personalization; round 5: smart library; round 8: performance and Health Center; round 4: playback reliability)._
 
 ## Objective
 
@@ -70,18 +70,19 @@ Decisions:
 | Live TV: categories, now/next, preview reuse, zapping, number entry | IMPLEMENTED AND VERIFIED in desktop Chromium (WebM) | test/e2e/playback.js |
 | TV guide grid | IMPLEMENTED AND VERIFIED in desktop Chromium | screenshots |
 | Catch-up / restart programme (Xtream archive) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | URL format community-documented; server time zone via Intl |
-| M3U catch-up templates (catchup-source) | DEFERRED | parsed and stored, not used |
+| M3U catch-up templates (catchup default/append/shift/flussonic/xc, catchup-source placeholders) | IMPLEMENTED AND VERIFIED (unit, desktop Chromium URL building); provider/TV behaviour DEVICE VALIDATION REQUIRED | Round 7: js/core/catchup.js, test/catchup.test.js, test/e2e/r7.js |
 | Programme reminders (while the app runs or is suspended) | IMPLEMENTED AND VERIFIED in desktop Chromium | test/library.test.js, test/e2e/council-r1.js |
 | Last channel (Red, Samsung PRE-CH), start on last channel, Live opens on last channel | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/council-r1.js; PRE-CH key DEVICE VALIDATION REQUIRED |
 | Programme details card (Info, guide OK) | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/council-r1.js |
 | Background catalog refresh and guide reload while the app stays open | IMPLEMENTED | app.js upkeep (15 min, on resume; skipped during full-screen playback) |
-| Timeshift / recording | DEFERRED (not simulated) | |
+| Timeshift / recording | Live pause/rewind over a provider archive (Xtream since round 3, M3U catch-up since round 7): IMPLEMENTED — DEVICE VALIDATION REQUIRED; local recording DEFERRED (not simulated) | test/e2e/r7.js builds the M3U URL |
 | Home, Movies, Series, Search, My List, Settings, Sports/Kids, detail pages | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/walkthrough.js screenshots |
 | Remote-only navigation, Back behaviour, exit confirmation | IMPLEMENTED — DEVICE VALIDATION REQUIRED | verified with keyboard keys in Chromium |
 | Arabic + RTL | IMPLEMENTED AND VERIFIED in desktop Chromium | test/i18n.test.js, Arabic screenshots |
 | Onboarding, source forms, test connection, settings reset | IMPLEMENTED AND VERIFIED in desktop Chromium | |
 | Local recommendations (category affinity, explainable) | IMPLEMENTED | "Because you watch …" row; no AI |
 | Round 9 personalization (Because you watched, More like this, genres, Up next, channels now, private session) | IMPLEMENTED AND VERIFIED in desktop Chromium + Node | see "Round 9" below; TV speed DEVICE VALIDATION REQUIRED |
+| Round 6 visual system (OLED black default, Midnight / High contrast themes, one focus ring, Home spotlight, quality tags, next-episode action, player hints) | IMPLEMENTED AND VERIFIED in desktop Chromium + Node | see "Round 6" below; look on a TV panel DEVICE VALIDATION REQUIRED |
 | Local profiles | DEFERRED | library is already namespaced per profile |
 | Mobile companion / pairing | DEFERRED | not needed for core use |
 | webOS package (.ipk) | IMPLEMENTED AND VERIFIED (build) | `npm run package:webos` → 63 KB ipk; install DEVICE VALIDATION REQUIRED |
@@ -620,3 +621,131 @@ providers; DEVICE VALIDATION REQUIRED. Rec index 157–165 ms (50k) / 308–327 
 Not changed: the Movies/Series subtitle and the source row still use `common.items` ("1 titles" for a single
 title); only the strings named in the review got plural forms.
 
+
+## Round 7: advanced Live TV and the Sports Center (2026-12-15)
+
+Evidence is Node unit tests and desktop Chromium (WebM fixtures). Nothing here was observed on a TV.
+
+| Capability | Status | Notes |
+| --- | --- | --- |
+| Custom channel groups per profile (create, rename, delete, add/remove from Live options or the zap list's Red key) | IMPLEMENTED AND VERIFIED (Node + desktop) | `p.<id>.chgroups` in `PROFILE_KEYS`, same limits and cleaning as own collections; shown after Favorites in Live categories (`cg:<id>`) |
+| Live sorts: number, name, most watched, recently watched | IMPLEMENTED AND VERIFIED (Node + desktop) | Live options button (header, Up from either list); pref `liveSort` per profile |
+| Country/language and quality filters | IMPLEMENTED AND VERIFIED (Node + desktop) | `js/core/channels.js` facets: offered only when ≥4 channels carry a value and they cover ≥20 % of the list with ≥2 values; persisted (`liveCountry`, `liveQuality`), Clear filters; country from name tags (`UK:`, `[AR]`…) or group words (bounded EN/AR list) |
+| Alternative sources ("n sources" entry, Switch source menu with quality labels, backup order with preferred quality) | IMPLEMENTED AND VERIFIED (Node + desktop) | Evidence: same tvg-id; same normalized name; same name without quality tags. Never links different tvg-ids or different countries; channels keep their own ids. Merge modes: strict (default), all, off; preferred quality pref `altQuality`. Computed lazily (1.5 s after a catalog build or when Live opens), never on the zap path |
+| CH+/CH- zap path | MEASURED; unchanged speed, fewer storage writes | `test/e2e/zap-perf.js`: median key handling ≈1 ms (6× CPU throttle ≈5 ms), total to play() 351–357 ms of which 350 ms is the deliberate zap debounce (kept); storage writes per zap 2.1 → 0.2 (recentLive batched). Desktop Chromium; TV numbers DEVICE VALIDATION REQUIRED |
+| EPG matching (case-insensitive ids, display-name/tvg-name keys, quality-stripped names), match ratio in Health | IMPLEMENTED AND VERIFIED (Node + desktop) | resolve memo per channel; manual per-channel override NOT DONE (optional) |
+| Guide refresh | FIXED + VERIFIED (unit) | a cached guide no longer counts as fresh; upkeep refreshes when older than min(12 h, refresh setting) or when the guide ends within 3 h, at most once an hour (`XMLTV.refreshDue`) |
+| M3U catch-up (default, append, shift, flussonic, xc; header defaults; catchup-correction; all Kodi placeholders) | IMPLEMENTED AND VERIFIED (unit + desktop URL); provider behaviour DEVICE VALIDATION REQUIRED | Watch from start, Start over and live pause/rewind use it. Wall-clock placeholders use TV local time (Kodi convention). No archive is assumed without catchup-days/timeshift; `vod` mode not supported |
+| Catch-up marker on channels and past guide programmes | IMPLEMENTED AND VERIFIED (desktop) | only with a usable template and days > 0 (Xtream: tv_archive) |
+| Sports Center (Sports topic) | IMPLEMENTED AND VERIFIED (Node + desktop) | From the loaded guide only: sport chips, Live now, Today, Tomorrow, Later, favorite sports channels; programme card with Watch now / Remind me; hidden, adult and Kids rules apply. Classification by title/category words (EN + AR), no external data |
+| Programme search / reminders over sports | IMPLEMENTED AND VERIFIED (desktop) | On TV search matches category words too |
+
+Bench (Node 22, server CPU, synthetic playlist with unique tvg-ids so 0 alternative groups): alternatives
+3 / 17 / 53 / 101 ms for 300 / 3k / 15k / 30k live channels (once per catalog, deferred); guide matching
+0.3–19 ms; Sports Center collection 19–34 ms (cached 60 s).
+
+Files: new `js/core/channels.js`, `js/core/catchup.js`, `js/core/sports.js`; changed `js/m3u.js`,
+`js/core/catalog.js`, `js/core/xmltv.js`, `js/core/sources.js`, `js/core/library.js`, `js/app.js`,
+`js/player/engine.js`, `js/ui/screen-live.js`, `js/ui/screen-player.js`, `js/ui/screens-browse.js`,
+`js/ui/i18n.js`, `css/app.css`, `index.html`. Tests: `test/catchup.test.js`, `test/channels.test.js`,
+`test/sports.test.js`, `test/perf.js` columns, `test/e2e/r7.js [en|ar]` + `test/e2e/r7.m3u`,
+`test/e2e/zap-perf.js`. Catch-up sources: github.com/kodi-pvr/pvr.iptvsimple README, uniplayer.net catch-up spec.
+
+Not done, and why: manual guide override per channel (optional, not needed for the fixtures); external
+sports data (keys, licensing, network); zap debounce shortened (by design, avoids starting streams while
+the viewer is still pressing); Live category counts show raw counts, not filtered/merged counts.
+
+
+## Round 6: premium visual system (2026-12-15)
+
+Evidence is Node unit tests and desktop Chromium at 1920x1080. Nothing here was observed on a TV panel;
+colour, font rendering, motion and speed on webOS / Tizen are DEVICE VALIDATION REQUIRED.
+
+| Capability | Status | Notes |
+| --- | --- | --- |
+| Visual system in `css/app.css` (type scale, spacing, radii, elevation documented in the header comment) | IMPLEMENTED AND VERIFIED (desktop) | No CSS variables (Chromium 38). Text floor 24px (every 20–23px size raised); e2e checks no visible text under 24px |
+| True-black OLED default | IMPLEMENTED AND VERIFIED (desktop) | Background #000; surfaces #121419 / #1d2028 / #2c303a; muted text raised #7f889b → #8a93a6 for contrast |
+| Midnight and High contrast themes (Settings > Display > Theme) | IMPLEMENTED AND VERIFIED (Node + desktop) | Pref `theme` (`oled` default, `midnight`, `contrast`) with fallback for old or invalid prefs; body class `theme-<name>`; survives reload. High contrast: white text, outlined surfaces, 6px yellow ring |
+| One focus style | IMPLEMENTED AND VERIFIED (desktop) | Cards, buttons, keys: scale 1.06–1.08 plus a 4px white ring; list rows: inset ring plus a lighter fill, no scale (keeps windowed lists cheap). Primary button keeps the brand colour when focused |
+| Contrast ≥ 4.5:1 | CHECKED (WCAG formula on the palette) | Brand button #e0245a with white text 4.6:1 (was #ff3d6e, 3.4:1); LIVE pill #d32f2f; muted #9aa3b5 on #121419 7.3:1. Theme backdrops over artwork rely on scrims, not measured per image |
+| Home spotlight (featured hero) | IMPLEMENTED AND VERIFIED (Node + desktop) | `js/core/featured.js`: up to 5 films / series / episodes from the Home rows, art first, no duplicates, honours recommendation rules (`recOk`). Year, genres, rating and quality line; Resume mm:ss / Play / Resume or Next episode SxEy / More info. Home still opens on the rows; UP from the first row opens the spotlight, DOWN returns |
+| Slow idle rotation | IMPLEMENTED AND VERIFIED (Node + desktop) | 9 s, opacity crossfade only; runs only while the spotlight has focus, the rail and dialogs are closed and the page is visible; any key restarts the wait; Right past the last button goes to the next feature |
+| Home row order | CHANGED | continue, up next, personal rows, channels now, recent live, sports on now (new row, from the guide), favourites, suggestions, new, watchlist, collections, genres, topics, all. Sports row can be hidden in Settings like the other rows |
+| Quality tags and progress on posters | IMPLEMENTED AND VERIFIED (desktop) | `.qbadge` (HD / FHD / 4K) when the title parser found quality ≥ HD; wide cards use the backdrop when there is one |
+| Series: season pills, episode stills, next-episode highlight | IMPLEMENTED AND VERIFIED (desktop) | "Up next" tag and marker only once the viewer has started the series; primary action "Resume S1 E2 · mm:ss", "Next episode S1 E3" or "Play S1 E1" |
+| Consistent empty / loading / error states | IMPLEMENTED (desktop look checked in screenshots) | One empty-state style (left accent, RTL mirrored), skeleton placeholders without shimmer |
+| Live TV, guide, player, Sports, Health polish | IMPLEMENTED AND VERIFIED (desktop) | Player: thicker bar, controls higher, key hints under the controls (film: OK pause, ◀▶ seek, ▲▼ controls; live: OK controls, ▲▼ zap, Blue guide, Yellow favourite) |
+| Arabic RTL | IMPLEMENTED AND VERIFIED (desktop) | Hero text and actions mirrored (e2e checks left 180 / right 1740); all new strings in en and ar |
+| Look and speed on real TVs | DEVICE VALIDATION REQUIRED | No TV hardware available |
+
+Measured (desktop Chromium, `node test/e2e/r6-perf.js 20000 <cpu>`, 20 000 playlist entries, 14 300 titles;
+key→frame = synthetic keydown to the second animation frame, median / p95 ms):
+
+| | Before | After |
+| --- | --- | --- |
+| Home DOM nodes | 444 | 451 |
+| Movies DOM nodes (after scrolling) | 562 (612) | 569 (619) |
+| Composited layers, Home and Movies | 4 / 4 | 4 / 4 |
+| Home key→frame, CPU 1× | 22.9/36.1, 21.8/38.3, 30.9/40.5 | 20.4/33.2, 20.3/33.2 |
+| Movies key→frame, CPU 1× | 22.2/34.8, 24.3/38.8, 19.3/33.2 | 20.1/32.8, 20.2/32.5 |
+| Home / Movies key→frame, CPU 6× throttle | 29/42.6, 31.6/40.9 | 27.7/40.6, 27.4/37.2 |
+
+Medians move by about 10 ms between identical runs, so read this as "no measurable change". The large
+playlist has no artwork, so the spotlight is empty in this measurement; layers were not measured during a
+crossfade (the fade uses opacity and may get a layer while it runs).
+
+Files: new `js/core/featured.js`; changed `css/app.css`, `index.html`, `js/app.js`, `js/core/library.js`,
+`js/ui/dom.js`, `js/ui/i18n.js`, `js/ui/screen-detail.js`, `js/ui/screen-player.js`,
+`js/ui/screen-settings.js`, `js/ui/screens-browse.js`. Tests: `test/r6.test.js`; e2e `test/e2e/r6.js [en|ar]`,
+`test/e2e/r6-fixtures.js`, `test/e2e/r6-setup.js`, `test/e2e/r6-shots.js`, `test/e2e/r6-perf.js`;
+`test/e2e/r5.js` and `test/e2e/r9.js` press Down once if Up from the first row opened the spotlight.
+`test/e2e/council-r2.js` `clickOpens` also accepts the programme card dialog, because the first Home row with
+three cards can now be "Sports on now", whose cards open that dialog (it failed in en and ar before this change).
+
+Validation: `npm run test:all` all 29 files pass (ES5 and i18n parity included). e2e with `SHOTS=/tmp/shots`, all
+exit 0: walkthrough en/ar, playback, review-fixes, council-r1, and council-r2, council-r3, r4, r8, r5, r9, r7, r6
+in en and ar.
+Screenshots (browser preview, not TV evidence): `/mnt/project-files/itv/screens/` (17 per language).
+
+Not done, and why: Home does not open on the spotlight (keeps the remote paths people and tests already
+use); no shimmer on skeletons (would animate on every list); no bundled or downloaded fonts (rule);
+detail buttons can still overflow at seven or more actions (existed before this round); Live category
+counts unchanged; per-channel guide override from round 7 not touched.
+
+
+### Review fixes on rounds 7 and 6 (2026-12-15)
+
+| Id | Finding | Fix | Evidence |
+| --- | --- | --- | --- |
+| R7-CU-1 | `catchup-days="0"` / `catchup-correction="0"` on an entry fell through to the `#EXTM3U` defaults | `m3u.js numAttr`: an entry's own numeric value wins whenever it is present (0 included); only a missing or unparsable value takes the header default (tvg-rec next) | `test/r7-fixes.test.js` R7-CU-1 |
+| R7-CU-2 | catchup-source skipped the stream-scheme allowlist | `catchup.safe()`: the archive template and every expanded URL must use http(s)/rtmp/rtsp/udp/rtp or no scheme; otherwise `info()` is null (no ↺ mark, no Watch from start, no pause/rewind) and `url()` is '' | R7-CU-2 (file:, data:, javascript:, content:, //host) |
+| R7-ALT-1 | Generic names in different categories ("EVENT 01") and "+1" feeds sharing a tvg-id merged as one station; failover started the other channel | Exact-name evidence counts only inside one provider category (across categories it is name-only, 'all' mode); a "+N" timeshift tag (`CH.shift`) never links with another N, even with one tvg-id; `app.liveSources` uses other channels as backups only when the group's evidence is accepted by the merge setting ('List every copy' keeps strict) | R7-ALT-1 unit test; r7 `altById`, `mergedEntry`, `nameOnlyNotMerged` unchanged |
+| R7-ALT-2 | Merged entry hid the favourite star / own number of the member the viewer set | `collapse(list, alts, mode, pref, pin)`: favourite (2) then own number (1) stands in before quality; result carries `members`; the row star shows when any member is a favourite | R7-ALT-2 unit test |
+| R7-EPG-1 | Stripped-name EPG match crossed countries | Name matches (levels 3-5) skip a guide channel whose country (display-name tag, else unambiguous id suffix: .uk/.gb/.de/... and Arabic countries; `.ar` is unknown) differs from the channel's (EN fits UK/US); every guide channel of a name is kept so the right country can still win | R7-EPG-1 unit test; r7 `epgNameStripped` |
+| tv F1 | Home's Sports on now row classified the whole guide synchronously | `ITV.sports.Collector` (step / result); Home never builds it: it shows the last collection for this guide/catalog/hidden set (none yet: no row) and rebuilds it in ≤8 ms slices (paused under the player), then refreshes Home only when the row changed | unit "Collector in steps equals collect()"; r6 `sportsRowOnHome` |
+| tv F2 | Midnight theme painted an opaque bar under the player hints | `.theme-midnight .osd-hints/.zap-hint/.scr-player/.live-side .hints` transparent | r7 `midnightOsdHintsClear` (computed rgba(0,0,0,0)) |
+| tv F3 / ux F2 | `Hero.show` returned before the live logo block | `return box` moved after it; a programme card shows its channel's initials | r7 `heroLogo`; screenshot r7-*-fix-sports.png |
+| tv F4 | Station alternatives ran as one long task | `CH.AltJob` (phases: per-channel parsing, 3 link passes, grouping) stepped in 50-unit steps within 8 ms slices from 1.5 s after a build; `getAlts()` finishes the same job at once when Live TV needs it | unit "AltJob in small steps gives the same groups"; bench `altStepP99Ms` |
+| tv F5 | Bench measured guide matching warm | `test/perf.js`: `guideMatchMs` is now the cold first sweep (before alternatives), `guideMatchWarmMs` the warm one; plus `altsDupMs`/`altDupGroups` on a merge-heavy list and `sportsWarmMs` | bench below |
+| tv F6 | Sports chip ran collect twice per build | one collection without sport or limits per guide/catalog/hidden set; each sport is `ITV.sports.only()` of it | unit test (`only` equals a sport-specific collect) |
+| ux F1 | Full screen from the Live preview dropped the station's sources | the preview passes `app.liveSources(ch)` URLs; `Engine.play` on the playing item adopts a new URL list without reconnecting (playing URL keeps its place) | unit engine test; r7 `previewStarted`, `previewPromoted`, `promotedKeepsSources`, `switchAfterPreview` (preview on) |
+| ux F3 | Sports chip focus landed on the neighbour | rows may carry `focusId`; the chip row focuses the chosen chip after the rebuild | r7 `chipKeepsFocus`, `chipOkAgainStays` |
+| ux F4 | Title words made news/music sport | a non-sport `<category>` disables title matches (except on sports channels); "rally", "grand prix", "f1" alone count only on sports channels | unit cases in r7-fixes |
+| ux F5 | Published 14-player-vod shot showed Health | `r6-shots.js` plays with `{restart:true}` and refuses to shoot when the expected screen is not on top | re-run r6-shots en/ar |
+| ux F6 | Arabic badge 'إعادة' read as rerun | 'مشاهدة لاحقة' | i18n test |
+| ux F7 | Raw language codes and duplicate country entries | lang.HI/UR/SV/NO/DA/FI/EL/HE/JA/KO/ZH/IR in en + ar; channel country folds HI→IN, IR→FA | unit F7; i18n parity |
+| ux F8 | Arabic live hero meta misplaced brackets | live meta built from text nodes in the UI direction with `D.iso()` runs (programme titles dir=auto, time range dir=ltr; `.iso` unicode-bidi isolate, -webkit-isolate for Chromium 38) | r7 `heroMetaIsolated`; screenshot |
+| ux F9 | Toasts covered Sort & filter | button moved beside the Live title; toasts on Live TV sit above the preview box (`.toast-side`, mirrored in RTL) | r7 `toastClearOfOpts` en + ar |
+
+Not changed: guide matching is still about 5x slower on the cold first sweep than warm (`guideMatchMs` vs
+`guideMatchWarmMs`), and `health.guideStats` still resolves every live channel at once after a guide load;
+DEVICE VALIDATION REQUIRED for the slice sizes on TV CPUs.
+
+Bench after these fixes (Node 22, server CPU, `npm run bench`, 1k / 10k / 50k / 100k entries): alternatives on
+unique tvg-ids 3.5 / 7.3 / 28 / 54 ms; on the merge-heavy list (`altsDupMs`, 5 copies per station) 1.9 / 16 /
+68 / 143 ms, which the app now spreads over AltJob steps with p99 0.2 ms and max 3-6 ms (GC) per 50-unit step;
+guide matching cold 0.3 / 11.5 / 51 / 97 ms vs warm 0.1 / 3.2 / 6.6 / 13.6 ms; Sports collection cold 11-25 ms,
+warm 1.5-8 ms (Home builds it in slices only). Validation: `npm run test:all` 30 files pass (new
+`test/r7-fixes.test.js`); e2e with `SHOTS=/tmp/shots`, all exit 0: walkthrough en/ar, playback, review-fixes,
+council-r1, council-r2/r3, r4, r8, r5, r9, r7, r6 in en and ar; `r6-shots.js` en/ar re-run (14-player-vod now shows the
+film player; the script fails if the expected screen is not on top).

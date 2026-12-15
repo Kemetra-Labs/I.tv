@@ -32,6 +32,18 @@
     return 'live';
   }
 
+  // A numeric attribute: the entry's own value whenever it gives one (an explicit 0 included: catchup-days="0"
+  // turns a header default off), else `dflt`. `names` are tried in order; an unparsable value counts as absent.
+  function numAttr(line, names, dflt, isFloat) {
+    for (var i = 0; i < names.length; i++) {
+      var v = attr(line, names[i]);
+      if (v === '') continue;
+      var n = isFloat ? parseFloat(v) : parseInt(v, 10);
+      if (!isNaN(n)) return n;
+    }
+    return dflt;
+  }
+
   function isStreamLine(line) {
     // Reject obviously unsafe schemes; keep http(s), rtmp/rtsp/udp (the platform may refuse them later).
     return /^(https?|rtmp|rtsp|udp|rtp):\/\//i.test(line) || /^[\w.\-\/]+\.(m3u8|ts|mp4|mkv)$/i.test(line);
@@ -39,19 +51,26 @@
 
   /*
    * parseFull(text) -> { channels, epgUrl, skipped, manifest }
-   * Each channel: { name, logo, group, tvgId, tvgName, chno, url, num, kind, catchup, catchupDays, catchupSource }
+   * Each channel: { name, logo, group, tvgId, tvgName, chno, url, num, kind, catchup, catchupDays, catchupSource,
+   *   timeshift, catchupCorrection }
+   * Catch-up attributes on the #EXTM3U line (catchup, catchup-source, catchup-days, catchup-correction) are
+   * defaults for every entry that does not give its own (the convention Kodi's pvr.iptvsimple follows).
    */
   function parseFull(text) {
     text = String(text || '');
     var out = { channels: [], epgUrl: '', skipped: 0, manifest: false };
     if (isHlsManifest(text)) { out.manifest = true; return out; }
     var lines = text.replace(/^﻿/, '').replace(/\r/g, '').split('\n');
-    var pending = null;
+    var pending = null, head = { catchup: '', catchupSource: '', catchupDays: 0, catchupCorrection: 0 };
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i].trim();
       if (!line) continue;
       if (line.indexOf('#EXTM3U') === 0) {
         out.epgUrl = attr(line, 'x-tvg-url') || attr(line, 'url-tvg') || out.epgUrl;
+        head.catchup = attr(line, 'catchup') || attr(line, 'catchup-type') || head.catchup;
+        head.catchupSource = attr(line, 'catchup-source') || head.catchupSource;
+        head.catchupDays = numAttr(line, ['catchup-days'], head.catchupDays);
+        head.catchupCorrection = numAttr(line, ['catchup-correction'], head.catchupCorrection, true);
       } else if (line.indexOf('#EXTINF') === 0) {
         if (pending) out.skipped++; // previous entry had no URL
         pending = {
@@ -61,9 +80,12 @@
           tvgId: attr(line, 'tvg-id'),
           tvgName: attr(line, 'tvg-name'),
           chno: parseInt(attr(line, 'tvg-chno'), 10) || 0,
-          catchup: attr(line, 'catchup') || attr(line, 'catchup-type'),
-          catchupDays: parseInt(attr(line, 'catchup-days') || attr(line, 'tvg-rec'), 10) || 0,
-          catchupSource: attr(line, 'catchup-source')
+          catchup: attr(line, 'catchup') || attr(line, 'catchup-type') || head.catchup,
+          catchupDays: numAttr(line, ['catchup-days', 'tvg-rec'], head.catchupDays || 0),
+          catchupSource: attr(line, 'catchup-source') || head.catchupSource,
+          // SIPTV-style `timeshift="N"`: shift mode with N days (used only when no catchup mode is given).
+          timeshift: parseInt(attr(line, 'timeshift'), 10) || 0,
+          catchupCorrection: numAttr(line, ['catchup-correction'], head.catchupCorrection || 0, true)
         };
       } else if (line.indexOf('#EXTGRP:') === 0 && pending) {
         pending.group = pending.group || line.substring(8).trim();
@@ -73,7 +95,7 @@
         out.skipped++;
         pending = null;
       } else {
-        var ch = pending || { name: '', logo: '', group: '', tvgId: '', tvgName: '', chno: 0, catchup: '', catchupDays: 0, catchupSource: '' };
+        var ch = pending || { name: '', logo: '', group: '', tvgId: '', tvgName: '', chno: 0, catchup: '', catchupDays: 0, catchupSource: '', timeshift: 0, catchupCorrection: 0 };
         ch.url = line;
         if (!ch.name) ch.name = line.split('?')[0].split('/').pop();
         if (!ch.group) ch.group = 'Uncategorized';

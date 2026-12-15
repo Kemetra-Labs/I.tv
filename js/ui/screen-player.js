@@ -27,7 +27,19 @@
     // it slides so the focused control stays in view.
     var btnClip = D.h('div', 'osd-buttons-clip');
     btnClip.appendChild(btnEl);
-    osdBottom.appendChild(bar); osdBottom.appendChild(times); osdBottom.appendChild(btnClip);
+    // Round 6: what the remote does right now, under the controls (changes with live / video and the mode).
+    var osdHints = D.h('div', 'osd-hints');
+    osdBottom.appendChild(bar); osdBottom.appendChild(times); osdBottom.appendChild(btnClip); osdBottom.appendChild(osdHints);
+    var hintsMode = '';
+    function syncHints(withButtons) {
+      var m = withButtons ? 'buttons' : live ? 'live' : 'vod';
+      if (m === hintsMode) return;
+      hintsMode = m;
+      D.clear(osdHints);
+      osdHints.appendChild(D.hints(m === 'buttons' ? [['ok', t('player.hintChoose')], ['back', t('player.hintHide')]]
+        : m === 'live' ? [['ok', t('player.hintControls')], ['ud', t('player.hintZap')], ['blue', t('hint.guide')], ['yellow', t('hint.fav')]]
+          : [['ok', t('player.hintPause')], ['lr', t('player.hintSeek')], ['ud', t('player.hintControls')]]));
+    }
     osd.appendChild(osdTop); osd.appendChild(osdBottom);
     var spinner = D.h('div', 'player-spinner');
     var subs = D.h('div', 'player-subs'), subsText = D.h('span', 'player-subs-text');
@@ -69,7 +81,8 @@
     function showOsd(withButtons) {
       if (mode === 'error' || mode === 'next') return;
       mode = withButtons ? 'buttons' : 'osd';
-      osd.className = 'osd show';
+      osd.className = 'osd show' + (withButtons ? ' with-buttons' : '');
+      syncHints(withButtons);
       if (withButtons) { buildButtons(); buttons.setFocused(true); } else buttons.setFocused(false);
       updateInfo(); updateTime();
       clearT('osd');
@@ -259,7 +272,7 @@
       if (!list.length) return;
       listFavs = favs;
       listHead.textContent = favs ? t('live.list') + ' · ' + t('row.favorites') : t('live.list');
-      D.clear(listHint); listHint.appendChild(D.hints([['yellow', favs ? t('live.allChannels') : t('row.favorites')]]));
+      D.clear(listHint); listHint.appendChild(D.hints([['yellow', favs ? t('live.allChannels') : t('row.favorites')], ['red', t('hint.groups')]]));
       if (mode === 'buttons' || mode === 'osd') { osd.className = 'osd'; buttons.setFocused(false); }
       mode = 'list';
       var at = -1;
@@ -276,8 +289,20 @@
       mode = 'none'; chList.setFocused(false);
     }
 
+    // With named alternatives (other channels of the same station), the viewer picks one from a list;
+    // otherwise (backup URLs of one channel) the next source, as before.
+    var srcLabels = null;
     function switchSource() {
-      if (!E.switchSource()) return;
+      if (srcLabels && srcLabels.length === E.urls.length) {
+        UI.menu({ title: t('player.switchSource'), focus: E.urlIdx,
+          items: srcLabels.map(function (l, i) { return { label: l, value: i, active: i === E.urlIdx }; }),
+          onPick: function (it) { switchTo(it.value); } });
+        return;
+      }
+      switchTo(null);
+    }
+    function switchTo(idx) {
+      if (!E.switchSource(idx)) return;
       subsText.textContent = '';
       langApplied = false;
       updateSource(); setStatus();
@@ -451,7 +476,11 @@
       subsText.textContent = ''; clearT('subs');
       hideError(); hideNext();
       E.setRect(null);
-      E.play(item, { startAt: live ? 0 : (p.startAt || 0), urls: p.urls, force: !(E.item && E.item.id === item.id && E.state !== 'error' && E.state !== 'idle') });
+      // Live: backup sources are the channel's own backup URLs and its station's other channels (round 7).
+      var urls = p.urls, ls = live && !urls ? app.liveSources(item) : null;
+      srcLabels = ls ? ls.labels : null;
+      if (ls) urls = ls.urls;
+      E.play(item, { startAt: live ? 0 : (p.startAt || 0), urls: urls, force: !(E.item && E.item.id === item.id && E.state !== 'error' && E.state !== 'idle') });
       showOsd(false);
       setStatus();
     }
@@ -517,6 +546,8 @@
           if (k === 'BACK' || UI.hdir(k) > 0) { closeList(); return true; }
           if (k === 'BLUE' || k === 'GUIDE') { openGuide(); return true; }
           if (k === 'YELLOW') { openList(!listFavs); return true; }
+          // Red: add the focused channel to (or remove it from) one of the viewer's channel groups (round 7).
+          if (k === 'RED' && chList.current()) { clearT('list'); ITV.chGroups.picker(app, chList.current(), function () { if (mode === 'list') listTimer(); }); return true; }
           listTimer();
           if (k === 'CH_UP' || k === 'CH_DOWN') { chList.move((k === 'CH_UP' ? -1 : 1) * chList.visible); return true; }
           chList.key(k); return true;

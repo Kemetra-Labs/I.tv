@@ -216,7 +216,10 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   await p.waitForTimeout(400);
   check('cwFirst', (await ev(() => ITV.app.screens.home.rowIds()))[0] === 'continue');
   await ev(() => ITV.app.screens.home.focus());
-  await press('UP', 6); await press('OK'); await p.waitForTimeout(400);
+  await press('UP', 6);
+  // Round 6: Up from the first row reaches the Home spotlight; Down comes back to the first row.
+  if ((await ev(() => ITV.app.screens.home.zone && ITV.app.screens.home.zone())) === 'hero') await press('DOWN');
+  await press('OK'); await p.waitForTimeout(400);
   r.cwOpened = await ev(() => ITV.app.top().name === 'detail' && ITV.app.top().params.item.id);
   check('cwOpensItsVersion', r.cwOpened === ids.incAr);
   check('cwResume', ((await labels('.detail-buttons .btn'))[0] || '').indexOf(await t('common.resume')) === 0);

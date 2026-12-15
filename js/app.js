@@ -16,6 +16,7 @@
     cache: new ITV.storage.Cache('itv-cache'),
     lib: null,
     catalog: new ITV.catalog.Catalog([]),
+    alts: { groups: {}, count: 0 },
     guide: new ITV.xmltv.Guide(null),
     sources: [],
     status: {},
@@ -45,9 +46,12 @@
     var el = $('toast');
     el.textContent = msg;
     D.dirAuto(el, msg);
-    el.className = 'toast show';
+    // On Live TV the top centre holds the header and its Sort & filter button: the toast sits above the
+    // preview box instead (empty space on that side), so it never hides the control just used.
+    var top = app.top(), side = top && top.name === 'live' ? ' toast-side' : '';
+    el.className = 'toast show' + side;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.className = 'toast'; }, ms || 2800);
+    toastTimer = setTimeout(function () { el.className = 'toast' + side; }, ms || 2800);
   };
   app.busy = function (on, text) {
     $('busy').className = on ? 'busy show' : 'busy';
@@ -358,16 +362,101 @@
     for (var i = 0; i < app.sources.length; i++) if (app.sources[i].id === item.sourceId) return app.sources[i];
     return null;
   };
-  app.canCatchup = function (ch, prog) {
-    if (!ch || !prog || !ch.catchupDays || !ch.pid) return false;
+  // Archive capability (round 7): only what the source declares. Xtream: tv_archive with a duration
+  // (catchupDays, Xtream stream id); M3U: catchup / catchup-source / timeshift with days > 0 (ITV.catchup.info).
+  // Returns {type: 'xtream' | 'm3u', days} or null. Nothing is ever simulated.
+  app.archive = function (ch) {
+    if (!ch || ch.kind !== 'live') return null;
     var src = app.sourceOf(ch);
-    return !!src && src.type === 'xtream' && prog.start < Date.now() && prog.start > Date.now() - ch.catchupDays * 86400000;
+    if (!src) return null;
+    if (src.type === 'xtream') return ch.catchupDays > 0 && ch.pid ? { type: 'xtream', days: ch.catchupDays } : null;
+    var c = ITV.catchup.info(ch);
+    return c ? { type: 'm3u', days: c.days } : null;
   };
+  app.archiveDays = function (ch) { var a = app.archive(ch); return a ? a.days : 0; };
+  app.canCatchup = function (ch, prog) {
+    var a = app.archive(ch);
+    return !!a && !!prog && prog.start < Date.now() && prog.start > Date.now() - a.days * 86400000;
+  };
+  // Archive URL from `from` to `to` (ms). Xtream: the provider's timeshift path in its time zone; M3U:
+  // the playlist's template (ITV.catchup). DEVICE VALIDATION REQUIRED: provider archives differ.
+  function archiveUrl(ch, from, to) {
+    var a = app.archive(ch), src = app.sourceOf(ch);
+    if (!a) return '';
+    if (a.type === 'm3u') return ITV.catchup.url(ch, from, to, { now: Date.now() });
+    var st = app.status[src.id], tz = st && st.info ? st.info.serverTz : '';
+    return ITV.xtream.timeshiftUrl(src, ch.pid, ITV.xtream.serverWall(from, tz), Math.max(1, (to - from) / 60000));
+  }
   app.catchupItem = function (ch, prog) {
-    var src = app.sourceOf(ch), st = app.status[src.id], tz = st && st.info ? st.info.serverTz : '';
     var end = Math.min(prog.stop, Date.now());
-    var url = ITV.xtream.timeshiftUrl(src, ch.pid, ITV.xtream.serverWall(prog.start, tz), Math.max(1, (end - prog.start) / 60000));
+    var a = app.archive(ch), url = archiveUrl(ch, prog.start, a && a.type === 'm3u' ? prog.stop : end);
     return { id: ch.id + ':cu:' + prog.start, kind: 'catchup', title: ch.title + ' \u00B7 ' + prog.title, logo: ch.logo, url: url, group: ch.group, catchupOf: ch.id };
+  };
+
+  // Same-station groups (ITV.channels.alternatives) for the current catalog: about 4 us per channel on a
+  // desktop CPU (title parsing and three linking passes). Built in small slices (about 8 ms each, any screen)
+  // starting 1.5 s after a catalog build, so a zap or a key never waits for them; at once only when Live TV
+  // needs them before the slices are done (the slices' work so far is kept).
+  var EMPTY_ALTS = { groups: {}, count: 0 }, altsCat = null, altsTimer = null, altsJob = null;
+  app.getAlts = function () {
+    if (altsCat !== app.catalog) {
+      var a0 = Date.now();
+      clearTimeout(altsTimer);
+      if (!altsJob || altsJob.cat !== app.catalog) altsJob = { cat: app.catalog, job: new ITV.channels.AltJob(app.catalog.kinds.live), ms: 0 };
+      altsJob.job.step();
+      app.alts = altsJob.job.result();
+      altsCat = app.catalog;
+      if (app.perf) { app.perf.altsMs = altsJob.ms + Date.now() - a0; app.perf.altGroups = app.alts.count; app.perf.altsSync = true; }
+      altsJob = null;
+    }
+    return app.alts;
+  };
+  var ALT_SLICE_MS = 8, ALT_SLICE_UNITS = 50;
+  function prepareAlts() {
+    app.alts = EMPTY_ALTS; altsCat = null;
+    clearTimeout(altsTimer);
+    var c = app.catalog;
+    altsJob = { cat: c, job: new ITV.channels.AltJob(c.kinds.live), ms: 0, slices: 0, longest: 0 };
+    var step = function () {
+      var j = altsJob;
+      if (!j || j.cat !== c || app.catalog !== c || altsCat === c) return;
+      var t0 = Date.now(), done = false;
+      while (!done && Date.now() - t0 < ALT_SLICE_MS) done = j.job.step(ALT_SLICE_UNITS);
+      var took = Date.now() - t0;
+      j.ms += took; j.slices++; j.longest = Math.max(j.longest, took);
+      if (!done) { altsTimer = setTimeout(step, 20); return; }
+      app.alts = j.job.result(); altsCat = c; altsJob = null;
+      if (app.perf) { app.perf.altsMs = j.ms; app.perf.altGroups = app.alts.count; app.perf.altsSlices = j.slices; app.perf.altsLongestSlice = j.longest; app.perf.altsSync = false; }
+      if (app.alts.count) refreshScreens();
+    };
+    altsTimer = setTimeout(step, 1500);
+  }
+
+  // Backup sources of a live channel (round 7): the channel's own backup URLs (alts), then the other
+  // channels of its station group in the preferred-quality order. {urls, labels}; labels name the channel
+  // and its quality, never a URL. Hidden channels are left out.
+  app.liveSources = function (ch) {
+    if (!ch || ch.kind !== 'live' || !ch.url) return null;
+    var CH = ITV.channels, view = app.lib.liveView(), pref = view.altQuality, h = app.hidden();
+    // Never computed here: a zap or a start-up channel does not wait for the groups (ready 1.5 s after a load).
+    var alts = altsCat === app.catalog ? app.alts : null, g = alts && ch._alt ? alts.groups[ch._alt] : null;
+    // Other channels are backups only on the evidence the merge setting accepts ('List every copy' keeps the
+    // strict evidence): a name-only match ("EVENT 01" in two PPV categories) never starts another channel.
+    if (g && !CH.merges(g, view.merge === 'all' ? 'all' : 'strict')) alts = null;
+    var others = CH.order(ch, alts, pref, function (x) { return x.url && !app.isBlocked(x, h); });
+    if (!others.length) return null;
+    var urls = [], labels = [];
+    function add(x, own) {
+      var list = [x.url].concat(x.alts || []);
+      for (var i = 0; i < list.length; i++) if (list[i] && urls.indexOf(list[i]) < 0) {
+        var q = ITV.titles.qualityLabel(CH.quality(x)), s = app.sourceOf(x), multi = app.sources.length > 1;
+        labels.push(x.title + (q && x.title.indexOf(q) < 0 ? '  \u00B7  ' + q : '') + (multi && s ? '  \u00B7  ' + s.name : '') + (i ? '  \u00B7  ' + t('player.backup') : ''));
+        urls.push(list[i]);
+      }
+    }
+    add(ch, true);
+    for (var j = 0; j < others.length; j++) add(others[j]);
+    return { urls: urls, labels: labels };
   };
 
   // Own channel number (swaps with the channel that had it); lists and zapping follow at once.
@@ -385,18 +474,13 @@
 
   /* Pause and rewind live TV, on channels whose provider keeps an archive (Xtream catch-up). */
   var TIMESHIFT_BACK = 30 * 60000; // without a guide, the window starts 30 minutes back
-  app.canTimeshift = function (ch) {
-    if (!ch || ch.kind !== 'live' || !ch.catchupDays || !ch.pid) return false;
-    var src = app.sourceOf(ch);
-    return !!src && src.type === 'xtream';
-  };
+  app.canTimeshift = function (ch) { return !!app.archive(ch); };
   // {item, startAt}: the archive from the programme's start (or 30 min back) up to now, opened at `at`.
   app.timeshiftAt = function (ch, at) {
-    var now = Date.now(), prog = app.guide.nowNext(ch, at).now;
-    var from = prog && prog.start > now - ch.catchupDays * 86400000 ? prog.start : Math.min(at, now) - TIMESHIFT_BACK;
+    var now = Date.now(), prog = app.guide.nowNext(ch, at).now, days = app.archiveDays(ch);
+    var from = prog && prog.start > now - days * 86400000 ? prog.start : Math.min(at, now) - TIMESHIFT_BACK;
     from = Math.floor(from / 60000) * 60000;
-    var src = app.sourceOf(ch), st = app.status[src.id], tz = st && st.info ? st.info.serverTz : '';
-    var url = ITV.xtream.timeshiftUrl(src, ch.pid, ITV.xtream.serverWall(from, tz), Math.max(1, Math.ceil((now - from) / 60000) + 1));
+    var url = archiveUrl(ch, from, from + (Math.ceil((now - from) / 60000) + 1) * 60000);
     return {
       item: { id: ch.id + ':ts:' + from, kind: 'catchup', title: ch.title, logo: ch.logo, url: url, group: ch.group, catchupOf: ch.id, liveOf: ch, tsFrom: from },
       startAt: Math.max(0, Math.round((at - from) / 1000))
@@ -661,7 +745,11 @@
       cur._sig = sr._sig; // _details stays unset, so opening the series fetches the current list
     });
     if (app.lib.channelNumberCount()) app.catalog.renumber(app.lib.data.chnum);
+    // Round 7: guide matches are remembered per channel list; channels that are the same station
+    // (alternatives) are worked out shortly after, off the start-up path (app.getAlts).
+    if (app.guide && app.guide.clearMemo) app.guide.clearMemo();
     app.perf = { catalogMs: Date.now() - t0, items: app.catalog.count() };
+    prepareAlts();
     migrateV1();
     prepareSearch();
     prepareRecs(4000);
@@ -737,7 +825,9 @@
         // Never trade a working guide for an empty one from a failed fetch of the same guide links.
         if (err && app.guide && app.guideKey === key && !hasProgrammes(guide) && hasProgrammes(app.guide)) guide = app.guide;
         else { app.guide = guide; app.guideKey = key; }
-        if (!err) app.guideAt = Date.now();
+        // The guide's age is when it was downloaded: a copy read from the saved cache keeps its own date
+        // (round 7 fix: it counted as fresh, so a day-old saved guide waited another 12 h for upkeep).
+        if (!err) app.guideAt = fromCache && info && info.updated ? info.updated : Date.now();
         if (!fromCache) hz('timing', 'guideLoad', Date.now() - g0);
         var gs = null;
         try { if (app.health) gs = ITV.health.guideStats(guide, app.catalog); } catch (e) { gs = null; }
@@ -904,6 +994,11 @@
   app.applyTextSize = function () {
     document.body.className = document.body.className.replace(/ ?\btext-large\b/g, '') + (app.lib.pref('textSize') === 'large' ? ' text-large' : '');
   };
+  // Round 6: colour theme as a body class (true black needs none; Midnight and High contrast override colours).
+  app.applyTheme = function () {
+    var th = app.lib.theme();
+    document.body.className = document.body.className.replace(/ ?\btheme-\w+/g, '') + (th !== 'oled' ? ' theme-' + th : '');
+  };
 
   // Screensaver (OLED care): after the chosen idle time anywhere but a playing video, a dark screen
   // with a clock that moves every minute. Any key or pointer move wakes it.
@@ -1012,7 +1107,10 @@
     if (autoRefreshDue()) { app.refresh({ quiet: true }); return; }
     // guideTried also limits retries of a guide that keeps failing to one per GUIDE_RETRY.
     var now = Date.now();
-    if (app.epgUrls && app.epgUrls.length && !app.guideLoading && now - (app.guideAt || 0) > GUIDE_MAX_AGE && now - (app.guideTried || 0) > GUIDE_RETRY) loadGuide(app.epgUrls, false);
+    // Stale (older than the refresh interval, at most 12 h) or running out within 3 hours (round 7).
+    var hours = app.lib.pref('refreshHours'), maxAge = hours > 0 ? Math.min(GUIDE_MAX_AGE, hours * 3600000) : GUIDE_MAX_AGE;
+    if (app.epgUrls && app.epgUrls.length && !app.guideLoading && ITV.xmltv.refreshDue({ now: now, at: app.guideAt || 0, tried: app.guideTried || 0,
+      maxAgeMs: maxAge, retryMs: GUIDE_RETRY, endsAt: app.guide && app.guide.endsAt ? app.guide.endsAt() : 0 })) loadGuide(app.epgUrls, false, true);
   }
   app.upkeep = upkeep;
 
@@ -1079,6 +1177,7 @@
     setInterval(app.chanTick, 60000);
     document.addEventListener('mousemove', function () { app.lastInput = Date.now(); });
     app.applyTextSize();
+    app.applyTheme();
     setInterval(upkeep, 15 * 60000);
 
     // Sources (migrating the v1.0 single-source setting).

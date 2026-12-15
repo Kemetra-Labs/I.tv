@@ -34,6 +34,8 @@ const shots = process.env.SHOTS || require('os').tmpdir();
     if (at < 0) return null;
     await ev(() => ITV.app.screens.home.focus());
     for (let i = 0; i < 20; i++) { await press('UP'); }
+    // Round 6: Up from the first row reaches the Home spotlight; Down comes back to the first row.
+    if ((await ev(() => ITV.app.screens.home.zone && ITV.app.screens.home.zone())) === 'hero') await press('DOWN');
     await press('DOWN', at); await p.waitForTimeout(250);
     return ev(() => document.querySelector('.scr-home .hero-text') ? document.querySelector('.scr-home .hero-text').textContent : '');
   };

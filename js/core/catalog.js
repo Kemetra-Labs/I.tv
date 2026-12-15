@@ -39,7 +39,8 @@
       var it = {
         id: source.id + ':' + kind.charAt(0) + ':' + U.hash(key), sourceId: source.id, kind: kind,
         title: c.name, group: c.group, logo: U.safeUrl(c.logo), epgId: c.tvgId, tvgName: c.tvgName,
-        num: c.chno || c.num, url: c.url, catchupDays: c.catchupDays || 0, catchup: c.catchup || '', catchupSource: c.catchupSource || ''
+        num: c.chno || c.num, url: c.url, catchupDays: c.catchupDays || 0, catchup: c.catchup || '', catchupSource: c.catchupSource || '',
+        timeshift: c.timeshift || 0, catchupCorrection: c.catchupCorrection || 0
       };
       if (kind === 'episode') {
         var m = EP_RE.exec(c.name);
@@ -541,7 +542,7 @@
 
   // Keep only what is needed to rebuild the catalog from cache.
   var KEEP = ['id', 'sourceId', 'pid', 'kind', 'title', 'group', 'groupId', 'logo', 'backdrop', 'epgId', 'tvgName', 'num', 'url', 'alts',
-    'added', 'rating', 'year', 'plot', 'genre', 'cast', 'director', 'ext', 'catchupDays', 'catchup', 'catchupSource', 'seriesId',
+    'added', 'rating', 'year', 'plot', 'genre', 'cast', 'director', 'ext', 'catchupDays', 'catchup', 'catchupSource', 'timeshift', 'catchupCorrection', 'seriesId',
     'season', 'episode', 'duration', 'seasons', 'adult', 'tmdb', '_pm', '_q', '_codec', '_lang', '_y', '_bk'];
   function serialize(items) {
     var maxYear = new Date().getFullYear() + 1;

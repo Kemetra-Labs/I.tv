@@ -10,7 +10,11 @@
 // idle slices in the app; timed whole here), Home's personal rows (2 "Because you watched" seeds + genres) and
 // one "More like this".
 // dupCatalogMs / dupVariantGroups: catalog build on a duplicate-heavy movie list (see dupTitles).
+// Round 7: altsMs (same-station groups over the live channels, done after every catalog build), guideMatchMs (first
+// guide lookup of every live channel: the name index and per-channel matching), sportsMs (Sports Center data over
+// every live channel, programmes classified on first use).
 var M3U = require('../js/m3u.js'), CAT = require('../js/core/catalog.js'), XMLTV = require('../js/core/xmltv.js');
+var CHN = require('../js/core/channels.js'), SPO = require('../js/core/sports.js');
 var REC = require('../js/core/recommend.js'), LIB = require('../js/core/library.js'), STO = require('../js/storage.js');
 var fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 function ms(fn) { var t = process.hrtime(); var r = fn(); var d = process.hrtime(t); return { ms: d[0] * 1e3 + d[1] / 1e6, r: r }; }
@@ -50,6 +54,15 @@ function vocabTitles(n) {
 // Review fix (round 5 grouping): the synthetic playlist has no duplicate versions (variantGroups 0), so the
 // grouping pass was never timed. dup*: n movies, one third extra versions of another title in IPTV style
 // ("Film N 4K (Y)", "|EN| Film N (Y)", "AR: …", some with a provider TMDB id): n/3 groups.
+// Live channels sharing stations: 5 copies per station (quality / country variants), a third without tvg-id.
+function dupLive(n) {
+  var Q = ['HD', 'SD', 'FHD', '4K', ''], C = ['UK: ', 'DE: ', '', 'AR: '], out = [];
+  for (var i = 0; i < n; i++) {
+    var g = Math.floor(i / 5);
+    out.push({ id: 'd:l:' + i, kind: 'live', title: C[g % 4] + 'Station ' + g + ' ' + Q[i % 5], group: 'Group ' + (g % 50), url: 'http://h.example/' + i, epgId: g % 3 ? 'st' + g : '' });
+  }
+  return out;
+}
 function dupTitles(n) {
   var out = [], tags = ['4K', 'FHD', '|EN|', 'HD', 'AR:'];
   for (var i = 0; i < n; i++) {
@@ -116,6 +129,26 @@ SIZES.forEach(function (n) {
   var colds = [0, 1, 2].map(function () { return +cp.execFileSync(process.execPath, [__filename, '--cold', file]).toString(); });
   fs.unlinkSync(file);
   var epg = ms(function () { return XMLTV.parse(g.xml, {}); });
+  var live = cat.kinds.live;
+  var guide = new XMLTV.Guide(epg.r);
+  // Guide matching first, on channels nothing has parsed yet (the real first sweep after a catalog build
+  // or a guide load); then again with the per-channel caches warm (after alternatives).
+  var gm = ms(function () { var k = 0; for (var i = 0; i < live.length; i++) if (guide.resolve(live[i])) k++; return k; });
+  var alts = ms(function () { return CHN.alternatives(live); });
+  guide.clearMemo();
+  var gmWarm = ms(function () { var k = 0; for (var i = 0; i < live.length; i++) if (guide.resolve(live[i])) k++; return k; });
+  // Alternatives on a merge-heavy list (5 copies per station: quality and country variants, a third without
+  // tvg-id) and the idle steps of the app's AltJob (50 units per step, as js/app.js): p99 and max (the max is
+  // usually a GC pause).
+  var dl = dupLive(live.length), dalts = ms(function () { return CHN.alternatives(dl); });
+  var dl2 = dupLive(live.length), job = new CHN.AltJob(dl2), slices = [];
+  for (var done = false; !done;) { var s0 = process.hrtime.bigint(); done = job.step(50); slices.push(Number(process.hrtime.bigint() - s0) / 1e6); }
+  slices.sort(function (a, b) { return a - b; });
+  var sliceMax = slices[slices.length - 1], sliceP99 = slices[Math.floor(slices.length * 0.99)];
+  var spCh = live.map(function (c) { return { ch: c, sports: !!(c.topics && c.topics.indexOf('sports') >= 0) }; });
+  var spOf = function (c) { var k = guide.resolve(c); return k ? { key: k, list: guide.programmes[k] } : null; };
+  var sp = ms(function () { return SPO.collect(spCh, spOf, {}); });
+  var spWarm = ms(function () { return SPO.collect(spCh, spOf, {}); });
   rows.push({ entries: n, m3uKB: Math.round(g.m3u.length / 1024), parseMs: +parse.ms.toFixed(1), toItemsMs: +items.ms.toFixed(1), catalogMs: +build.ms.toFixed(1),
     searchMedianMs: +median(lat).toFixed(2), searchMaxMs: +Math.max.apply(null, lat).toFixed(2), searchArMedianMs: +median(ar).toFixed(2), searchArMaxMs: +Math.max.apply(null, ar).toFixed(2),
     typingPerKeyMs: +median(typing).toFixed(2),
@@ -125,6 +158,8 @@ SIZES.forEach(function (n) {
     dupCatalogMs: +median(dups.map(function (d) { return d.ms; })).toFixed(1), dupVariantGroups: dups[0].r.variantGroups,
     recIndexMs: +recIdx.ms.toFixed(1), recHomeMs: +recHome.ms.toFixed(1), recBecauseRows: recHome.r[0].length, recSimilarMs: +recSim.ms.toFixed(1),
     cacheKB: Math.round(ser.r.length / 1024), cacheRestoreMs: +restore.ms.toFixed(1), coldRestoreMs: +median(colds).toFixed(1),
+    liveChannels: live.length, altsMs: +alts.ms.toFixed(1), altGroups: alts.r.count, altsDupMs: +dalts.ms.toFixed(1), altDupGroups: dalts.r.count, altStepP99Ms: +sliceP99.toFixed(2), altStepMaxMs: +sliceMax.toFixed(2),
+    guideMatchMs: +gm.ms.toFixed(1), guideMatchWarmMs: +gmWarm.ms.toFixed(1), guideMatched: gm.r, sportsMs: +sp.ms.toFixed(1), sportsWarmMs: +spWarm.ms.toFixed(1),
     epgProgrammes: epg.r.count, epgKB: Math.round(g.xml.length / 1024), epgParseMs: +epg.ms.toFixed(1),
     heapMB: Math.round(process.memoryUsage().heapUsed / 1048576) });
 });

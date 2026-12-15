@@ -63,6 +63,47 @@
       } });
   };
 
+  /* ---------------- own channel groups (round 7) ---------------- */
+  // Shared by Live TV (Sort & filter) and the channel list over the video (red key).
+  function newGroup(app, then) {
+    if (app.lib.chGroups().length >= ITV.library.COLLECTIONS_MAX) { app.toast(t('cg.max', { n: ITV.library.COLLECTIONS_MAX })); return; }
+    UI.prompt({ title: t('cg.name'), maxLen: ITV.library.COLLECTION_NAME_MAX, onDone: function (name) {
+      var g = app.lib.createChGroup(name);
+      if (g && then) then(g);
+    } });
+  }
+  // The groups with a check on those holding the channel, and "New group".
+  function groupPicker(app, ch, done) {
+    var L = app.lib;
+    var items = L.chGroups().map(function (g) { return { label: g.name, value: g.id, active: L.inChGroup(g.id, ch.id) }; });
+    items.push({ label: t('cg.new'), value: '' });
+    var toggle = function (g) {
+      if (L.toggleInChGroup(g.id, ch.id)) app.toast(t('cg.added', { g: g.name }));
+      else if (g.ids.length >= ITV.library.COLLECTION_ITEMS_MAX && !L.inChGroup(g.id, ch.id)) app.toast(t('cg.full', { n: ITV.library.COLLECTION_ITEMS_MAX }));
+      else app.toast(t('cg.removed', { g: g.name }));
+      app.refreshScreens();
+      if (done) done();
+    };
+    UI.menu({ title: t('cg.title') + '  \u00B7  ' + ch.title, items: items, onPick: function (it) {
+      if (it.value) { toggle(L.chGroup(it.value)); return; }
+      setTimeout(function () { newGroup(app, toggle); }, 0);
+    } });
+  }
+  function groupActions(app, g, done) {
+    UI.menu({ title: g.name, items: [{ label: t('cg.rename', { g: g.name }), value: 'rename' }, { label: t('cg.delete', { g: g.name }), value: 'delete' }],
+      onPick: function (x) {
+        setTimeout(function () {
+          if (x.value === 'rename') UI.prompt({ title: t('cg.rename', { g: g.name }), value: g.name, maxLen: ITV.library.COLLECTION_NAME_MAX, onDone: function (name) {
+            if (app.lib.renameChGroup(g.id, name)) { app.toast(t('cg.renamed')); app.refreshScreens(); if (done) done(); }
+          } });
+          else UI.confirm(t('cg.deleteConfirm', { g: g.name }), function () {
+            app.lib.deleteChGroup(g.id); app.toast(t('cg.deleted')); app.refreshScreens(); if (done) done();
+          }, t('common.remove'), { safe: true });
+        }, 0);
+      } });
+  }
+  ITV.chGroups = { picker: groupPicker, actions: groupActions, create: newGroup };
+
   ITV.screens.live = function (app) {
     var el = D.h('div', 'scr scr-live');
     var catEl = D.h('div', 'live-cats');
@@ -77,7 +118,12 @@
     var head = D.h('div', 'live-head');
     var headTitle = D.h('div', 'browse-title', t('nav.live'));
     var headSub = D.h('div', 'browse-sub');
-    head.appendChild(headTitle); head.appendChild(headSub);
+    // Sort & filter and the channel groups (round 7): Up from the top of either list.
+    var optBtn = D.h('div', 'btn live-opts', t('live.options'));
+    // Beside the title, away from the top centre where toasts appear ("Added to <group>" after using it).
+    var headRow = D.h('div', 'live-title-row');
+    headRow.appendChild(headTitle); headRow.appendChild(optBtn);
+    head.appendChild(headRow); head.appendChild(headSub);
     el.appendChild(head); el.appendChild(catEl); el.appendChild(chEl); el.appendChild(side);
 
     var zone = 'channels', previewTimer = null, previewing = null, cats = [], rowTick = null;
@@ -113,13 +159,20 @@
           txt.appendChild(bar);
         }
         r.appendChild(txt);
-        if (app.lib.isFavorite(ch.id)) r.appendChild(D.h('span', 'chan-fav', '★'));
-        if (ch.catchupDays) r.appendChild(D.h('span', 'chan-cu', '↺'));
+        if (srcCounts[ch.id]) r.appendChild(D.h('span', 'chan-srcs', ITV.i18n.plural('live.sources', srcCounts[ch.id])));
+        if (favMark(ch)) r.appendChild(D.h('span', 'chan-fav', '★'));
+        // Catch-up only where the source declares an archive (Xtream tv_archive, M3U catchup attributes).
+        if (app.archiveDays(ch)) r.appendChild(D.h('span', 'chan-cu', t('live.cuMark')));
         return r;
       },
       onFocus: function (ch) { showInfo(ch); schedulePreview(ch); },
       onSelect: function (ch) { watch(ch); },
-      empty: function () { var c = catList.current(); return c && c.id === 'fav' ? t('live.noFavorites') : t('live.noChannels'); }
+      empty: function () {
+        var c = catList.current(), v = app.lib.liveView();
+        if (c && c.id === 'fav') return t('live.noFavorites');
+        if (c && c.cg) return t('cg.empty');
+        return v.country || v.quality ? t('live.noFiltered') : t('live.noChannels');
+      }
     });
 
     function buildCats(keepId) {
@@ -128,15 +181,20 @@
       var favs = live.filter(function (c) { return app.lib.isFavorite(c.id); });
       var recent = app.lib.recentLiveIds().map(function (id) { return app.catalog.get(id); }).filter(Boolean);
       cats = [
-        { id: 'all', name: t('live.all'), items: live, count: live.length },
-        { id: 'fav', name: t('live.favorites'), items: favs, count: favs.length },
-        { id: 'recent', name: t('live.recent'), items: recent, count: recent.length }
+        { id: 'all', name: t('live.all'), items: live, count: live.length, merge: true },
+        { id: 'fav', name: t('live.favorites'), items: favs, count: favs.length }
       ];
+      // The viewer's own channel groups (round 7), next to Favorites. Kept by id: hidden channels skipped.
+      app.lib.chGroups().forEach(function (g) {
+        var items = g.ids.map(function (id) { return app.catalog.get(id); }).filter(function (c) { return c && c.kind === 'live' && !app.isBlocked(c, h); });
+        cats.push({ id: 'cg:' + g.id, cg: g.id, name: g.name, items: items, count: items.length });
+      });
+      cats.push({ id: 'recent', name: t('live.recent'), items: recent, count: recent.length, own: true });
       // Round 9: from this profile's watch time; listed only when there is some.
       var chNow = app.channelsNow(h).map(function (x) { return x.item; }), most = app.channelsMost(h).map(function (x) { return x.item; });
-      if (chNow.length) cats.push({ id: 'now', name: t('live.channelsNow'), items: chNow, count: chNow.length });
-      if (most.length) cats.push({ id: 'most', name: t('live.mostWatched'), items: most, count: most.length });
-      cats = cats.concat(app.catalog.visibleGroups('live', h).map(function (g) { return { id: 'g:' + g.name, name: g.name, group: g.name, count: g.count }; }));
+      if (chNow.length) cats.push({ id: 'now', name: t('live.channelsNow'), items: chNow, count: chNow.length, own: true });
+      if (most.length) cats.push({ id: 'most', name: t('live.mostWatched'), items: most, count: most.length, own: true });
+      cats = cats.concat(app.catalog.visibleGroups('live', h).map(function (g) { return { id: 'g:' + g.name, name: g.name, group: g.name, count: g.count, merge: true }; }));
       var want = keepId || app.store.get('liveCat', 'all'), idx = 0;
       for (var i = 0; i < cats.length; i++) if (cats[i].id === want) idx = i;
       catList.setItems(cats, idx);
@@ -145,11 +203,49 @@
     // Category moves with a held key fill the channel list once the list settles.
     function flushFill() { if (fillTimer) fillChannels(0); }
     function channelsOf(c) { return !c ? [] : c.items || app.catalog.inGroup('live', c.group, hiddenNow); }
+    // Round 7: filters (country / language, quality), sort and one entry per station, from this profile's
+    // Live TV view. Lists with their own order (Recent, Your channels now, Most watched) keep it; lists kept
+    // by id (Favorites, own groups) show every channel the viewer put there.
+    var srcCounts = {}, srcMembers = {};
+    // Favourite mark of a row: the channel, or any channel its merged entry stands for.
+    function favMark(ch) {
+      if (app.lib.isFavorite(ch.id)) return true;
+      var m = srcMembers[ch.id];
+      if (m) for (var i = 0; i < m.length; i++) if (app.lib.isFavorite(m[i].id)) return true;
+      return false;
+    }
+    function viewOf(c, list) {
+      var v = app.lib.liveView(), CH = ITV.channels;
+      list = CH.filter(list, { country: v.country, quality: v.quality });
+      if (!c || !c.own) list = CH.sort(list, v.sort, { minutes: minutesMap(), recent: app.lib.recentLiveIds() });
+      srcCounts = {};
+      srcMembers = {};
+      if (c && c.merge) {
+        // A member the viewer favourited or numbered stands in for its station, so the row shows their star
+        // and their number (and YELLOW acts on that channel).
+        var nums = app.lib.data.chnum || {};
+        var res = CH.collapse(list, app.getAlts(), v.merge, v.altQuality, function (x) { return app.lib.isFavorite(x.id) ? 2 : nums.hasOwnProperty(x.id) ? 1 : 0; });
+        list = res.list; srcCounts = res.counts; srcMembers = res.members || {};
+      }
+      return list;
+    }
+    function minutesMap() {
+      if (app.lib.liveView().sort !== 'most') return null;
+      var m = {}, e = ITV.chanstats.entries(app.lib.channelStats(), Date.now());
+      for (var i = 0; i < e.length; i++) m[e[i].id] = e[i].total;
+      return m;
+    }
     function fillChannels(idx, keepChannelId) {
       clearTimeout(fillTimer); fillTimer = null;
       var c = catList.current();
-      var list = channelsOf(c);
-      if (keepChannelId) for (var i = 0; i < list.length; i++) if (list[i].id === keepChannelId) idx = i;
+      var list = viewOf(c, channelsOf(c));
+      if (keepChannelId) {
+        var found = false;
+        for (var i = 0; i < list.length; i++) if (list[i].id === keepChannelId) { idx = i; found = true; }
+        // The channel stands inside a merged entry: focus that entry.
+        var kc = !found && app.catalog.get(keepChannelId);
+        if (kc && kc._alt) for (var j = 0; j < list.length; j++) if (list[j]._alt === kc._alt) { idx = j; break; }
+      }
       chList.setItems(list, idx || 0);
       headSub.textContent = (c ? c.name + '  ·  ' : '') + t('common.channels', { n: list.length });
       D.dirAuto(headSub, headSub.textContent);
@@ -173,7 +269,9 @@
         if (p[0] === 'now' && p[1].desc) b.appendChild(D.dirAuto(D.h('div', 'li-desc', p[1].desc), p[1].desc));
         infoEl.appendChild(b);
       });
-      if (ch.catchupDays) infoEl.appendChild(D.h('div', 'li-cu', t('live.catchup', { n: ch.catchupDays })));
+      var cuDays = app.archiveDays(ch);
+      if (cuDays) infoEl.appendChild(D.h('div', 'li-cu', t('live.catchup', { n: cuDays })));
+      if (srcCounts[ch.id]) infoEl.appendChild(D.h('div', 'li-cu', t('live.sourcesInfo', { n: srcCounts[ch.id] })));
       var why = app.channelWhy(ch);
       if (why) infoEl.appendChild(D.h('div', 'li-why', why));
       infoEl.appendChild(D.dirAuto(D.h('div', 'li-group', ch.group), ch.group));
@@ -189,7 +287,9 @@
         if (app.top() !== screen || !ch) return;
         previewing = ch;
         app.engine.setRect(ITV.i18n.rtl() ? PREVIEW_RTL : PREVIEW_LTR);
-        app.engine.play(ch, { force: true, preview: true }); // a preview: not counted as a play (Health)
+        // The station's sources too, so going full screen keeps Switch source and the backups (round 7).
+        var ls = app.liveSources(ch);
+        app.engine.play(ch, { force: true, preview: true, urls: ls ? ls.urls : null }); // a preview: not counted as a play (Health)
         frame.className = 'live-preview active';
       }, PREVIEW_DELAY);
     }
@@ -204,7 +304,50 @@
       app.play(ch, { context: chList.items }); // same item keeps playing: the player just goes full screen
     }
 
-    function setZone(z) { zone = z; catList.setFocused(z === 'cats'); chList.setFocused(z === 'channels'); }
+    function setZone(z) {
+      if (z !== 'opts' && zone !== 'opts') optFrom = z;
+      zone = z; catList.setFocused(z === 'cats'); chList.setFocused(z === 'channels');
+      optBtn.className = 'btn live-opts' + (z === 'opts' ? ' focused' : '');
+    }
+    var optFrom = 'channels';
+    function refill() { var k = chList.current(); buildCats(catList.current() && catList.current().id); fillChannels(0, k && k.id); }
+    function setView(k, v) { app.lib.setPref(k, v); refill(); }
+    function valueLabel(k, v) {
+      if (k === 'country') { var l = t('lang.' + v); return l === 'lang.' + v ? v : l; }
+      return ITV.titles.qualityLabel(v);
+    }
+    function pickMenu(title, items, cur, onPick) {
+      setTimeout(function () { UI.menu({ title: title, items: items.map(function (x) { return { label: x.label, value: x.value, active: x.value === cur }; }), onPick: function (it) { onPick(it.value); } }); }, 0);
+    }
+    // Sort & filter: only filters the channels carry enough data for (ITV.channels.facets over every
+    // visible channel); a filter already set can always be cleared.
+    function optionsMenu() {
+      var v = app.lib.liveView(), f = ITV.channels.facets(app.visibleLive()), items = [], ch = zone === 'opts' && optFrom === 'channels' || zone === 'channels' ? chList.current() : null;
+      var c = catList.current();
+      items.push({ label: t('common.sort', { s: t('lsort.' + v.sort) }), value: 'sort' });
+      if (f.country || v.country) items.push({ label: t('live.country', { v: v.country ? valueLabel('country', v.country) : t('live.any') }), value: 'country' });
+      if (f.quality || v.quality) items.push({ label: t('live.quality', { v: v.quality ? valueLabel('quality', v.quality) : t('live.any') }), value: 'quality' });
+      if (v.country || v.quality) items.push({ label: t('live.clearFilters'), value: 'clear' });
+      if (app.getAlts().count) {
+        items.push({ label: t('live.merge', { v: t('merge.' + v.merge) }), value: 'merge' });
+        items.push({ label: t('live.altQ', { v: v.altQuality ? ITV.titles.qualityLabel(v.altQuality) : t('altq.best') }), value: 'altq' });
+      }
+      if (ch) items.push({ label: t('cg.add', { c: ch.title }), value: 'group' });
+      items.push({ label: t('cg.new'), value: 'new' });
+      if (c && c.cg) { var g = app.lib.chGroup(c.cg); if (g) items.push({ label: t('cg.manage', { g: g.name }), value: 'manage' }); }
+      UI.menu({ title: t('live.options'), items: items, onPick: function (it) {
+        var x = it.value;
+        if (x === 'sort') pickMenu(t('live.options'), ITV.library.LIVE_SORTS.map(function (s) { return { label: t('lsort.' + s), value: s }; }), v.sort, function (s) { setView('liveSort', s); });
+        else if (x === 'country') pickMenu(t('live.countryTitle'), [{ label: t('live.any'), value: '' }].concat((f.country || []).map(function (o) { return { label: valueLabel('country', o.value) + '  (' + o.count + ')', value: o.value }; })), v.country, function (s) { setView('liveCountry', s); });
+        else if (x === 'quality') pickMenu(t('live.qualityTitle'), [{ label: t('live.any'), value: 0 }].concat((f.quality || []).map(function (o) { return { label: valueLabel('quality', o.value) + '  (' + o.count + ')', value: o.value }; })), v.quality, function (s) { setView('liveQuality', s); });
+        else if (x === 'clear') { app.lib.setPref('liveCountry', ''); app.lib.setPref('liveQuality', 0); refill(); }
+        else if (x === 'merge') pickMenu(t('live.mergeTitle'), ITV.library.LIVE_MERGES.map(function (m) { return { label: t('merge.' + m), value: m }; }), v.merge, function (m) { setView('liveMerge', m); });
+        else if (x === 'altq') pickMenu(t('live.altQTitle'), [0, 4, 3, 2, 1].map(function (q) { return { label: q ? ITV.titles.qualityLabel(q) : t('altq.best'), value: q }; }), v.altQuality, function (q) { app.lib.setPref('altQuality', q); });
+        else if (x === 'group') setTimeout(function () { groupPicker(app, ch, refill); }, 0);
+        else if (x === 'new') setTimeout(function () { newGroup(app, function (g) { if (ch) app.lib.toggleInChGroup(g.id, ch.id); app.toast(t('cg.created', { g: g.name })); refill(); }); }, 0);
+        else if (x === 'manage') setTimeout(function () { groupActions(app, app.lib.chGroup(c.cg), function () { buildCats(app.lib.chGroup(c.cg) ? c.id : 'all'); fillChannels(0); }); }, 0);
+      } });
+    }
 
     // The preview box shows the same connection states as the full-screen player.
     app.engine.on('state', function (st) {
@@ -252,7 +395,10 @@
       idleStop: stopPreview,
       dataChanged: function (guideOnly) { if (app.top() !== screen) return; if (guideOnly) { chList.render(); showInfo(chList.current()); } else { var k = chList.current(); buildCats(catList.current() && catList.current().id); fillChannels(0, k && k.id); } },
       focus: function () { setZone(zone); },
-      blur: function () { catList.setFocused(false); chList.setFocused(false); },
+      blur: function () { catList.setFocused(false); chList.setFocused(false); optBtn.className = 'btn live-opts'; },
+      // The channel list's titles and the focused index (read by the browser checks; never URLs).
+      channelTitles: function () { return chList.items.map(function (c) { return c.title; }); },
+      channelIndex: function () { return chList.i; },
       key: function (k) {
         if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.play(ch, { context: app.visibleLive() }); }); return true; }
         if (ITV.numberEntry.key(k)) return true;
@@ -264,19 +410,26 @@
           if (nx) { app.toast(app.lib.toggleReminder(cc, nx) ? t('remind.added', { t: U.formatTime(nx.start) }) : t('remind.removed')); showInfo(cc); }
           return true;
         }
+        if (zone === 'opts') {
+          if (k === 'OK') { optionsMenu(); return true; }
+          if (k === 'DOWN' || k === 'BACK') { setZone(optFrom === 'cats' ? 'cats' : chList.items.length ? 'channels' : 'cats'); return true; }
+          return true;
+        }
         if (zone === 'cats') {
+          if (k === 'UP' && catList.i === 0) { setZone('opts'); return true; }
           if (UI.hdir(k) > 0) { flushFill(); if (chList.items.length) { setZone('channels'); schedulePreview(chList.current()); } return true; }
           return catList.key(k);
         }
         var ch = chList.current();
         if (k === 'YELLOW' && ch) { app.toggleFavorite(ch); var c = catList.current(); if (c.id === 'fav') { buildCats('fav'); fillChannels(chList.i); } else chList.render(); return true; }
         if (chList.key(k)) return true;
+        if (k === 'UP') { setZone('opts'); return true; }
         if (UI.hdir(k) < 0) { setZone('cats'); return true; }
         if (k === 'BACK') { stopPreview(); setZone('cats'); return true; }
         return false;
       },
       click: function (tg) {
-        var n = tg; while (n && n !== el) { if (n === catEl) { setZone('cats'); return catList.click(tg); } if (n === chEl) { setZone('channels'); return chList.click(tg); } n = n.parentNode; }
+        var n = tg; while (n && n !== el) { if (n === optBtn) { setZone('opts'); if (!UI.pointer.hovering) optionsMenu(); return true; } if (n === catEl) { setZone('cats'); return catList.click(tg); } if (n === chEl) { setZone('channels'); return chList.click(tg); } n = n.parentNode; }
       }
     };
     return screen;
@@ -337,6 +490,8 @@
           cell.style[ITV.i18n.rtl() ? 'right' : 'left'] = (300 + (a - winStart) / 60000 * PX_PER_MIN) + 'px';
           cell.style.width = Math.max(4, (b - a) / 60000 * PX_PER_MIN - 8) + 'px';
           if (p.start > now && app.lib.hasReminder(ch.id, p.start)) cell.appendChild(D.h('i', 'rem-mark'));
+          // Past programmes the archive still holds (declared by the source) carry a small catch-up mark.
+          if (p.start < now && app.canCatchup(ch, p)) cell.appendChild(D.h('i', 'cu-mark', '\u21BA'));
           cell.appendChild(D.dirAuto(D.h('span', '', p.title), p.title));
           row.appendChild(cell);
         }
@@ -367,7 +522,7 @@
       var ch = channels[ci], p = progAt(ch, focusTime);
       if (dir > 0) focusTime = p ? p.stop : focusTime + SLOT;
       else if (dir < 0) focusTime = p ? p.start - 1 : focusTime - SLOT;
-      var limLo = Date.now() - Math.max(ch.catchupDays || 0, 0.25) * 86400000, limHi = Date.now() + 36 * 3600000;
+      var limLo = Date.now() - Math.max(app.archiveDays(ch), 0.25) * 86400000, limHi = Date.now() + 36 * 3600000;
       focusTime = U.clamp(focusTime, limLo, limHi);
       if (focusTime < winStart) winStart = Math.floor(focusTime / SLOT) * SLOT;
       if (focusTime >= winStart + SPAN_MIN * 60000) winStart = Math.floor(focusTime / SLOT) * SLOT - SLOT;

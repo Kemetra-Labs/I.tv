@@ -176,7 +176,8 @@ const shots = process.env.SHOTS || require('os').tmpdir();
     check('hoverFocuses', await ev(n => { var f = document.querySelector('.scr-home .card.focused'); return !!f && f === document.querySelectorAll('.scr-home .row-active .card')[n]; }, nextIdx));
     check('hoverDoesNotOpen', (await top()) === 'home');
     await p.mouse.click(bx.x + bx.width / 2, bx.y + bx.height / 2); await p.waitForTimeout(400);
-    check('clickOpens', (await top()) !== 'home');
+    // A click opens the item: another screen, or (round 6 "Sports on now" row) the programme card dialog.
+    check('clickOpens', (await top()) !== 'home' || (await ev(() => !!document.querySelector('.modal .mitem-label'))));
   } else check('hoverCardFound', false);
 
   console.log(JSON.stringify({ lang, r, fail, errors }, null, 1));

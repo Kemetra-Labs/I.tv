@@ -38,7 +38,7 @@
     this.rowEls = {};
   }
 
-  // rows: [{id, title, items, type:'poster'|'wide', sub(item), progress(item), onSelect(item, i), onKey(k, item, i)}]
+  // rows: [{id, title, items, type:'poster'|'wide', sub(item), progress(item), onSelect(item, i), onKey(k, item, i), focusId}]
   Rows.prototype.setRows = function (rows, keepFocus) {
     var prevId = this.rows[this.r] && this.rows[this.r].id, prevC = {};
     this.rows.forEach(function (r) { prevC[r.id] = r.c; });
@@ -47,6 +47,8 @@
     for (var i = 0; i < this.rows.length; i++) {
       var row = this.rows[i];
       row.c = keepFocus && prevC[row.id] != null ? U.clamp(prevC[row.id], 0, row.items.length - 1) : 0;
+      // A row may name the card to focus (its items moved: e.g. a chip row that gained an "All" chip).
+      if (row.focusId != null) for (var f = 0; f < row.items.length; f++) if (row.items[f] && row.items[f].id === row.focusId) { row.c = f; break; }
       if (keepFocus && row.id === prevId) this.r = i;
     }
     var top = 0;

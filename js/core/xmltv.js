@@ -91,27 +91,106 @@
     this.channels = (data && data.channels) || {};
     this.programmes = (data && data.programmes) || {};
     this.byName = null;
+    this.lowerIds = null;
+    this._memo = null;
     this.updated = (data && data.updated) || 0;
   }
 
-  // Exact id first, then an exact normalized display-name match. No fuzzy guessing.
-  Guide.prototype.resolve = function (item) {
-    if (!item) return '';
+  /*
+   * Guide <-> channel matching (round 7), strongest first, no fuzzy guessing:
+   *   1 the channel's tvg-id / epg id as written, 2 the same id ignoring case,
+   *   3 display-name = tvg-name or channel name (normalized), 4 the same with quality / country tags
+   *   stripped on both sides ("BBC One HD" <-> "BBC One", "AR: MBC 1" <-> "MBC 1"), 5 the same with
+   *   Arabic spelling folded (titles.searchKey: hamza forms, Persian letters, Arabic-Indic digits).
+   * Results are remembered per channel id for this guide (zapping and list rendering ask often).
+   */
+  var CH = null, TT = null;
+  function libs() {
+    if (!CH) {
+      var node = typeof module !== 'undefined' && module.exports;
+      CH = node ? require('./channels.js') : root.ITV.channels;
+      TT = node ? require('./titles.js') : root.ITV.titles;
+    }
+  }
+  // Name keys for matching, strongest first ('' entries dropped, no duplicates).
+  function nameKeys(name, n) {
+    libs();
+    var out = [], a = n != null ? n : U.normalize(name);
+    var b = CH ? CH.nameKey(name) : '', c = TT ? TT.searchKey(b).split(TT.ALT_SEP)[0] : '';
+    [a, b, c].forEach(function (k) { if (k && out.indexOf(k) < 0) out.push(k); });
+    return out;
+  }
+  function itemKeys(item) {
+    var keys = [];
+    if (item.tvgName) keys = keys.concat(nameKeys(item.tvgName));
+    libs();
+    var a = item._n != null ? item._n : U.normalize(item.title), b = CH ? CH.stationKey(item) : '', c = TT ? TT.searchKey(b).split(TT.ALT_SEP)[0] : '';
+    [a, b, c].forEach(function (k) { if (k && keys.indexOf(k) < 0) keys.push(k); });
+    return keys;
+  }
+  // Country of a guide channel: a tag in its display-name ("DE: Sky Sports News"), else the country suffix of
+  // its id ("SkySportsNews.uk"); '' when neither says. Only unambiguous suffixes ('.ar' is Argentina, not Arabic).
+  var ID_CC = { uk: 'UK', gb: 'UK', us: 'US', de: 'DE', at: 'DE', fr: 'FR', es: 'ES', it: 'IT', tr: 'TR', pt: 'PT', nl: 'NL', ru: 'RU', pl: 'PL', 'in': 'IN', ir: 'FA',
+    sa: 'AR', ae: 'AR', eg: 'AR', qa: 'AR', kw: 'AR', lb: 'AR', jo: 'AR', ma: 'AR', dz: 'AR', tn: 'AR', iq: 'AR', sy: 'AR', om: 'AR', bh: 'AR', ly: 'AR' };
+  function guideCountry(id, name) {
+    libs();
+    var cc = CH ? CH.country({ title: String(name || ''), group: '' }) : '';
+    if (cc) return cc;
+    var m = /\.([a-z]{2})$/i.exec(String(id || ''));
+    return m ? ID_CC[m[1].toLowerCase()] || '' : '';
+  }
+  Guide.prototype._index = function () {
+    if (this.byName) return;
+    var byName = Object.create(null), lower = Object.create(null), id;
+    // Guide channels with programmes first, so an empty duplicate entry never wins a name.
+    var ids = [];
+    for (id in this.channels) if (this.channels.hasOwnProperty(id)) ids.push(id);
+    for (var pass = 0; pass < 2; pass++) for (var i = 0; i < ids.length; i++) {
+      id = ids[i];
+      if (!!this.programmes[id] !== !pass) continue;
+      var ks = nameKeys(this.channels[id].name);
+      // Every guide channel of a name is kept (channels with programmes first), so a channel of another
+      // country never hides the right one.
+      for (var k = 0; k < ks.length; k++) { var bl = byName[ks[k]]; if (!bl) byName[ks[k]] = [id]; else if (bl.indexOf(id) < 0 && bl.length < 8) bl.push(id); }
+    }
+    for (id in this.programmes) if (this.programmes.hasOwnProperty(id)) { var l = String(id).toLowerCase(); if (!lower[l]) lower[l] = id; }
+    this.byName = byName; this.lowerIds = lower;
+  };
+  Guide.prototype._resolve = function (item) {
     if (item.epgId && this.programmes[item.epgId]) return item.epgId;
-    if (!this.byName) {
-      this.byName = {};
-      for (var id in this.channels) if (this.channels.hasOwnProperty(id)) {
-        var n = U.normalize(this.channels[id].name);
-        if (n && !this.byName[n]) this.byName[n] = id;
+    this._index();
+    if (item.epgId) { var li = this.lowerIds[String(item.epgId).trim().toLowerCase()]; if (li) return li; }
+    var keys = itemKeys(item), cc = null;
+    for (var i = 0; i < keys.length; i++) {
+      var ids = this.byName[keys[i]];
+      if (!ids) continue;
+      for (var j = 0; j < ids.length; j++) {
+        var hit = ids[j];
+        if (!this.programmes[hit]) continue;
+        // A name match never crosses countries: "DE: Sky Sports News" is not SkySportsNews.uk.
+        if (cc === null) cc = CH ? CH.country(item) : '';
+        if (cc && CH && !CH.sameAudience(cc, this._gcc(hit))) continue;
+        return hit;
       }
     }
-    // Catalog items carry their normalized title (_n): no normalize work per call for the title.
-    var a = item.tvgName ? this.byName[U.normalize(item.tvgName)] : '';
-    if (a && this.programmes[a]) return a;
-    var b = this.byName[item._n != null ? item._n : U.normalize(item.title)];
-    if (b && this.programmes[b]) return b;
     return '';
   };
+  Guide.prototype._gcc = function (id) {
+    var m = this._gc || (this._gc = Object.create(null));
+    if (m[id] === undefined) m[id] = guideCountry(id, this.channels[id] && this.channels[id].name);
+    return m[id];
+  };
+  Guide.prototype.resolve = function (item) {
+    if (!item) return '';
+    if (item._ch) item = item._ch; // a programme card (On TV, Sports Center) stands for its channel
+    var memo = this._memo || (this._memo = Object.create(null)), id = item.id;
+    if (id && memo[id] !== undefined) return memo[id];
+    var r = this._resolve(item);
+    if (id) memo[id] = r;
+    return r;
+  };
+  // Forget remembered matches (the channel list changed).
+  Guide.prototype.clearMemo = function () { this._memo = null; };
 
   Guide.prototype.list = function (item) {
     var id = this.resolve(item);
@@ -137,7 +216,7 @@
   };
 
   // Merge provider short-EPG data into the guide under a synthetic id.
-  Guide.prototype.put = function (key, programmes) { this.programmes[key] = programmes; this.byName = null; };
+  Guide.prototype.put = function (key, programmes) { this.programmes[key] = programmes; this.byName = null; this._memo = null; this._ends = null; };
 
   // Programmes whose title contains every word of q, airing between from and to, soonest first.
   // Returns [{key, prog}]; key is the guide channel id (map it to channels with resolve()).
@@ -149,7 +228,8 @@
       for (var i = 0; i < list.length; i++) {
         var p = list[i];
         if (p.stop <= from || p.start >= to) continue;
-        if (p._n == null) p._n = U.normalize(p.title); // normalized once per programme, on first search
+        // Title and XMLTV category (round 7: "football" finds football programmes), normalized once per programme.
+        if (p._n == null) p._n = U.normalize(p.title + (p.category ? ' ' + p.category : ''));
         var ok = true;
         for (var w = 0; w < words.length && ok; w++) if (p._n.indexOf(words[w]) < 0) ok = false;
         if (ok) out.push({ key: key, prog: p });
@@ -159,14 +239,33 @@
     return out.slice(0, limit || 50);
   };
 
+  // When the guide's programmes run out (latest stop time; 0 for an empty guide). Computed once.
+  Guide.prototype.endsAt = function () {
+    if (this._ends != null) return this._ends;
+    var end = 0;
+    for (var k in this.programmes) if (this.programmes.hasOwnProperty(k)) { var l = this.programmes[k]; if (l.length && l[l.length - 1].stop > end) end = l[l.length - 1].stop; }
+    return (this._ends = end);
+  };
+
   Guide.prototype.isEmpty = function () { for (var k in this.programmes) if (this.programmes.hasOwnProperty(k)) return false; return true; };
+
+  /*
+   * Whether the guide should be fetched again (upkeep, every 15 min and on resume): it is older than
+   * maxAgeMs, or it has programmes but they end within 3 hours; never more than once per retryMs.
+   * s: {now, at (downloaded), tried (last attempt), maxAgeMs, retryMs, endsAt}
+   */
+  function refreshDue(s) {
+    if (s.now - (s.tried || 0) <= s.retryMs) return false;
+    if (s.now - (s.at || 0) > s.maxAgeMs) return true;
+    return !!s.endsAt && s.endsAt - s.now < 3 * 3600000;
+  }
 
   function progress(p, at) {
     if (!p) return 0;
     return U.clamp((at - p.start) / Math.max(1, p.stop - p.start), 0, 1);
   }
 
-  var api = { parse: parse, parseTime: parseTime, decode: decode, Guide: Guide, progress: progress };
+  var api = { parse: parse, parseTime: parseTime, decode: decode, Guide: Guide, progress: progress, refreshDue: refreshDue, nameKeys: nameKeys, itemKeys: itemKeys, guideCountry: guideCountry };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.xmltv = api; }
 })(this);

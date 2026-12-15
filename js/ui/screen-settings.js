@@ -221,7 +221,9 @@
       ['watchlist', 'row.watchlist'], ['collections', 'row.collections'], ['newMovies', 'row.recentMovies'], ['newSeries', 'row.recentSeries'], ['topic-sports', 'topic.sports'],
       ['topic-news', 'topic.news'], ['topic-kids', 'topic.kids'], ['movies', 'row.movies'], ['series', 'row.series'], ['live', 'row.live'],
       // Round 9 rows go last, so the existing rows keep their places.
-      ['upNext', 'row.upNext'], ['chNow', 'row.channelsNow'], ['because', 'set.homeBecause'], ['unfinished', 'row.unfinished'], ['genres', 'row.genres']];
+      ['upNext', 'row.upNext'], ['chNow', 'row.channelsNow'], ['because', 'set.homeBecause'], ['unfinished', 'row.unfinished'], ['genres', 'row.genres'],
+      // Round 6
+      ['sportsLive', 'row.sportsLive']];
 
     function newPin() { app.newPin(function () { refill(); }); }
     function pinMenu() {
@@ -291,6 +293,10 @@
         out.push({ label: t('set.still'), value: pref('stillHours') ? t('set.hours', { n: pref('stillHours') }) : t('common.off'), note: t('set.stillHint'),
           action: function () { setPref('stillHours', cycle([0, 2, 3, 4, 6], pref('stillHours'))); } });
         out.push({ label: t('set.tips'), action: function () { app.showTips(0); } });
+        // Round 6 (last, so the earlier rows keep their places): colour theme (true black by default; applied at once as a body class).
+        out.push({ label: t('set.theme'), value: t('theme.' + L.theme()), note: t('set.themeNote'), action: function () {
+          setPref('theme', cycle(ITV.library.THEMES, L.theme())); app.applyTheme();
+        } });
       } else if (sec === 'language') {
         [['', t('set.langAuto')], ['en', 'English'], ['ar', 'العربية']].forEach(function (l) {
           out.push({ label: l[1], value: (pref('lang') || '') === l[0] ? '✓' : '', action: function () { setLanguage(app, l[0]); } });

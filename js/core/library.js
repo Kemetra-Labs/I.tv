@@ -24,10 +24,18 @@
     // Playback reliability (round 4). Defaults equal the engine's previous fixed values.
     liveRetries: 5, startTimeoutSec: 20,
     // Subtitle look (see js/player/subs.js); the defaults are the look I.tv always had.
-    subSize: 'm', subColor: 'white', subBg: 'shadow', subPos: 'bottom'
+    subSize: 'm', subColor: 'white', subBg: 'shadow', subPos: 'bottom',
+    // Round 7 (Live TV): channel sort, filters, merging duplicate channels, preferred quality for backups.
+    // liveMerge: 'strict' (same tvg-id or same name), 'all' (also names without quality/country tags), 'off'.
+    // altQuality: 0 = best first, else 1-4 (SD, HD, FHD, 4K) first.
+    liveSort: 'number', liveCountry: '', liveQuality: 0, liveMerge: 'strict', altQuality: 0,
+    // Round 6: colour theme (Settings > Display). 'oled' is the true-black default.
+    theme: 'oled'
   };
+  var LIVE_SORTS = ['number', 'name', 'most', 'recent'], LIVE_MERGES = ['strict', 'all', 'off'];
   // Choices offered in Settings > Playback; anything else (old or hand-edited data) means the default.
   var RETRY_CHOICES = [3, 5, 8], START_TIMEOUT_CHOICES = [10, 20, 30, 45];
+  var THEMES = ['oled', 'midnight', 'contrast'];
 
   var COLLECTIONS_MAX = 20, COLLECTION_ITEMS_MAX = 500, COLLECTION_NAME_MAX = 30, VERSIONS_MAX = 500;
   function plainMap(v) { return v && typeof v === 'object' && Object.prototype.toString.call(v) !== '[object Array]' ? v : {}; }
@@ -63,6 +71,8 @@
       // Round 9. Channel watch time by time of day, and when recommendations were last reset.
       chstats: CS.clean(store.get(this.ns + 'chstats', null)),
       recs: plainMap(store.get(this.ns + 'recs', {})),
+      // Round 7. The viewer's own channel groups ([{id, name, ids, ts}], same shape and limits as collections).
+      chgroups: cleanCollections(store.get(this.ns + 'chgroups', [])),
       prefs: U.extend({}, DEFAULT_PREFS, store.get(this.ns + 'prefs', {}))
     };
     this.dirty = {};
@@ -193,7 +203,8 @@
     this.touch('history');
     if (item.kind === 'live') {
       this.data.recentLive = [item.id].concat(this.data.recentLive.filter(function (x) { return x !== item.id; })).slice(0, RECENT_LIVE_MAX);
-      this.touch('recentLive', true);
+      // Batched like history (round 7: no storage write on the zapping path); flushed on leave, suspend and exit.
+      this.touch('recentLive');
     }
   };
   Library.prototype.recentLiveIds = function () { return this.data.recentLive.slice(); };
@@ -289,7 +300,7 @@
   /* ---------- profiles ---------- */
   // [{id, name, kids}] for the whole TV; each profile keeps its own library under 'p.<id>.'.
   var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum',
-    'collections', 'versions', 'chstats', 'recs'];
+    'collections', 'versions', 'chstats', 'recs', 'chgroups'];
   var profiles = {
     MAX: PROFILES_MAX,
     list: function (store) {
@@ -353,48 +364,81 @@
 
   /* ---------- custom collections (per profile) ---------- */
   // [{id, name, ids: [content ids, newest first], ts}]. Provider categories are never touched.
+  // Round 7: the viewer's channel groups (key 'chgroups') use the same functions and limits.
   function collName(name) { return String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, COLLECTION_NAME_MAX); }
-  Library.prototype.collections = function () { return this.data.collections.slice(); };
-  Library.prototype.collection = function (id) {
-    for (var i = 0; i < this.data.collections.length; i++) if (this.data.collections[i].id === id) return this.data.collections[i];
+  function findColl(self, key, id) {
+    var l = self.data[key];
+    for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
     return null;
-  };
-  // Returns the new collection, or null (empty name, or the limit is reached).
-  Library.prototype.createCollection = function (name) {
+  }
+  function createColl(self, key, name, prefix) {
     name = collName(name);
-    if (!name || this.data.collections.length >= COLLECTIONS_MAX) return null;
-    var c = { id: 'c' + U.hash(name + '|' + stamp()).slice(0, 7), name: name, ids: [], ts: stamp() };
-    while (this.collection(c.id)) c.id += 'x';
-    this.data.collections.push(c);
-    this.touch('collections', true);
+    if (!name || self.data[key].length >= COLLECTIONS_MAX) return null;
+    var c = { id: prefix + U.hash(name + '|' + stamp()).slice(0, 7), name: name, ids: [], ts: stamp() };
+    while (findColl(self, key, c.id)) c.id += 'x';
+    self.data[key].push(c);
+    self.touch(key, true);
     return c;
-  };
-  Library.prototype.renameCollection = function (id, name) {
-    var c = this.collection(id); name = collName(name);
+  }
+  function renameColl(self, key, id, name) {
+    var c = findColl(self, key, id); name = collName(name);
     if (!c || !name) return false;
-    c.name = name; this.touch('collections', true);
+    c.name = name; self.touch(key, true);
     return true;
-  };
-  Library.prototype.deleteCollection = function (id) {
-    var n = this.data.collections.length;
-    this.data.collections = this.data.collections.filter(function (c) { return c.id !== id; });
-    if (this.data.collections.length === n) return false;
-    this.touch('collections', true);
+  }
+  function deleteColl(self, key, id) {
+    var n = self.data[key].length;
+    self.data[key] = self.data[key].filter(function (c) { return c.id !== id; });
+    if (self.data[key].length === n) return false;
+    self.touch(key, true);
     return true;
-  };
-  Library.prototype.inCollection = function (id, itemId) { var c = this.collection(id); return !!c && c.ids.indexOf(itemId) >= 0; };
-  // Adds or removes; returns true when the title is now in the collection (false when full).
-  Library.prototype.toggleInCollection = function (id, itemId) {
-    var c = this.collection(id);
+  }
+  function toggleInColl(self, key, id, itemId) {
+    var c = findColl(self, key, id);
     if (!c || !itemId) return false;
     var i = c.ids.indexOf(itemId);
-    if (i >= 0) { c.ids.splice(i, 1); this.touch('collections', true); return false; }
+    if (i >= 0) { c.ids.splice(i, 1); self.touch(key, true); return false; }
     if (c.ids.length >= COLLECTION_ITEMS_MAX) return false;
     c.ids.unshift(String(itemId)); c.ts = stamp();
-    this.touch('collections', true);
+    self.touch(key, true);
     return true;
-  };
+  }
+  Library.prototype.collections = function () { return this.data.collections.slice(); };
+  Library.prototype.collection = function (id) { return findColl(this, 'collections', id); };
+  // Returns the new collection, or null (empty name, or the limit is reached).
+  Library.prototype.createCollection = function (name) { return createColl(this, 'collections', name, 'c'); };
+  Library.prototype.renameCollection = function (id, name) { return renameColl(this, 'collections', id, name); };
+  Library.prototype.deleteCollection = function (id) { return deleteColl(this, 'collections', id); };
+  Library.prototype.inCollection = function (id, itemId) { var c = this.collection(id); return !!c && c.ids.indexOf(itemId) >= 0; };
+  // Adds or removes; returns true when the title is now in the collection (false when full).
+  Library.prototype.toggleInCollection = function (id, itemId) { return toggleInColl(this, 'collections', id, itemId); };
   Library.prototype.collectionsOf = function (itemId) { return this.data.collections.filter(function (c) { return c.ids.indexOf(itemId) >= 0; }); };
+
+  /* ---------- own channel groups (round 7, per profile) ---------- */
+  // Channel order inside a group: newest added first. Ids are channel ids, so numbers, favorites and
+  // history keep working; a channel that leaves the playlist simply stops showing.
+  Library.prototype.chGroups = function () { return this.data.chgroups.slice(); };
+  Library.prototype.chGroup = function (id) { return findColl(this, 'chgroups', id); };
+  Library.prototype.createChGroup = function (name) { return createColl(this, 'chgroups', name, 'g'); };
+  Library.prototype.renameChGroup = function (id, name) { return renameColl(this, 'chgroups', id, name); };
+  Library.prototype.deleteChGroup = function (id) { return deleteColl(this, 'chgroups', id); };
+  Library.prototype.inChGroup = function (id, chId) { var c = this.chGroup(id); return !!c && c.ids.indexOf(chId) >= 0; };
+  Library.prototype.toggleInChGroup = function (id, chId) { return toggleInColl(this, 'chgroups', id, chId); };
+  Library.prototype.chGroupsOf = function (chId) { return this.data.chgroups.filter(function (c) { return c.ids.indexOf(chId) >= 0; }); };
+  // Live TV view settings, restricted to the offered values (old or hand-edited data means the default).
+  Library.prototype.liveView = function () {
+    var p = this.data.prefs;
+    return {
+      sort: LIVE_SORTS.indexOf(p.liveSort) >= 0 ? p.liveSort : 'number',
+      country: typeof p.liveCountry === 'string' && /^[A-Z]{2,5}$/.test(p.liveCountry) ? p.liveCountry : '',
+      quality: [1, 2, 3, 4].indexOf(p.liveQuality) >= 0 ? p.liveQuality : 0,
+      merge: LIVE_MERGES.indexOf(p.liveMerge) >= 0 ? p.liveMerge : 'strict',
+      altQuality: [0, 1, 2, 3, 4].indexOf(p.altQuality) >= 0 ? p.altQuality : 0
+    };
+  };
+
+  // Colour theme, restricted to the offered themes (old data has none: the default).
+  Library.prototype.theme = function () { var v = this.data.prefs.theme; return THEMES.indexOf(v) >= 0 ? v : 'oled'; };
 
   /* ---------- chosen version per title group ---------- */
   Library.prototype.versionFor = function (groupId) { return Object.prototype.hasOwnProperty.call(this.data.versions, groupId) ? this.data.versions[groupId] : ''; };
@@ -470,7 +514,7 @@
   };
 
   var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS, profiles: profiles, RETRY_CHOICES: RETRY_CHOICES, START_TIMEOUT_CHOICES: START_TIMEOUT_CHOICES,
-    COLLECTIONS_MAX: COLLECTIONS_MAX, COLLECTION_ITEMS_MAX: COLLECTION_ITEMS_MAX, COLLECTION_NAME_MAX: COLLECTION_NAME_MAX, PROFILE_KEYS: PROFILE_KEYS };
+    COLLECTIONS_MAX: COLLECTIONS_MAX, COLLECTION_ITEMS_MAX: COLLECTION_ITEMS_MAX, COLLECTION_NAME_MAX: COLLECTION_NAME_MAX, PROFILE_KEYS: PROFILE_KEYS, LIVE_SORTS: LIVE_SORTS, LIVE_MERGES: LIVE_MERGES, THEMES: THEMES };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.library = api; }
 })(this);

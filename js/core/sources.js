@@ -247,21 +247,25 @@
 
   // Downloads guides (first that works per URL), keeps only channels present in the catalog.
   function loadEpg(urls, catalog, cache, maxAgeMs, cb) {
-    // Keep only guide channels that match a catalog channel by id or exact normalized name.
+    // Keep only guide channels that match a catalog channel: by id (any case) or by one of the name keys
+    // the guide matches with (XMLTV.itemKeys / nameKeys: as written, tags stripped, Arabic folded).
     function select(channels) {
-      var wanted = {}, names = {};
+      var wanted = {}, ids = Object.create(null), names = Object.create(null);
       catalog.kinds.live.forEach(function (it) {
-        if (it.epgId) wanted[it.epgId] = true;
-        if (it.tvgName) names[U.normalize(it.tvgName)] = true;
-        names[it._n != null ? it._n : U.normalize(it.title)] = true;
+        if (it.epgId) { wanted[it.epgId] = true; ids[String(it.epgId).trim().toLowerCase()] = true; }
+        var ks = XMLTV.itemKeys(it);
+        for (var k = 0; k < ks.length; k++) names[ks[k]] = true;
       });
-      delete names[''];
-      for (var id in channels) if (channels.hasOwnProperty(id) && names[U.normalize(channels[id].name)]) wanted[id] = true;
+      for (var id in channels) if (channels.hasOwnProperty(id)) {
+        if (ids[id.toLowerCase()]) { wanted[id] = true; continue; }
+        var nk = XMLTV.nameKeys(channels[id].name);
+        for (var j = 0; j < nk.length; j++) if (names[nk[j]]) { wanted[id] = true; break; }
+      }
       return wanted;
     }
     // Keep past programmes as far back as the longest catch-up archive (max 7 days), else 6 hours.
     var cuDays = 0;
-    catalog.kinds.live.forEach(function (it) { if (it.catchupDays > cuDays) cuDays = it.catchupDays; });
+    catalog.kinds.live.forEach(function (it) { var d = Math.max(it.catchupDays || 0, it.timeshift || 0); if (d > cuDays) cuDays = d; });
     var from = Date.now() - (cuDays ? Math.min(7, cuDays) * 86400000 : 6 * 3600000);
     // info (4th callback argument, for the Health Center): {ok, fromCache, urls, gzRead, gzSkipped,
     // errors: [codes]}. Never holds a URL.
