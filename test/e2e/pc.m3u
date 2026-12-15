@@ -1,0 +1,15 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="pcnews" group-title="News",PC News
+http://localhost:8099/fx/clip.webm?pc=live
+#EXTINF:-1 group-title="Films",PC Film (2010)
+http://localhost:8099/fx/movie/u/p/1.webm?pc=film
+#EXTINF:-1 tvg-logo="http://localhost:8099/fx/r6art/backdrop-m0.png" group-title="Shows",Panel Show S01E01
+http://localhost:8099/fx/series/u/p/12.webm?pc=11
+#EXTINF:-1 group-title="Shows",Panel Show S01E02
+http://localhost:8099/fx/series/u/p/12.webm?pc=12
+#EXTINF:-1 group-title="Shows",Panel Show S01E03
+http://localhost:8099/fx/series/u/p/12.webm?pc=13
+#EXTINF:-1 group-title="Shows",Panel Show S02E01
+http://localhost:8099/fx/series/u/p/12.webm?pc=21
+#EXTINF:-1 group-title="Shows",Panel Show S02E02
+http://localhost:8099/fx/series/u/p/12.webm?pc=22

@@ -253,17 +253,11 @@
       if (item.kind === 'series') {
         if (item.seasons && item._details) { enrich(); renderSeasons(params.episodeId); autoplay(params); playNext(params); return; }
         epEl.className = 'detail-episodes loading';
-        ITV.sources.getJson(XT.apiUrl(src, 'get_series_info', { series_id: item.pid }), function (err, json) {
+        // The request itself is shared with the player's episodes panel (app.loadSeriesInfo).
+        app.loadSeriesInfo(item, function (loaded) {
           if (my !== reqId) return;
           epEl.className = 'detail-episodes';
-          if (!err) {
-            var res = XT.normalizeSeriesInfo(src, item.pid, json);
-            app.catalog.attachSeasons(item, res.seasons);
-            item._sig = app.sourceSig(src);
-            ['plot', 'genre', 'cast', 'director', 'backdrop', 'year'].forEach(function (k) { if (res.info[k] && !item[k]) item[k] = res.info[k]; });
-            item._details = true;
-            renderInfo();
-          }
+          if (loaded) renderInfo();
           renderSeasons(params.episodeId);
           renderButtons(true);
           autoplay(params);

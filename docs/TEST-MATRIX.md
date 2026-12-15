@@ -15,7 +15,7 @@ both an old and a new TV where possible: see the platform matrix in docs/REPORT-
 
 Suggested order: 1, FR-1 (does the app start at all on webOS 3), 2, 7, 8, 14, then the rest by round.
 
-Rows: 93 (93 apply to LG webOS, 88 to Samsung Tizen; the 7 BR rows were added with the branding work). Ids are stable: earlier notes and the ledger refer to them.
+Rows: 101 (100 apply to LG webOS, 95 to Samsung Tizen; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR). Ids are stable: earlier notes and the ledger refer to them.
 
 | ID | Round | Area | Test | LG webOS | Samsung Tizen |
 | --- | --- | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ Rows: 93 (93 apply to LG webOS, 88 to Samsung Tizen; the 7 BR rows were added wi
 | 11 | R1-3 | Live | Number entry jumps to the channel | pending | pending |
 | 12 | R1-3 | Live | Guide shows now/next and the grid; times correct for the TV's time zone | pending | pending |
 | 13 | R1-3 | Live | Catch-up (Xtream, archive channel): past programme plays from its start | pending | pending |
-| 14 | R1-3 | VOD | MP4 movie plays; seek ±10 s / accelerated; FF/RW ±60 s | pending | pending |
+| 14 | R1-3 | VOD | MP4 movie plays; seek ±10 s / accelerated; FF/RW step 10 s → 30 s → 1 min → 5 min (player controls PR; was ±60 s, see PC-4 / PC-5) | pending | pending |
 | 15 | R1-3 | VOD | MKV movie plays (container support varies by model) | pending | pending |
 | 16 | R1-3 | VOD | Resume: stop at 10 min, reopen, Resume starts at ~10 min | pending | pending |
 | 17 | R1-3 | VOD | Restart the TV, reopen: Continue Watching and position survive | pending | pending |
@@ -112,6 +112,14 @@ Rows: 93 (93 apply to LG webOS, 88 to Samsung Tizen; the 7 BR rows were added wi
 | BR-5 | Branding | Intro + Reduce motion | Settings > Display > Reduce motion on, restart the app: the logo shows still and fades quickly once Home is ready (no sweep) | pending | pending |
 | BR-6 | Branding | Intro once per launch | Switch profile and change the language (both reload the app): no intro. Close the app fully and open it again: the intro plays again (sessionStorage cleared on exit) | pending | pending |
 | BR-7 | Branding | Look on the panel | Rail logo (mark, wordmark when the rail opens), welcome screen backdrop, Settings / Health Center header light, Home spotlight without artwork, empty My List glyph: no visible banding or blocking in the dark gradients on OLED and LCD; text readable; High contrast shows none of the decoration | pending | pending |
+| PC-1 | Player controls | Pause / resume keys | On a film and an episode: Play, Pause and Play/Pause keys each work with and without the controls row on screen; the paused badge (❚❚, "Paused", position / length, time left) shows while paused and the title stays up; OK still pauses; the Play/Pause control's label follows the state | pending | pending |
+| PC-2 | Player controls | NEXT / PREV media keys | Remotes that have track keys (Tizen: MediaTrackNext / MediaTrackPrevious are registered; webOS: codes 10233 / 10232 are assumed, LG remotes may not have them): on an episode they open the next / previous episode across seasons with the "S1 E3 · title" toast; on a film they fast-forward / rewind like FF / RW. Record which remote models send them | pending | pending |
+| PC-3 | Player controls | CH keys on episodes | While an episode plays, CH+ opens the next episode and CH− the previous one (across seasons); three quick CH+ presses open only the third episode (one connection); at the last episode CH+ only shows "This is the last episode". Live channels still zap with CH±, a catch-up programme still returns to live, the guide and channel list are unchanged | pending | pending |
+| PC-4 | Player controls | Seeking speed, HTML5 | webOS (HTML5 video): FF / RW presses step 10 s → 30 s → 1 min → 5 min with the »» +30 s indicator, restarting at 10 s after 1.5 s without a press; a held key (auto-repeat) climbs the same steps paced by time (about 1.2 s to reach 5 min; holding FF for half a second moves under a minute and never lands on the end of an episode). Record where the picture lands on MP4, MKV and HLS VOD (keyframe snapping), how long until it plays again, and that no playbackRate change is ever made. Live channels: FF does nothing; RW on an archive channel rewinds one minute through the provider as before | pending | n/a |
+| PC-5 | Player controls | Seeking speed, AVPlay | Tizen (AVPlay): the same steps and indicator; AVPlay `seekTo` lands at the target on MP4 / HLS VOD, also while paused and while buffering; repeated quick presses do not stack seeks or freeze the player (the adapter queues a seek asked for during another and sends only the latest: check that a second FF 1 s after the first lands at the sum of both steps). DEVICE VALIDATION REQUIRED: AVPlay has never executed | n/a | pending |
+| PC-6 | Player controls | Episodes panel | Blue or the Episodes control opens the panel over the video while playback continues (no stutter): current season, playing episode highlighted and focused, thumbnails when the provider has them, minutes, progress and watched ticks; Left / Right change season (mirrored in Arabic); OK plays another episode and resumes it where it was left, saving the current one's position; Back closes. Xtream: a series whose list was not loaded shows "Loading…" and then the list. Time to open on the slowest TV with a long season (100+ episodes) | pending | pending |
+| PC-7 | Player controls | Go to time | Green or the Go to time control: digits type minutes (and hours on videos of an hour or more), Left / Right move between fields, Down reaches the keypad for remotes without digits; a time past the end is refused with a message; OK seeks there and the preview mark on the time bar matched it; Back cancels without seeking. Check seek precision on HLS VOD | pending | pending |
+| PC-8 | Player controls | Arabic | Language Arabic: controls row and hints read right to left with media glyphs (««, »», ▕◀, ▶▏) unmirrored; the episodes panel sits on the left; Go to time fields stay hours : minutes : seconds from left to right; Arabic text renders with the TV's fonts | pending | pending |
 
 ## Automated evidence available today (not device evidence)
 
@@ -119,7 +127,12 @@ Rows: 93 (93 apply to LG webOS, 88 to Samsung Tizen; the 7 BR rows were added wi
   `test/e2e/branding.js [en|ar]` (intro shows, minimum time, key skip, hard cap with storage that never answers,
   Reduce motion, once per session, play last channel and "Who's watching?" under the intro, logos, backdrops,
   measured text contrast). Desktop Chromium; not device evidence for BR-1 to BR-7.
-- `npm run test:all`: 33 unit and integration test files (176 node:test tests) for parsing, Xtream, guide,
+- Player controls: `test/playctl.test.js` (skip ramp schedule and reset, Go to time typing / parsing / range checks,
+  previous / next episode across seasons) and `test/e2e/player-controls.js [en|ar]` (episodes panel incl. a stubbed
+  Xtream list and a 400-episode season, previous / next controls, NEXT / PREV / CH keys, FF / RW steps and position,
+  pause badge and PLAY / PAUSE / PLAY_PAUSE, Go to time in and out of range, keypad, Arabic layout). Media keys there
+  are synthetic key events in desktop Chromium playing WebM: not device evidence for PC-1 to PC-8.
+- `npm run test:all`: 35 unit and integration test files (194 node:test tests on 2026-12-15, after the player controls PR) for parsing, Xtream, guide,
   catalog, versions, library, sources, player engine, subtitles, capabilities, Health, transfer codes,
   channels, catch-up, Sports, recommendations, accessibility, lazy loading, i18n parity and an ES5 scan
   (acorn ES5 parse when installed, duplicate string keys always).

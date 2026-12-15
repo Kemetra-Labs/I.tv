@@ -406,6 +406,27 @@
     for (var i = 0; i < app.sources.length; i++) if (app.sources[i].id === item.sourceId) return app.sources[i];
     return null;
   };
+  // Episode lists of a series. M3U series carry them already; Xtream series load them on demand
+  // (get_series_info), once per catalog. cb(loaded): true when this call attached the list from the
+  // provider (the detail page then redraws its information), false when there was nothing to load or
+  // the request failed. Used by the detail page and the player's episodes panel.
+  app.needsSeriesInfo = function (series) {
+    var src = series && app.sourceOf(series);
+    return !!(src && src.type === 'xtream' && series.pid && !(series.seasons && series._details));
+  };
+  app.loadSeriesInfo = function (series, cb) {
+    if (!app.needsSeriesInfo(series)) { if (cb) cb(false); return; }
+    var src = app.sourceOf(series), XT = ITV.xtream;
+    ITV.sources.getJson(XT.apiUrl(src, 'get_series_info', { series_id: series.pid }), function (err, json) {
+      if (err) { if (cb) cb(false); return; }
+      var res = XT.normalizeSeriesInfo(src, series.pid, json);
+      app.catalog.attachSeasons(series, res.seasons);
+      series._sig = app.sourceSig(src);
+      ['plot', 'genre', 'cast', 'director', 'backdrop', 'year'].forEach(function (k) { if (res.info[k] && !series[k]) series[k] = res.info[k]; });
+      series._details = true;
+      if (cb) cb(true);
+    });
+  };
   // Archive capability (round 7): only what the source declares. Xtream: tv_archive with a duration
   // (catchupDays, Xtream stream id); M3U: catchup / catchup-source / timeshift with days > 0 (ITV.catchup.info).
   // Returns {type: 'xtream' | 'm3u', days} or null. Nothing is ever simulated.

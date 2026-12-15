@@ -345,6 +345,8 @@
       var on = i === this.i, cls = this.focused && on ? ' focused' : (!this.focused && on && this.o.sticky ? ' selected' : '');
       var b = D.h('div', 'btn' + (this.list[i].primary ? ' btn-primary' : '') + cls, this.list[i].label);
       b.setAttribute('data-i', i);
+      // act: a fixed name for the control (player controls), independent of the label's language.
+      if (this.list[i].act) b.setAttribute('data-act', this.list[i].act);
       this.el.appendChild(b);
     }
   };
@@ -462,6 +464,93 @@
     });
     draw();
   }
+  /* ---------------- Go to time (player) ---------------- */
+  // timeEntry({title, value, max, hours, onChange(sec | null), onEnter(sec) -> true to close | a message,
+  // onCancel}): hours (when shown), minutes and seconds fields that read left to right in every language,
+  // typed with the number keys or the keypad below them (remotes without digits). Left / Right move
+  // between fields (or keys on the pad), Down goes to the pad and Up back, OK goes to the time, Back cancels.
+  // A bar under the fields previews the target inside the video (max: its length in seconds, 0 = unknown).
+  function timeEntry(opts) {
+    close();
+    var t = ITV.i18n.t, PC = ITV.playctl, max = opts.max || 0, cur = opts.current || 0;
+    var f = PC.clockFields(opts.value || 0), order = opts.hours ? [0, 1, 2] : [1, 2];
+    var at = order.indexOf(1), fresh = true, zone = 'fields', padAt = 0, KEYS = PAD.concat(['ok']);
+    var layer = dialogLayer(opts.title);
+    var box = D.h('div', 'modal-box pin-box te-box');
+    box.appendChild(D.dirAuto(D.h('div', 'modal-title', opts.title), opts.title));
+    var row = D.h('div', 'te-fields'), bar = D.h('div', 'te-bar'), fill = D.h('div', 'te-fill'), mark = D.h('div', 'te-mark');
+    var prev = D.h('div', 'te-preview'), msg = D.h('div', 'pin-msg'), pad = D.h('div', 'pin-pad'), note = D.h('div', 'te-note', t('goto.note'));
+    bar.appendChild(fill); bar.appendChild(mark);
+    box.appendChild(row); box.appendChild(bar); box.appendChild(prev); box.appendChild(msg); box.appendChild(pad); box.appendChild(note);
+    D.dirAuto(note, note.textContent);
+    layer.appendChild(box);
+    document.body.appendChild(layer);
+    var LBL = [t('goto.h'), t('goto.m'), t('goto.s')];
+    function result() { return PC.fieldsToSec(f[0], f[1], f[2], max); }
+    function draw() {
+      D.clear(row);
+      for (var i = 0; i < order.length; i++) {
+        if (i) row.appendChild(D.h('span', 'te-sep', ':'));
+        var fi = order[i], cell = D.h('span', 'te-cell');
+        // Minutes and seconds show two digits, except the field being typed into.
+        var typing = i === at && !fresh, txt = f[fi] === '' ? '--' : fi && f[fi].length < 2 && !typing ? '0' + f[fi] : f[fi];
+        var v = D.h('span', 'te-field' + (i === at ? (zone === 'fields' ? ' focused' : ' selected') : ''), txt);
+        v.setAttribute('data-f', i);
+        cell.appendChild(v); cell.appendChild(D.h('span', 'te-unit', LBL[fi]));
+        row.appendChild(cell);
+      }
+      D.clear(pad);
+      for (var j = 0; j < KEYS.length; j++) {
+        var k = D.h('div', 'pin-key' + (zone === 'pad' && j === padAt ? ' focused' : ''), KEYS[j] === 'del' ? t('search.del') : KEYS[j] === 'ok' ? t('common.ok') : KEYS[j]);
+        k.setAttribute('data-p', j);
+        pad.appendChild(k);
+      }
+      var r = result();
+      fill.style.width = max ? Math.round(100 * U.clamp(cur / max, 0, 1)) + '%' : '0';
+      if (r.sec != null && max) { mark.style.display = 'block'; mark.style.left = Math.round(100 * r.sec / max) + '%'; } else mark.style.display = 'none';
+      prev.textContent = r.sec != null ? '‪' + U.formatDuration(r.sec) + (max ? ' / ' + U.formatDuration(max) : '') + '‬' : '';
+      if (opts.onChange) opts.onChange(r.sec != null ? r.sec : null);
+    }
+    function move(d) { at = U.clamp(at + d, 0, order.length - 1); fresh = true; }
+    function type(d) {
+      var fi = order[at];
+      // The first digit in a field clears the smaller fields after it (minute 5 from 3:47 is 5:00).
+      f = PC.typeInto(f, fi, d, fresh); fresh = false; msg.textContent = '';
+      if (f[fi].length >= 2 && at < order.length - 1) move(1);
+      draw();
+    }
+    function del() { var fi = order[at]; f[fi] = fresh ? '' : f[fi].slice(0, -1); fresh = false; msg.textContent = ''; draw(); }
+    function submit() {
+      var r = result();
+      // Refused: the message stays and the next digit starts the focused field again.
+      if (r.error) { fresh = true; draw(); msg.textContent = t('goto.err.' + r.error, { d: U.formatDuration(max) }); D.dirAuto(msg, msg.textContent); return; }
+      var res = opts.onEnter(r.sec);
+      if (typeof res === 'string') { msg.textContent = res; D.dirAuto(msg, res); return; }
+      close();
+    }
+    function padKey(j) { var v = KEYS[j]; if (v === 'del') del(); else if (v === 'ok') submit(); else type(v); }
+    var self = { layer: layer, opts: { onClose: opts.onCancel }, key: function (k) {
+      if (/^D\d$/.test(k)) { type(k.charAt(1)); return true; }
+      // The fields and the pad read left to right in every language, like the physical arrows.
+      var d = k === 'RIGHT' ? 1 : k === 'LEFT' ? -1 : 0;
+      if (d) { if (zone === 'pad') padAt = U.clamp(padAt + d, 0, KEYS.length - 1); else move(d); draw(); return true; }
+      if (k === 'DOWN' && zone === 'fields') { zone = 'pad'; draw(); return true; }
+      if (k === 'UP' && zone === 'pad') { zone = 'fields'; draw(); return true; }
+      if (k === 'OK') { if (zone === 'pad') padKey(padAt); else submit(); return true; }
+      if (k === 'RED') { del(); return true; }
+      return true;
+    } };
+    modal = self;
+    layer.addEventListener('click', function (e) {
+      if (e.target === layer) { close(); if (opts.onCancel) opts.onCancel(); return; }
+      var p = e.target.getAttribute && e.target.getAttribute('data-p'), fl = e.target.getAttribute && e.target.getAttribute('data-f');
+      if (p != null) { zone = 'pad'; padAt = +p; padKey(padAt); }
+      else if (fl != null) { zone = 'fields'; at = +fl; fresh = true; draw(); }
+    });
+    draw();
+    return self;
+  }
+
   // confirm(text, onYes, yesLabel, opts): opts.safe focuses Cancel first (exit, reset, delete),
   // so a stray extra OK press never confirms a destructive choice.
   function confirm(text, onYes, yesLabel, opts) {
@@ -650,5 +739,5 @@
   }
 
   ITV.ui = { playStatus: playStatus, Rows: Rows, Grid: Grid, VList: VList, Buttons: Buttons, Keyboard: Keyboard, menu: menu, confirm: confirm, pin: pin, prompt: prompt, pointer: pointer,
-    closeModal: close, modalKey: modalKey, modalOpen: isOpen, hdir: hdir, KB_LAYOUTS: LAYOUTS };
+    timeEntry: timeEntry, closeModal: close, modalKey: modalKey, modalOpen: isOpen, hdir: hdir, KB_LAYOUTS: LAYOUTS };
 })(this);

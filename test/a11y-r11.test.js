@@ -125,7 +125,7 @@ test('markup: live region, script order, dialog roles, CSS rules without custom 
   var dom = html.indexOf('src="js/ui/dom.js"'), a11y = html.indexOf('src="js/ui/a11y.js"'), app = html.indexOf('src="js/app.js"');
   assert(dom > 0 && a11y > dom && app > a11y, 'a11y.js after dom.js, before app.js');
   var comp = fs.readFileSync(path.join(root, 'js/ui/components.js'), 'utf8');
-  assert.strictEqual((comp.match(/dialogLayer\(opts\.title\)/g) || []).length, 3, 'menu, pin and prompt are ARIA dialogs');
+  assert.strictEqual((comp.match(/dialogLayer\(opts\.title\)/g) || []).length, 4, 'menu, pin, prompt and timeEntry (Go to time) are ARIA dialogs');
   var css = fs.readFileSync(path.join(root, 'css/app.css'), 'utf8');
   assert(/\.reduce-motion \*[^{]*\{[^}]*transition: none !important/.test(css));
   assert(/\.reduce-motion \.card\.focused[^{]*\{[^}]*transform: none/.test(css));

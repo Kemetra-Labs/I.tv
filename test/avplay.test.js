@@ -34,3 +34,49 @@ test('AVPlay stream info from getCurrentStreamInfo (documented example shape)', 
   assert.deepStrictEqual(JSON.parse(JSON.stringify(a.streamInfo())), { width: 1280, height: 720 });
   assert.strictEqual(a.canSubtitleDelay(), false, 'not offered on Tizen');
 });
+
+// Review fix (player controls, tv-compat F3): a second FF / RW or Go to time while an AVPlay seek is in
+// flight must neither build on the stale pre-seek position nor send a second seekTo that AVPlay may refuse.
+// Fake AVPlay: seekTo keeps its callbacks until the test completes them. Not evidence of TV behaviour.
+function loadTimed(fakeAv, timers) {
+  var sb = { ITV: {}, webapis: { avplay: fakeAv }, window: { innerWidth: 1920 }, JSON: JSON,
+    setTimeout: function (f, ms) { timers.push({ f: f, ms: ms }); return timers.length; }, clearTimeout: function (id) { if (timers[id - 1]) timers[id - 1].f = null; } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/player/avplay.js'), 'utf8'), sb);
+  return sb.ITV.AvplayAdapter;
+}
+test('AVPlay seeks: one at a time, the latest target queued, position() answers the target at once', function () {
+  var calls = [], timers = [];
+  var av = { getState: function () { return 'PLAYING'; }, seekTo: function (ms, ok, err) { calls.push({ ms: ms, ok: ok, err: err }); } };
+  var A = loadTimed(av, timers), a = new A({ style: {} });
+  a.pos = 100;
+  a.seek(110);
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(a.position(), 110, 'the requested target, not the pre-seek 100');
+  a.seek(140); a.seek(200);
+  assert.strictEqual(calls.length, 1, 'no second seekTo while the first is in flight');
+  assert.strictEqual(a.position(), 200);
+  calls[0].ok();
+  assert.strictEqual(calls.length, 2, 'the latest queued target is sent after the first completes');
+  assert.strictEqual(calls[1].ms, 200000);
+  calls[1].ok();
+  assert.strictEqual(a.position(), 200);
+  assert.strictEqual(a.seeking, false);
+  // An error callback frees the queue too; a thrown seekTo (wrong state) never leaves it stuck.
+  a.seek(50); calls[2].err();
+  assert.strictEqual(a.seeking, false);
+  av.seekTo = function () { throw new Error('InvalidStateError'); };
+  a.seek(60);
+  assert.strictEqual(a.seeking, false);
+  // Neither callback ever comes: the guard timer frees the queue and sends the queued target.
+  var held = [];
+  av.seekTo = function (ms, ok, err) { held.push(ms); };
+  a.seek(70); a.seek(80);
+  assert.deepStrictEqual(held, [70000]);
+  var guard = timers.filter(function (x) { return x.f && x.ms === A.SEEK_GUARD_MS; }).pop();
+  guard.f();
+  assert.deepStrictEqual(held, [70000, 80000]);
+  // A stop (or a new load) forgets an in-flight seek.
+  a.stop();
+  assert.strictEqual(a.seeking, false);
+  assert.strictEqual(a.seekQueued, null);
+});

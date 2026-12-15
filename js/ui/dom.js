@@ -120,6 +120,8 @@
       if (x[0] === 'ok' || x[0] === 'back') k.textContent = ITV.i18n.t('hint.' + x[0]);
       // Arrow pairs (round 6, player hints), kept left to right inside Arabic text.
       else if (x[0] === 'lr' || x[0] === 'ud') k.textContent = x[0] === 'lr' ? '\u202A\u25C0 \u25B6\u202C' : '\u202A\u25B2 \u25BC\u202C';
+      // Channel up / down keys (player controls PR: they change episode while an episode plays).
+      else if (x[0] === 'ch') k.textContent = '\u202ACH \u25B2\u25BC\u202C';
       s.appendChild(k);
       if (x[1]) s.appendChild(document.createTextNode(x[1]));
       box.appendChild(s);
