@@ -105,7 +105,7 @@
       busy = true; msg(t('form.testing'), true);
       ITV.sources.test(v.source, function (r) {
         busy = false;
-        if (!r.ok) { msg(t('src.' + (r.error || 'network'))); return; }
+        if (!r.ok) { msg(I18N.srcError(r.error || 'network')); return; }
         var extra = ITV.sources.insecure(v.source) ? '  ' + t('src.insecure') : '';
         msg((r.detail && r.detail.channels ? t('src.okChannels', { n: r.detail.channels }) : t('src.ok')) + extra, true);
         if (then) then(v.source);
@@ -190,7 +190,7 @@
     var secEl = D.h('div', 'set-sections'), rowsEl = D.h('div', 'set-rows');
     el.appendChild(head); el.appendChild(secEl); el.appendChild(rowsEl);
     var zone = 'sec';
-    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'display', 'personal', 'about'];
+    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'display', 'personal', 'about', 'health'];
     var sections = new UI.VList(secEl, {
       rowH: 84, height: 840,
       render: function (s) { return D.h('div', 'set-sec', t('set.' + s)); },
@@ -236,7 +236,7 @@
       if (sec === 'sources') {
         app.sources.forEach(function (s) {
           var st = app.status[s.id] || {};
-          var stateTxt = st.ok ? t('common.items', { n: st.count }) : st.fromCache ? t('src.cached', { d: fmtDate(st.cachedAt) }) : st.error && st.error !== 'none' ? t('src.' + st.error) : '';
+          var stateTxt = st.ok ? t('common.items', { n: st.count }) : st.fromCache ? t('src.cached', { d: fmtDate(st.cachedAt) }) : st.error && st.error !== 'none' ? I18N.srcError(st.error) : '';
           var notes = [s.lastRefresh ? t('set.lastRefresh', { d: fmtDate(s.lastRefresh) }) : t('set.never')];
           if (st.unsupported && st.unsupported.length) notes.push(t('src.partial', { k: st.unsupported.map(function (k) { return t('nav.' + (k === 'live' ? 'live' : k === 'movie' ? 'movies' : 'series')); }).join(', ') }));
           if (st.info && st.info.expDate) notes.push('⏳ ' + fmtDate(st.info.expDate));
@@ -247,7 +247,7 @@
           UI.menu({ title: t('set.addSource'), items: [{ label: t('setup.addM3u'), value: 'm3u' }, { label: t('setup.addXtream'), value: 'xtream' }],
             onPick: function (it) { app.go('source', { type: it.value }); } });
         }); } });
-        if (app.sources.length) out.push({ label: '↻ ' + t('set.refreshAll'), action: function () { app.cache.remove('epg'); app.refresh({}, function () { refill(); }); } });
+        if (app.sources.length) out.push({ label: '↻ ' + t('set.refreshAll'), action: function () { app.refresh({ forceGuide: true }, function () { refill(); }); } });
       } else if (sec === 'playback') {
         out.push({ label: t('set.startup'), value: pref('startup') === 'last' ? t('set.startLast') : t('set.startHome'), action: function () { setPref('startup', pref('startup') === 'last' ? 'home' : 'last'); } });
         out.push({ label: t('set.autoNext'), value: pref('autoNext') ? t('common.on') : t('common.off'), action: function () { setPref('autoNext', !pref('autoNext')); } });
@@ -255,6 +255,19 @@
         out.push({ label: t('set.audioLang'), value: langName(pref('audioLang')), action: function () { setPref('audioLang', cycle(AUDIO_LANGS, pref('audioLang'))); } });
         out.push({ label: t('set.subLang'), value: langName(pref('subLang')), action: function () { setPref('subLang', cycle(SUB_LANGS, pref('subLang'))); } });
         out.push({ label: t('set.aspect'), value: t('aspect.' + pref('aspect')), action: function () { var a = cycle(['contain', 'cover', 'fill'], pref('aspect')); app.engine.setAspect(a); setPref('aspect', a); } });
+        var LIB = ITV.library;
+        out.push({ label: t('set.retries'), value: String(L.engineOptions().liveRetries), note: t('set.retriesHint'), action: function () {
+          setPref('liveRetries', cycle(LIB.RETRY_CHOICES, L.engineOptions().liveRetries)); app.applyEngineOptions();
+        } });
+        out.push({ label: t('set.startTimeout'), value: t('set.sec', { n: L.engineOptions().startTimeoutMs / 1000 }), note: t('set.startTimeoutHint'), action: function () {
+          setPref('startTimeoutSec', cycle(LIB.START_TIMEOUT_CHOICES, L.engineOptions().startTimeoutMs / 1000)); app.applyEngineOptions();
+        } });
+        var SUB = ITV.subs, st = SUB.style(L.data.prefs);
+        [['subSize', 'set.subSize'], ['subColor', 'set.subColor'], ['subBg', 'set.subBg'], ['subPos', 'set.subPos']].forEach(function (r, i) {
+          out.push({ label: t(r[1]), value: t('sub.' + st[r[0]]), note: i === 0 ? t('set.subNote') : '', action: function () {
+            setPref(r[0], cycle(SUB.CHOICES[r[0]], st[r[0]])); app.applySubStyle();
+          } });
+        });
         out.push({ label: t('set.chnum'), value: L.channelNumberCount() ? t('set.chnumReset', { n: L.channelNumberCount() }) : t('set.chnumNone'), action: function () {
           if (L.channelNumberCount()) UI.confirm(t('set.chnum'), function () { app.resetChannelNumbers(); refill(); }, t('set.chnumReset', { n: L.channelNumberCount() }), { safe: true });
         } });
@@ -304,12 +317,28 @@
           try { L.importPrefs(code); app.toast(t('set.importOk')); refill(); } catch (e) { app.toast(t('set.importBad')); }
         }); } });
         out.push({ label: t('set.reset'), action: function () { guard(function () {
-          UI.confirm(t('set.resetConfirm'), function () { app.engine.stop(); app.store.clearAll(); app.cache.clear(function () { root.location.reload(); }); }, t('common.remove'), { safe: true });
+          UI.confirm(t('set.resetConfirm'), function () {
+            app.engine.stop();
+            // Nothing may be written back after the wipe (unload / suspend flushes, batched writes).
+            app.hz('close'); app.lib.closed = true;
+            app.store.clearAll(); app.cache.clear(function () { root.location.reload(); });
+          }, t('common.remove'), { safe: true });
         }); } });
+      } else if (sec === 'health') {
+        // The Health Center is its own screen; this row says whether anything needs a look.
+        var probs = [];
+        try { probs = app.health ? app.health.problems({ sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0 }) || [] : []; } catch (e) { probs = []; }
+        var issues = probs.filter(function (p) { return p.sev !== 'info'; }).length;
+        out.push({ label: t('set.healthOpen'), value: issues ? t('set.healthIssues', { n: issues }) : t('set.healthOk'), note: t('set.healthNote'), action: function () { app.go('health'); } });
       } else if (sec === 'about') {
         var pi = ITV.platform.info();
         out.push({ label: t('set.version'), value: 'I.tv ' + app.version, info: true });
         out.push({ label: t('set.platform'), value: pi.name + (pi.engine !== '?' ? ' · Chromium ' + pi.engine : ''), info: true });
+        // What the platform itself reports (canPlayType); nothing is assumed.
+        var caps = ITV.caps.probe(), fm = ITV.caps.playable(caps);
+        // The list goes in the note, which wraps; a long value would be cut off.
+        out.push({ label: t('set.caps'), value: fm.length ? '' : t('set.capsNone'), note: fm.length ? '\u202A' + fm.join(' · ') + '\u202C' : '', info: true });
+        if (caps.avplay) out.push({ label: t('set.capsAvplay'), info: true });
         out.push({ label: t('set.items'), value: t('nav.live') + ' ' + app.catalog.count('live') + ' · ' + t('nav.movies') + ' ' + app.catalog.count('movie') + ' · ' + t('nav.series') + ' ' + app.catalog.count('series'), info: true });
         var gc = 0; for (var k in app.guide.programmes) if (app.guide.programmes.hasOwnProperty(k)) gc++;
         out.push({ label: t('set.guide'), value: gc ? t('set.guideCount', { n: gc }) : t('set.guideNone'), info: true });
@@ -324,7 +353,7 @@
       UI.menu({ title: s.name, items: [
         { label: t('set.refresh'), value: 'refresh' }, { label: t('set.edit'), value: 'edit' }, { label: t('common.remove'), value: 'remove' }
       ], onPick: function (it) {
-        if (it.value === 'refresh') { app.cache.remove('epg'); app.refresh({}, function () { refill(); }); }
+        if (it.value === 'refresh') { app.refresh({ forceGuide: true }, function () { refill(); }); }
         else if (it.value === 'edit') { if (s.type === 'demo') return; guard(function () { app.go('source', { source: s }); }); }
         else guard(function () { UI.confirm(t('set.removeConfirm', { n: s.name }), function () {
           app.sources = app.sources.filter(function (x) { return x.id !== s.id; });

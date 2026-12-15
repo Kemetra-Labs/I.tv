@@ -5,7 +5,34 @@
  *   adapter.load(url, startSec) play() pause() seek(sec) stop() position() duration() paused()
  *   adapter.audioTracks() textTracks() selectAudio(i) selectText(i) setAspect(mode) setRect(rect|null)
  *   adapter.onEvent = function (type, data) {}   // playing|waiting|paused|ended|error|time|ready|tracks|subtitle
+ *   optional: adapter.streamInfo() -> {width, height, codec, bitrate, audioCodec}  (only what the platform reports)
+ *             adapter.canSubtitleDelay() / setSubtitleDelay(sec) / setSubtitleStyle(style)
+ *   An 'error' event carries either a class string ('network'|'unsupported'|...) or
+ *   {cls: 'network', detail: {...raw platform detail, never a URL...}}.
  * Every load gets a session number; events from older sessions are ignored (stale callbacks).
+ *
+ * Events (engine.on(name, fn)):
+ *   state(state, errorClass)   idle|loading|playing|paused|buffering|retrying|offline|error|ended (+ 'suspended')
+ *   retry(attempt, max)  error(class, item)  ended(item)  ready(duration)  progress(pos, dur)  time(pos, dur)
+ *   tracks()  subtitle({text, ms})
+ *   load(item, {preview, again, promoted})  a new play (play(), restore(), retry(), replay after the end)
+ *            or {again: true} for a source switch of the same play; {promoted: true} when a preview
+ *            (play(item, {preview: true})) becomes the real play of the same item (the repeated call
+ *            itself is ignored). For start-latency / play counts (js/core/health.js StartTracker).
+ *   diag(d)  one plain object per playback failure (also kept as engine.lastDiag), for the player's
+ *            error box and a health/diagnostics module. It never holds a URL, username, password or token:
+ *     { t: ms timestamp, cls: 'network'|'timeout'|'unsupported'|'unavailable'|'init'|'offline',
+ *       action: 'retry'|'next-source'|'wait-network'|'fail',
+ *       raw: { mediaError, readyState, networkState }  (HTML5)  or  { avplayError }  (AVPlay)  or {},
+ *       format: 'hls'|'ts'|'mp4'|'mkv'|'webm'|'other'  (guessed from the URL path, see formatOf),
+ *       source: n (1-based), sources: m, attempt: for action 'retry' the retry about to run (1..max),
+ *       otherwise the retries already used on this source; maxAttempts,
+ *       live: bool, kind: item.kind, itemId: stable catalog id (never contains a URL) }
+ *
+ * States: 'offline' means the TV reported no network (navigator.onLine / 'offline' event, through
+ * engine.setOnline); no retries are spent while waiting. 'online' restarts at once; after
+ * offlineWaitMs in total (per play) the engine fails with class 'offline'.
+ * engine.switching is true while a different source (alternate URL) is starting.
  */
 (function (root) {
   'use strict';
@@ -19,18 +46,61 @@
     vodRetries: 2,
     backoffBaseMs: 1000,
     backoffCapMs: 15000,
-    progressEveryMs: 15000   // how often onProgress fires while playing (persisted by the caller)
+    progressEveryMs: 15000,  // how often onProgress fires while playing (persisted by the caller)
+    offlineWaitMs: 120000    // longest total wait for the network to come back, per play
   };
+  // [min, max, integer?] for every numeric option: bad values (NaN, strings, negatives, huge numbers
+  // from a hand-edited backup) are clamped or replaced by the default, never passed to setTimeout.
+  var LIMITS = {
+    startTimeoutMs: [1, 300000], stallTimeoutMs: [1, 300000], liveRetries: [0, 20, 1], vodRetries: [0, 10, 1],
+    backoffBaseMs: [0, 60000], backoffCapMs: [0, 120000], progressEveryMs: [0, 600000], offlineWaitMs: [0, 900000]
+  };
+  function validate(base, opts) {
+    var out = U.extend({}, base);
+    opts = opts || {};
+    for (var k in LIMITS) {
+      if (!LIMITS.hasOwnProperty(k) || !opts.hasOwnProperty(k)) continue;
+      var v = Number(opts[k]), L = LIMITS[k];
+      if (opts[k] === null || opts[k] === '' || isNaN(v)) continue;
+      if (L[2]) v = Math.round(v);
+      out[k] = U.clamp(v, L[0], L[1]);
+    }
+    if (out.backoffCapMs < out.backoffBaseMs) out.backoffCapMs = out.backoffBaseMs;
+    if (typeof opts.isOnline === 'function') out.isOnline = opts.isOnline;
+    return out;
+  }
+
+  // Container guess from the URL path only (query and fragment ignored). The URL is never kept.
+  // Xtream paths: /live/u/p/1.ts, /live/u/p/1.m3u8, /movie/u/p/1.mkv, /series/u/p/1.mp4.
+  function formatOf(url) {
+    var path = String(url || '').split(/[?#]/)[0].toLowerCase();
+    var m = /\.([a-z0-9]{2,5})$/.exec(path), e = m ? m[1] : '';
+    if (e === 'm3u8' || e === 'm3u') return 'hls';
+    if (e === 'ts' || e === 'mts' || e === 'm2ts') return 'ts';
+    if (e === 'mp4' || e === 'm4v' || e === 'mov') return 'mp4';
+    if (e === 'mkv') return 'mkv';
+    if (e === 'webm') return 'webm';
+    if (!e && /\/live\/[^\/]+\/[^\/]+\/\d+$/.test(path)) return 'ts'; // Xtream live without an extension streams MPEG-TS
+    return 'other';
+  }
 
   // Error classes shown to the user (mapped to translated messages by the UI).
-  var ERR = { NETWORK: 'network', TIMEOUT: 'timeout', UNSUPPORTED: 'unsupported', UNAVAILABLE: 'unavailable', INIT: 'init' };
+  var ERR = { NETWORK: 'network', TIMEOUT: 'timeout', UNSUPPORTED: 'unsupported', UNAVAILABLE: 'unavailable', INIT: 'init', OFFLINE: 'offline' };
 
   function Engine(adapter, opts) {
     this.a = adapter;
-    this.o = U.extend({}, DEFAULTS, opts || {});
+    this.o = validate(DEFAULTS, opts);
+    this.online = true;
+    this.offlineSpent = 0;
+    this.offlineSince = 0;
+    this.switching = false;
+    this.lastDiag = null;
+    this.stats = { buffering: 0 };
+    this.subDelay = 0;
     this.session = 0;
     this.state = 'idle';     // idle|loading|playing|paused|buffering|retrying|error|ended
     this.item = null;
+    this.preview = false;
     this.urls = [];
     this.urlIdx = 0;
     this.attempt = 0;
@@ -43,6 +113,16 @@
     var self = this;
     adapter.onEvent = function (type, data) { self._event(self.session, type, data); };
   }
+
+  // Change options at runtime (Settings > Playback). Validated like the constructor's.
+  Engine.prototype.setOptions = function (opts) { this.o = validate(this.o, opts); return this.o; };
+  Engine.prototype.maxRetries = function () { return this.live ? this.o.liveRetries : this.o.vodRetries; };
+  Engine.prototype._isOnline = function () {
+    if (!this.online) return false;
+    try { return this.o.isOnline ? this.o.isOnline() !== false : true; } catch (e) { return true; }
+  };
+  Engine.prototype.sourceInfo = function () { return { index: this.urlIdx + 1, count: this.urls.length }; };
+  Engine.prototype.format = function () { return formatOf(this.urls[this.urlIdx]); };
 
   Engine.prototype.on = function (name, fn) { (this.listeners[name] || (this.listeners[name] = [])).push(fn); return this; };
   Engine.prototype.emit = function (name, a, b) {
@@ -75,14 +155,41 @@
   Engine.prototype.play = function (item, opts) {
     opts = opts || {};
     if (this.item && item && this.item.id === item.id && !opts.force &&
-        (this.state === 'playing' || this.state === 'loading' || this.state === 'buffering')) return false;
+        (this.state === 'playing' || this.state === 'loading' || this.state === 'buffering')) {
+      if (this.preview && !opts.preview) { this.preview = false; this.emit('load', item, { promoted: true }); }
+      return false;
+    }
     this.item = item;
+    this.preview = !!opts.preview; // Live TV's preview box: the same player, but not a play the viewer chose
     this.live = opts.live != null ? opts.live : item.kind === 'live';
     this.urls = (opts.urls || [item.url].concat(item.alts || [])).filter(Boolean);
     this.urlIdx = 0;
     this.attempt = 0;
     this.lastPos = opts.startAt || 0;
     this.error = null;
+    this.suspended = null;     // a new play replaces anything kept from a suspension
+    this.offlineSpent = 0;
+    this.switching = false;
+    this.lastDiag = null;
+    this.stats = { buffering: 0 };
+    if (this.subDelay) { this.subDelay = 0; try { if (this.a.setSubtitleDelay) this.a.setSubtitleDelay(0); } catch (e) { /* ignore */ } }
+    this.emit('load', item, { preview: this.preview });
+    this._start();
+    return true;
+  };
+
+  // Next alternate URL (item.alts), on request. The current connection is closed first (adapter.load
+  // stops the previous source), so there is never more than one.
+  Engine.prototype.switchSource = function () {
+    if (!this.item || this.urls.length < 2) return false;
+    if (!this.live) { var p = this.position(); if (p > 0) this.lastPos = p; }
+    this.urlIdx = (this.urlIdx + 1) % this.urls.length;
+    this.attempt = 0;
+    this.error = null;
+    this.switching = true;
+    this.session++; // late events from the old source mean nothing now
+    try { this.a.stop(); } catch (e) { /* ignore */ }
+    this.emit('load', this.item, { preview: this.preview, again: true });
     this._start();
     return true;
   };
@@ -91,12 +198,14 @@
     this.session++;
     this._clear();
     var self = this;
-    if (!this.urls.length) { this._fail(ERR.UNAVAILABLE); return; }
+    if (!this.urls.length) { this._diag(ERR.UNAVAILABLE, {}, 'fail'); this._fail(ERR.UNAVAILABLE); return; }
+    // No network: wait for it instead of spending an attempt on a load that cannot work.
+    if (!this._isOnline()) { this._waitNetwork(ERR.OFFLINE, {}); return; }
     this._set('loading');
     try {
       this.a.load(this.urls[this.urlIdx], this.live ? 0 : this.lastPos);
     } catch (e) {
-      this._handleError(ERR.INIT);
+      this._handleError(ERR.INIT, { exception: String((e && e.name) || 'Error') });
       return;
     }
     this._timer('start', this.o.startTimeoutMs, function () { self._handleError(ERR.TIMEOUT); });
@@ -105,7 +214,7 @@
   Engine.prototype._event = function (session, type, data) {
     if (session !== this.session) return; // stale callback from an older load
     // Between attempts, after a final error or after the end, late player events mean nothing.
-    if (this.state === 'idle' || this.state === 'retrying' || this.state === 'error' || this.state === 'ended') return;
+    if (this.state === 'idle' || this.state === 'retrying' || this.state === 'offline' || this.state === 'error' || this.state === 'ended') return;
     var self = this;
     switch (type) {
       case 'ready':
@@ -115,12 +224,14 @@
         this._clear('start'); this._clear('stall');
         this.attempt = 0;
         this.error = null;
+        this.switching = false;
         this._set('playing');
         break;
       case 'waiting':
         // A seek while paused also reports buffering (AVPlay); only a player that is really
         // trying to play can stall.
         if ((this.state === 'playing' || this.state === 'paused') && !this.a.paused()) {
+          this.stats.buffering++;
           this._set('buffering');
           this._timer('stall', this.o.stallTimeoutMs, function () { self._handleError(ERR.TIMEOUT); });
         }
@@ -150,21 +261,38 @@
         this.emit('ended', this.item);
         break;
       case 'error':
-        this._handleError(data || ERR.NETWORK);
+        var cls = data && typeof data === 'object' ? data.cls : data;
+        this._handleError(cls || ERR.NETWORK, data && typeof data === 'object' ? data.detail : null);
         break;
     }
   };
 
+  Engine.prototype._diag = function (cls, raw, action) {
+    var d = {
+      t: Date.now(), cls: cls, action: action, raw: raw || {}, format: this.format(),
+      source: this.urlIdx + 1, sources: this.urls.length, attempt: this.attempt, maxAttempts: this.maxRetries(),
+      live: !!this.live, kind: this.item ? this.item.kind : '', itemId: this.item ? this.item.id : ''
+    };
+    this.lastDiag = d;
+    this.emit('diag', d);
+    return d;
+  };
+
   // Bounded retries with backoff, then alternate URLs, then a final error. Never loops forever.
-  Engine.prototype._handleError = function (code) {
+  Engine.prototype._handleError = function (code, raw) {
     this._clear();
-    var max = this.live ? this.o.liveRetries : this.o.vodRetries;
-    var retryable = code !== ERR.UNSUPPORTED || (this.live && this.attempt === 0); // codec errors don't get better
     try { this.a.stop(); } catch (e) { /* ignore */ }
+    // The network went away: failures say nothing about the stream. Wait instead of retrying.
+    if (!this._isOnline()) { this._waitNetwork(code, raw); return; }
+    var max = this.maxRetries();
+    // Codec errors and invalid addresses don't get better (a live 'unsupported' gets one more try:
+    // some TVs report a refused first connection that way).
+    var retryable = (code !== ERR.UNSUPPORTED && code !== ERR.UNAVAILABLE) || (code === ERR.UNSUPPORTED && this.live && this.attempt === 0);
     if (retryable && this.attempt < max) {
       var delay = U.backoff(this.attempt, this.o.backoffBaseMs, this.o.backoffCapMs);
       this.attempt++;
       this.error = code;
+      this._diag(code, raw, 'retry');
       this._set('retrying');
       this.emit('retry', this.attempt, max);
       var self = this;
@@ -172,19 +300,71 @@
       this._timer('retry', delay, function () { self._start(); });
       return;
     }
-    if (this.urlIdx < this.urls.length - 1) { this.urlIdx++; this.attempt = 0; this._start(); return; }
+    if (this.urlIdx < this.urls.length - 1) {
+      this._diag(code, raw, 'next-source');
+      this.urlIdx++; this.attempt = 0; this.switching = true; this._start(); return;
+    }
+    this._diag(code, raw, 'fail');
     this._fail(code);
+  };
+
+  // 'offline' state: nothing loads, no attempt is spent. setOnline(true) restarts at once; the total
+  // wait per play is capped (offlineWaitMs), then the engine fails with class 'offline'.
+  // The adapter is always stopped here: play() / switchSource() / retry() while offline reach this
+  // through _start before adapter.load (which would otherwise stop the previous source), so without
+  // it the old stream kept decoding under the new item's 'Waiting for the network' screen.
+  Engine.prototype._waitNetwork = function (code, raw) {
+    this._clear();
+    this.session++;
+    try { this.a.stop(); } catch (e) { /* ignore */ }
+    var left = this.o.offlineWaitMs - this.offlineSpent;
+    if (left <= 0) { this._diag(ERR.OFFLINE, raw, 'fail'); this._fail(ERR.OFFLINE); return; }
+    this._diag(ERR.OFFLINE, U.extend({ during: code }, raw || {}), 'wait-network');
+    this.error = ERR.OFFLINE;
+    this.offlineSince = Date.now();
+    this._set('offline');
+    var self = this;
+    this._timer('offline', left, function () {
+      self.offlineSpent = self.o.offlineWaitMs;
+      self._diag(ERR.OFFLINE, {}, 'fail');
+      self._fail(ERR.OFFLINE);
+    });
+  };
+
+  // Called by the app from the platform's online/offline events.
+  Engine.prototype.setOnline = function (on) {
+    on = on !== false;
+    this.online = on;
+    if (on) {
+      if (this.state !== 'offline') return;
+      this.offlineSpent += Date.now() - this.offlineSince;
+      this.error = null;
+      this._start(); // retry immediately; the attempt counter is not reset, so flapping stays bounded
+      return;
+    }
+    // Lost the network while connecting, retrying or buffering: stop spending attempts now.
+    // A stream that is still playing from its buffer carries on until it actually fails.
+    if (this.state === 'loading' || this.state === 'retrying' || this.state === 'buffering') {
+      try { this.a.stop(); } catch (e) { /* ignore */ }
+      this._waitNetwork(ERR.OFFLINE, {});
+    }
   };
 
   Engine.prototype._fail = function (code) {
     this._clear();
     this.session++;
+    this.switching = false;
     this.error = code;
     this._set('error');
     this.emit('error', code, this.item);
   };
 
-  Engine.prototype.retry = function () { if (this.item) { this.attempt = 0; this.urlIdx = 0; this.error = null; this._start(); } };
+  Engine.prototype.retry = function () {
+    if (!this.item) return;
+    this.attempt = 0; this.urlIdx = 0; this.error = null; this.offlineSpent = 0; this.switching = false;
+    this.emit('load', this.item, { preview: this.preview });
+    this._start();
+  };
 
   Engine.prototype.stop = function () {
     var pos = this.position(), dur = this.duration(), item = this.item;
@@ -192,17 +372,20 @@
     this.session++;
     try { this.a.stop(); } catch (e) { /* ignore */ }
     var wasActive = this.state !== 'idle' && this.state !== 'error';
+    this.suspended = null; // stopped on purpose: a later foreground event must not bring it back
+    this.switching = false;
     this.state = 'idle';
     this.emit('state', 'idle');
     if (item && wasActive && !this.live) this.emit('progress', pos, dur);
     this.item = null;
+    this.preview = false;
   };
 
   Engine.prototype.togglePause = function () {
     var held = this.a.paused();
     if ((this.state === 'playing' || this.state === 'buffering') && !held) { this.a.pause(); if (!this.live) this.emit('progress', this.position(), this.duration()); }
     else if (this.state === 'paused' || (this.state === 'buffering' && held)) this.a.play();
-    else if (this.state === 'ended' && this.item) { this.lastPos = 0; this._start(); }
+    else if (this.state === 'ended' && this.item) { this.lastPos = 0; this.emit('load', this.item, { preview: this.preview }); this._start(); }
   };
   Engine.prototype.pause = function () { if (this.state === 'playing' || this.state === 'buffering') this.togglePause(); };
   Engine.prototype.resume = function () { if (this.state === 'paused') this.a.play(); };
@@ -221,9 +404,10 @@
   Engine.prototype.duration = function () { try { var d = this.a.duration(); return isFinite(d) && d > 0 ? d : 0; } catch (e) { return 0; } };
 
   // App went to background: release the decoder and connection; remember where we were.
+  // A failed or finished stream stays as it is (its error box or next-episode prompt is on screen).
   Engine.prototype.suspend = function () {
-    if (!this.item || this.state === 'idle') return;
-    this.suspended = { item: this.item, pos: this.position(), live: this.live, urls: this.urls };
+    if (!this.item || this.state === 'idle' || this.state === 'error' || this.state === 'ended') return;
+    this.suspended = { item: this.item, pos: this.position(), live: this.live, urls: this.urls, preview: this.preview };
     if (!this.live) this.emit('progress', this.suspended.pos, this.duration());
     this._clear();
     this.session++;
@@ -231,12 +415,14 @@
     this.state = 'idle';
     this.emit('state', 'suspended');
   };
-  Engine.prototype.restore = function () {
+  // stillValid(item) (optional): false when the item disappeared meanwhile (removed source, refresh).
+  Engine.prototype.restore = function (stillValid) {
     var s = this.suspended;
     this.suspended = null;
     if (!s) return false;
+    if (stillValid && !stillValid(s.item)) { this.item = null; this.emit('state', 'idle'); return false; }
     this.item = null;
-    this.play(s.item, { startAt: s.pos, live: s.live, urls: s.urls, force: true });
+    this.play(s.item, { startAt: s.pos, live: s.live, urls: s.urls, force: true, preview: s.preview });
     return true;
   };
 
@@ -246,6 +432,30 @@
   Engine.prototype.selectText = function (i) { try { this.a.selectText(i); return true; } catch (e) { return false; } };
   Engine.prototype.setAspect = function (m) { try { this.a.setAspect(m); } catch (e) { /* ignore */ } };
   Engine.prototype.setRect = function (r) { try { this.a.setRect(r); } catch (e) { /* ignore */ } };
+
+  // What the platform reports about the current stream, plus what the engine knows itself.
+  // Fields without a value are left out.
+  Engine.prototype.streamInfo = function () {
+    var out = {}, raw = {};
+    try { raw = (this.a.streamInfo && this.a.streamInfo()) || {}; } catch (e) { raw = {}; }
+    ['width', 'height', 'codec', 'bitrate', 'audioCodec'].forEach(function (k) { if (raw[k]) out[k] = raw[k]; });
+    if (this.item) {
+      out.format = this.format();
+      out.source = this.urlIdx + 1; out.sources = this.urls.length;
+      out.live = !!this.live;
+      out.buffering = this.stats.buffering;
+    }
+    return out;
+  };
+
+  // Subtitle timing: only where the adapter says it really works (HTML5 cues it can reach).
+  Engine.prototype.canSubtitleDelay = function () { try { return !!(this.a.canSubtitleDelay && this.a.canSubtitleDelay()); } catch (e) { return false; } };
+  Engine.prototype.setSubtitleDelay = function (sec) {
+    if (!this.canSubtitleDelay()) return false;
+    sec = U.clamp(Math.round((Number(sec) || 0) * 2) / 2, -30, 30);
+    try { this.a.setSubtitleDelay(sec); this.subDelay = sec; return true; } catch (e) { return false; }
+  };
+  Engine.prototype.setSubtitleStyle = function (st) { try { if (this.a.setSubtitleStyle) this.a.setSubtitleStyle(st); } catch (e) { /* ignore */ } };
 
   // Pick tracks matching preferred languages (ISO codes or names), once per load.
   Engine.prototype.applyLanguagePrefs = function (audioLang, subLang) {
@@ -264,7 +474,7 @@
     else { var t = match(this.textTracks(), subLang); if (t >= 0) this.selectText(t); }
   };
 
-  var api = { Engine: Engine, ERR: ERR, DEFAULTS: DEFAULTS };
+  var api = { Engine: Engine, ERR: ERR, DEFAULTS: DEFAULTS, LIMITS: LIMITS, validate: validate, formatOf: formatOf };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.player = api; }
 })(this);

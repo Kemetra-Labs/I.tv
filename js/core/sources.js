@@ -13,6 +13,7 @@
   var XMLTV = isNode ? require('./xmltv.js') : root.ITV.xmltv;
 
   var MAX_TEXT = 80 * 1024 * 1024; // refuse absurdly large downloads
+  var GZ_RE = /\.gz($|\?)/i;
 
   /* ---------- HTTP (XHR: available on every TV engine) ---------- */
   function getText(url, opts, cb) {
@@ -32,6 +33,85 @@
     xhr.ontimeout = function () { finish(httpError('timeout')); };
     xhr.send();
     return { abort: function () { if (!done) { done = true; try { xhr.abort(); } catch (e) { /* ignore */ } } } };
+  }
+
+  /* ---------- compressed guides (.xml.gz) ---------- */
+  // The global object in a browser (window) and in Node (tests). `root` is module.exports under Node.
+  function globalObj() {
+    if (typeof self !== 'undefined') return self;
+    if (typeof global !== 'undefined') return global;
+    return root;
+  }
+  var gzEnv = null; // tests can swap the environment (setGzipEnv)
+  /*
+   * Can this engine decompress gzip? Six checks, any of which fails on the Chromium 38-79 engines of
+   * most supported TVs (DecompressionStream arrived in Chromium 80):
+   *   1 DecompressionStream  2 Response with a readable body  3 ReadableStream.pipeThrough
+   *   4 TextDecoder  5 Uint8Array/ArrayBuffer  6 the 'gzip' format is accepted
+   * Without all six, .gz guides are skipped and the Health Center says why.
+   */
+  function gzipSupport(env) {
+    env = env || gzEnv || globalObj();
+    try {
+      if (typeof env.DecompressionStream !== 'function') return false;
+      if (typeof env.Response !== 'function') return false;
+      if (typeof env.ReadableStream !== 'function' || typeof env.ReadableStream.prototype.pipeThrough !== 'function') return false;
+      if (typeof env.TextDecoder !== 'function') return false;
+      if (typeof env.Uint8Array !== 'function' || typeof env.ArrayBuffer !== 'function') return false;
+      var probe = new env.DecompressionStream('gzip');
+      return !!probe;
+    } catch (e) { return false; }
+  }
+  function setGzipEnv(env) { gzEnv = env || null; }
+
+  // Bytes -> text, decompressing when they start with the gzip magic number. A server that sends
+  // Content-Encoding: gzip has already had its bytes decompressed by the engine: those are used as is.
+  // The decompressed text is capped at MAX_TEXT (a small .gz can expand enormously).
+  function gunzipText(buf, cb, env) {
+    env = env || gzEnv || globalObj();
+    var done = false;
+    function finish(err, text) { if (done) return; done = true; cb(err, text); }
+    try {
+      var bytes = new env.Uint8Array(buf);
+      var dec = new env.TextDecoder('utf-8');
+      if (!(bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b)) {
+        if (bytes.length > MAX_TEXT) return finish(httpError('too_large'));
+        return finish(null, dec.decode(bytes));
+      }
+      var reader = new env.Response(bytes).body.pipeThrough(new env.DecompressionStream('gzip')).getReader();
+      var parts = [], total = 0;
+      var pump = function () {
+        reader.read().then(function (r) {
+          if (done) return;
+          if (r.done) { parts.push(dec.decode()); return finish(null, parts.join('')); }
+          total += r.value.length;
+          if (total > MAX_TEXT) { try { reader.cancel(); } catch (e) { /* ignore */ } return finish(httpError('too_large')); }
+          parts.push(dec.decode(r.value, { stream: true }));
+          pump();
+        }, function () { finish(httpError('bad_gzip')); });
+      };
+      pump();
+    } catch (e) { finish(httpError('bad_gzip')); }
+  }
+
+  // GET as bytes (XHR responseType 'arraybuffer'), then gunzipText.
+  function getGzText(url, opts, cb) {
+    opts = opts || {};
+    var xhr = new XMLHttpRequest(), done = false;
+    function finish(err, text) { if (done) return; done = true; cb(err, text); }
+    try { xhr.open('GET', url, true); xhr.responseType = 'arraybuffer'; } catch (e) { finish(httpError('bad_url')); return; }
+    xhr.timeout = opts.timeout || 90000;
+    xhr.onload = function () {
+      var buf = xhr.response;
+      var ok = (xhr.status >= 200 && xhr.status < 300) || (xhr.status === 0 && buf && buf.byteLength);
+      if (!ok) return finish(httpError(xhr.status === 401 || xhr.status === 403 ? 'forbidden' : xhr.status === 404 ? 'not_found' : 'http', xhr.status));
+      if (!buf || typeof buf.byteLength !== 'number') return finish(httpError('gzip_unsupported'));
+      if (buf.byteLength > MAX_TEXT) return finish(httpError('too_large'));
+      gunzipText(buf, finish);
+    };
+    xhr.onerror = function () { finish(httpError('network')); };
+    xhr.ontimeout = function () { finish(httpError('timeout')); };
+    xhr.send();
   }
 
   function httpError(code, status) { var e = new Error(code + (status ? ' ' + status : '')); e.code = code; e.status = status || 0; return e; }
@@ -172,7 +252,8 @@
       var wanted = {}, names = {};
       catalog.kinds.live.forEach(function (it) {
         if (it.epgId) wanted[it.epgId] = true;
-        names[U.normalize(it.tvgName || '')] = true; names[U.normalize(it.title)] = true;
+        if (it.tvgName) names[U.normalize(it.tvgName)] = true;
+        names[it._n != null ? it._n : U.normalize(it.title)] = true;
       });
       delete names[''];
       for (var id in channels) if (channels.hasOwnProperty(id) && names[U.normalize(channels[id].name)]) wanted[id] = true;
@@ -182,33 +263,50 @@
     var cuDays = 0;
     catalog.kinds.live.forEach(function (it) { if (it.catchupDays > cuDays) cuDays = it.catchupDays; });
     var from = Date.now() - (cuDays ? Math.min(7, cuDays) * 86400000 : 6 * 3600000);
+    // info (4th callback argument, for the Health Center): {ok, fromCache, urls, gzRead, gzSkipped,
+    // errors: [codes]}. Never holds a URL.
+    var info = { ok: false, fromCache: false, urls: urls.length, gzRead: 0, gzSkipped: 0, errors: [] };
     cache.get('epg', function (e, snap) {
-      if (snap && snap.updated && Date.now() - snap.updated < maxAgeMs && snap.key === urls.join('|')) return cb(null, new XMLTV.Guide(snap), true);
+      if (snap && snap.updated && Date.now() - snap.updated < maxAgeMs && snap.key === urls.join('|')) {
+        info.ok = true; info.fromCache = true; info.updated = snap.updated;
+        return cb(null, new XMLTV.Guide(snap), true, info);
+      }
       var merged = { channels: {}, programmes: {}, updated: Date.now(), key: urls.join('|') };
       var i = 0, got = false;
       (function next() {
         if (i >= urls.length) {
-          if (!got) return cb(snap ? null : httpError('epg_unavailable'), snap ? new XMLTV.Guide(snap) : new XMLTV.Guide(null), true);
+          if (!got) {
+            info.ok = !!snap; info.fromCache = !!snap; if (snap) info.updated = snap.updated;
+            return cb(snap ? null : httpError('epg_unavailable'), snap ? new XMLTV.Guide(snap) : new XMLTV.Guide(null), true, info);
+          }
+          info.ok = true;
           cache.set('epg', merged);
-          return cb(null, new XMLTV.Guide(merged), false);
+          return cb(null, new XMLTV.Guide(merged), false, info);
         }
         var url = urls[i++];
-        if (/\.gz($|\?)/i.test(url)) return next(); // compressed guides are not supported by older TV engines
-        getText(url, { timeout: 90000 }, function (err, text) {
-          if (!err && text) {
+        function take(err, text) {
+          if (err) { if (info.errors.length < 10) info.errors.push(err.code || 'network'); }
+          else if (text) {
             var g = XMLTV.parse(text, { select: select, from: from });
             for (var c in g.channels) if (g.channels.hasOwnProperty(c) && !merged.channels[c]) merged.channels[c] = g.channels[c];
             for (var p in g.programmes) if (g.programmes.hasOwnProperty(p) && !merged.programmes[p]) merged.programmes[p] = g.programmes[p];
             got = got || g.count > 0;
           }
           next();
-        });
+        }
+        if (GZ_RE.test(url)) {
+          // Older TV engines cannot decompress: skipped, and counted so the Health Center can say so.
+          if (!gzipSupport()) { info.gzSkipped++; return next(); }
+          return getGzText(url, { timeout: 90000 }, function (err, text) { if (!err) info.gzRead++; take(err, text); });
+        }
+        getText(url, { timeout: 90000 }, take);
       })();
     });
   }
 
   var api = { getText: getText, getJson: getJson, validate: validate, migrateLegacy: migrateLegacy, loadSource: loadSource,
-    loadAll: loadAll, test: test, loadEpg: loadEpg, insecure: insecure, hostOf: hostOf };
+    loadAll: loadAll, test: test, loadEpg: loadEpg, insecure: insecure, hostOf: hostOf,
+    gzipSupport: gzipSupport, setGzipEnv: setGzipEnv, gunzipText: gunzipText, getGzText: getGzText };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.sources = api; }
 })(this);

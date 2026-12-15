@@ -18,6 +18,15 @@
     this.loadId = 0;
   }
 
+  // AVPlayError names from the API reference (onerror). Only the error name is kept, never a URL.
+  // NOT_SUPPORTED_FILE / NOT_SUPPORTED_FORMAT -> unsupported; INVALID_URI -> unavailable (does not
+  // get better with retries); everything else (CONNECTION_FAILED, GENEREIC, ...) -> network.
+  AvplayAdapter.classify = function (type) {
+    var t = String(type || '').replace(/[^\w]/g, '').slice(0, 60);
+    var cls = /UNSUPPORTED|NOT_SUPPORTED|CODEC|FORMAT/i.test(t) ? 'unsupported' : /INVALID_URI/i.test(t) ? 'unavailable' : 'network';
+    return { cls: cls, detail: { avplayError: t || 'UNKNOWN' } };
+  };
+
   AvplayAdapter.isAvailable = function () { return !!(root.webapis && root.webapis.avplay); };
 
   AvplayAdapter.prototype._state = function () { try { return this.av.getState(); } catch (e) { return 'NONE'; } };
@@ -48,8 +57,7 @@
         onstreamcompleted: function () { if (id === self.loadId) self.onEvent('ended'); },
         onerror: function (type) {
           if (id !== self.loadId) return;
-          var t = String(type || '');
-          self.onEvent('error', /UNSUPPORTED|NOT_SUPPORTED|CODEC|FORMAT/i.test(t) ? 'unsupported' : 'network');
+          self.onEvent('error', AvplayAdapter.classify(type));
         },
         onsubtitlechange: function (duration, text) { if (id === self.loadId) self.onEvent('subtitle', { text: text, ms: duration }); },
         onevent: function () {}
@@ -65,12 +73,12 @@
           self.onEvent('ready');
           self.onEvent('tracks');
           self.onEvent('playing');
-        } catch (e) { self.onEvent('error', 'network'); }
-      }, function () {
-        if (id === self.loadId) self.onEvent('error', 'network');
+        } catch (e) { self.onEvent('error', { cls: 'network', detail: { avplayError: 'PLAY_' + String((e && e.name) || 'Error') } }); }
+      }, function (err) {
+        if (id === self.loadId) self.onEvent('error', AvplayAdapter.classify(err && err.name ? String(err.name) : 'PREPARE_FAILED') /* name only: a message could hold the URL */);
       });
     } catch (e) {
-      this.onEvent('error', 'network');
+      this.onEvent('error', { cls: 'network', detail: { avplayError: 'OPEN_' + String((e && e.name) || 'Error') } });
     }
   };
 
@@ -122,7 +130,32 @@
     this.av.setSilentSubtitle(false);
     this.av.setSelectTrack('TEXT', idx);
   };
-  AvplayAdapter.prototype.addExternalSubtitle = function () { return false; }; // DEFERRED on Tizen
+  // DEFERRED on Tizen: setExternalSubtitlePath only takes an absolute local file path (API reference),
+  // so a remote file would first have to be saved to the TV's storage.
+  AvplayAdapter.prototype.addExternalSubtitle = function () { return false; };
+  // Subtitle timing is NOT offered on Tizen: setSubtitlePosition(ms) is documented for external
+  // subtitles only, and I.tv adds none there. Embedded-track timing has no documented API.
+  AvplayAdapter.prototype.canSubtitleDelay = function () { return false; };
+
+  // getCurrentStreamInfo(): VIDEO extra_info is a JSON string, e.g.
+  // {"fourCC":"H264","Width":"1920","Height":"1080","Bit_rate":"477000"} (API reference example; the
+  // prose says height/width/fourCC, so both spellings are read). DEVICE VALIDATION REQUIRED.
+  AvplayAdapter.prototype.streamInfo = function () {
+    var out = {}, cur;
+    try { cur = this.av.getCurrentStreamInfo() || []; } catch (e) { return out; }
+    function num(v) { var n = parseInt(String(v == null ? '' : v).replace(/\s+/g, ''), 10); return n > 0 ? n : 0; }
+    for (var i = 0; i < cur.length; i++) {
+      var x = {};
+      try { x = JSON.parse(cur[i].extra_info || '{}') || {}; } catch (e) { x = {}; }
+      if (cur[i].type === 'VIDEO') {
+        var w = num(x.Width || x.width), h = num(x.Height || x.height), b = num(x.Bit_rate || x.bit_rate);
+        if (w && h) { out.width = w; out.height = h; }
+        if (b) out.bitrate = b;
+        if (x.fourCC) out.codec = String(x.fourCC).replace(/[^\w.\-]/g, '').slice(0, 12);
+      } else if (cur[i].type === 'AUDIO' && x.fourCC) out.audioCodec = String(x.fourCC).replace(/[^\w.\-]/g, '').slice(0, 12);
+    }
+    return out;
+  };
   AvplayAdapter.prototype.setAspect = function (mode) {
     this.aspect = mode;
     var m = mode === 'fill' ? 'PLAYER_DISPLAY_MODE_FULL_SCREEN' : mode === 'cover' ? 'PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO' : 'PLAYER_DISPLAY_MODE_LETTER_BOX';

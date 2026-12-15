@@ -505,6 +505,19 @@
   };
   Keyboard.prototype.setText = function (s) { this.text = s; };
 
-  ITV.ui = { Rows: Rows, Grid: Grid, VList: VList, Buttons: Buttons, Keyboard: Keyboard, menu: menu, confirm: confirm, pin: pin, pointer: pointer,
+  // One wording for the playback state everywhere (full-screen player and the Live TV preview):
+  // connecting / buffering / reconnecting (n of m) / waiting for the network / switching source.
+  function playStatus(E) {
+    var t = ITV.i18n.t, s = E.state, m = E.maxRetries();
+    if (s === 'offline') return t('player.waitingNetwork');
+    if ((s === 'loading' || s === 'retrying') && E.switching && !E.attempt) return t('player.switching');
+    if (s === 'retrying' || (s === 'loading' && E.attempt)) return t('player.reconnecting', { n: E.attempt, m: m });
+    if (s === 'loading') return t('player.connecting');
+    if (s === 'buffering') return t('player.buffering');
+    if (s === 'paused') return t('player.paused');
+    return '';
+  }
+
+  ITV.ui = { playStatus: playStatus, Rows: Rows, Grid: Grid, VList: VList, Buttons: Buttons, Keyboard: Keyboard, menu: menu, confirm: confirm, pin: pin, pointer: pointer,
     closeModal: close, modalKey: modalKey, modalOpen: isOpen, hdir: hdir };
 })(this);

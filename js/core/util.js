@@ -16,8 +16,13 @@
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
   // Lowercase, strip Latin accents and Arabic diacritics, unify Arabic letter variants.
+  // Plain ASCII (most Latin titles) needs none of the Arabic or accent steps: same result, about half
+  // the work (measured in test/perf.js; normalize runs once per title on every catalog build).
+  var NON_ASCII = /[^\x00-\x7f]/, NON_WORD = /[^\w]+/g;
   function normalize(s) {
-    s = String(s || '').toLowerCase();
+    s = String(s || '');
+    if (!NON_ASCII.test(s)) return s.toLowerCase().replace(NON_WORD, ' ').trim();
+    s = s.toLowerCase();
     s = s.replace(/[ً-ٰٟـ]/g, '');           // harakat, tatweel
     s = s.replace(/[آأإٱ]/g, 'ا');       // alef variants -> alef
     s = s.replace(/ى/g, 'ي').replace(/ة/g, 'ه'); // alef maqsura, ta marbuta
@@ -77,18 +82,31 @@
   // Bounded exponential backoff: attempt 0 -> base, doubling, capped.
   function backoff(attempt, base, cap) { return Math.min(cap, base * Math.pow(2, attempt)); }
 
-  // Simple LRU map with a size bound.
-  function LRU(max) { this.max = max; this.map = {}; this.keys = []; }
+  // LRU map with a size bound. A doubly linked list keeps get/set O(1): the old key array paid an
+  // indexOf + splice over up to `max` keys on every hit.
+  function LRU(max) { this.max = max; this.map = {}; this.size = 0; this.head = null; this.tail = null; }
+  LRU.prototype._unlink = function (n) {
+    if (n.prev) n.prev.next = n.next; else this.head = n.next;
+    if (n.next) n.next.prev = n.prev; else this.tail = n.prev;
+    n.prev = n.next = null;
+  };
+  LRU.prototype._push = function (n) { n.prev = this.tail; n.next = null; if (this.tail) this.tail.next = n; else this.head = n; this.tail = n; };
   LRU.prototype.get = function (k) {
-    if (!Object.prototype.hasOwnProperty.call(this.map, k)) return undefined;
-    var i = this.keys.indexOf(k); this.keys.splice(i, 1); this.keys.push(k);
-    return this.map[k];
+    k = '$' + k; // prefixed: keys like '__proto__' or 'hasOwnProperty' stay plain data
+    var n = this.map[k];
+    if (!n || !Object.prototype.hasOwnProperty.call(this.map, k)) return undefined;
+    if (n !== this.tail) { this._unlink(n); this._push(n); }
+    return n.v;
   };
   LRU.prototype.set = function (k, v) {
-    if (Object.prototype.hasOwnProperty.call(this.map, k)) this.keys.splice(this.keys.indexOf(k), 1);
-    this.map[k] = v; this.keys.push(k);
-    while (this.keys.length > this.max) delete this.map[this.keys.shift()];
+    k = '$' + k;
+    var n = Object.prototype.hasOwnProperty.call(this.map, k) ? this.map[k] : null;
+    if (n) { n.v = v; if (n !== this.tail) { this._unlink(n); this._push(n); } return; }
+    n = { k: k, v: v, prev: null, next: null };
+    this.map[k] = n; this._push(n); this.size++;
+    while (this.size > this.max && this.head) { var old = this.head; this._unlink(old); delete this.map[old.k]; this.size--; }
   };
+  LRU.prototype.keys = function () { var out = [], n = this.head; while (n) { out.push(n.k.slice(1)); n = n.next; } return out; };
 
   // Text direction for mixed Arabic/Latin titles.
   function isRtlText(s) { return /^[^A-Za-z]*[֐-ࣿ]/.test(String(s || '')); }

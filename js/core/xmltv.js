@@ -105,11 +105,11 @@
         if (n && !this.byName[n]) this.byName[n] = id;
       }
     }
-    var names = [item.tvgName, item.title];
-    for (var i = 0; i < names.length; i++) {
-      var hit = this.byName[U.normalize(names[i])];
-      if (hit && this.programmes[hit]) return hit;
-    }
+    // Catalog items carry their normalized title (_n): no normalize work per call for the title.
+    var a = item.tvgName ? this.byName[U.normalize(item.tvgName)] : '';
+    if (a && this.programmes[a]) return a;
+    var b = this.byName[item._n != null ? item._n : U.normalize(item.title)];
+    if (b && this.programmes[b]) return b;
     return '';
   };
 

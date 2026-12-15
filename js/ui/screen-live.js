@@ -182,7 +182,7 @@
         if (app.top() !== screen || !ch) return;
         previewing = ch;
         app.engine.setRect(ITV.i18n.rtl() ? PREVIEW_RTL : PREVIEW_LTR);
-        app.engine.play(ch, { force: true });
+        app.engine.play(ch, { force: true, preview: true }); // a preview: not counted as a play (Health)
         frame.className = 'live-preview active';
       }, PREVIEW_DELAY);
     }
@@ -199,6 +199,12 @@
 
     function setZone(z) { zone = z; catList.setFocused(z === 'cats'); chList.setFocused(z === 'channels'); }
 
+    // The preview box shows the same connection states as the full-screen player.
+    app.engine.on('state', function (st) {
+      var E = app.engine;
+      if (!previewing || E.item !== previewing || app.top() !== screen || st === 'error') return;
+      frameMsg.textContent = UI.playStatus(E);
+    });
     app.engine.on('error', function (code, item) {
       if (previewing && item === previewing && app.top() === screen) { frameMsg.textContent = t('err.' + code); frame.className = 'live-preview'; }
     });

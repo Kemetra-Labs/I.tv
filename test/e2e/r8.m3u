@@ -1,0 +1,11 @@
+#EXTM3U url-tvg="http://localhost:8099/fx/r8-guide.xml.gz"
+#EXTINF:-1 tvg-id="ch1" group-title="News",Test Live
+http://localhost:8099/fx/clip.webm
+#EXTINF:-1 tvg-id="ch2" group-title="News",Second Live
+http://localhost:8099/fx/clip.webm?ch=2
+#EXTINF:-1 tvg-id="nope9" group-title="News",Unguided Live
+http://localhost:8099/fx/clip.webm?ch=3
+#EXTINF:-1 group-title="Action",Long Movie (2020)
+http://localhost:8099/fx/movie/u/p/1.webm
+#EXTINF:-1 group-title="Broken",Junk Movie
+http://localhost:8099/fx/movie/u/p/r4-junk.mp4

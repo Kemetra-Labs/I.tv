@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-14, branch `claude/project-thread-n5csw4` (council round 1)._
+_Last updated: 2026-12-15, branch `claude/project-thread-fcume5` (round 8: performance and Health Center; round 4: playback reliability)._
 
 ## Objective
 
@@ -55,7 +55,16 @@ Decisions:
 | HTML5 playback on LG webOS (HLS, TS, MP4) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | webOS docs say HLS is native; not run on a TV |
 | AVPlay playback on Samsung Tizen | IMPLEMENTED — DEVICE VALIDATION REQUIRED | written to Samsung API docs; never executed |
 | Audio / subtitle track selection, preferred languages | IMPLEMENTED — DEVICE VALIDATION REQUIRED | engine unit test; track APIs vary per TV |
-| External subtitles | PARTIALLY IMPLEMENTED | HTML5 adapter supports WebVTT URLs; no UI to add one; Tizen deferred |
+| External subtitles | PARTIALLY IMPLEMENTED | HTML5 adapter takes WebVTT and (round 4) SRT URLs, converted to WebVTT; no source supplies subtitle URLs (Xtream `get_vod_info` and M3U attributes as parsed carry none), so there is no UI; Tizen deferred (AVPlay takes local paths only) |
+| Playback diagnostics ('diag' events, error classes, format guess, source n of m) | IMPLEMENTED AND VERIFIED (unit, desktop Chromium) | test/engine-r4.test.js, test/e2e/r4.js; AVPlay error names DEVICE VALIDATION REQUIRED |
+| Offline wait and recovery (no retries spent, 2 min cap) | IMPLEMENTED AND VERIFIED in desktop Chromium (emulated offline) | test/e2e/r4.js; TV online/offline events DEVICE VALIDATION REQUIRED |
+| Reconnect attempts / start timeout settings | IMPLEMENTED AND VERIFIED in desktop Chromium | test/library.test.js, test/e2e/r4.js |
+| Switch source (item.alts), "Source n of m" | IMPLEMENTED AND VERIFIED in desktop Chromium | test/e2e/r4.js |
+| Capability report (ITV.caps) | IMPLEMENTED AND VERIFIED (reports desktop Chromium's answers) | test/caps.test.js; TV answers DEVICE VALIDATION REQUIRED |
+| Stream info | IMPLEMENTED AND VERIFIED in desktop Chromium (HTML5) / IMPLEMENTED — DEVICE VALIDATION REQUIRED (AVPlay) | test/avplay.test.js uses the reference's example shape |
+| Subtitle look (size, colour, background, position) | IMPLEMENTED AND VERIFIED in desktop Chromium; TV rendering DEVICE VALIDATION REQUIRED | test/subs.test.js, test/e2e/r4.js |
+| Subtitle timing | IMPLEMENTED AND VERIFIED in desktop Chromium (HTML5 cues); not offered on Tizen | AVPlay setSubtitlePosition is for external subtitles only |
+| Audio sync | NOT SUPPORTED | no platform API (HTMLMediaElement or AVPlay) |
 | Aspect ratio (Fit / Zoom / Stretch) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | |
 | Live TV: categories, now/next, preview reuse, zapping, number entry | IMPLEMENTED AND VERIFIED in desktop Chromium (WebM) | test/e2e/playback.js |
 | TV guide grid | IMPLEMENTED AND VERIFIED in desktop Chromium | screenshots |
@@ -75,6 +84,10 @@ Decisions:
 | Mobile companion / pairing | DEFERRED | not needed for core use |
 | webOS package (.ipk) | IMPLEMENTED AND VERIFIED (build) | `npm run package:webos` → 63 KB ipk; install DEVICE VALIDATION REQUIRED |
 | Tizen package (.wgt) | BLOCKED | needs Tizen Studio CLI + Samsung certificate with the TV's DUID |
+| Health Center (Settings > Health Center): sources, guide, playback, app, report | IMPLEMENTED AND VERIFIED in desktop Chromium | test/health.test.js, test/e2e/r8.js [en, ar]; TV behaviour DEVICE VALIDATION REQUIRED |
+| Diagnostics recorder (js/core/health.js), bounded, local only | IMPLEMENTED AND VERIFIED (unit) | test/health.test.js (bounds, malformed data, sanitization) |
+| Sanitized diagnostic report (on screen; download in desktop browsers only) | IMPLEMENTED AND VERIFIED | test/health.test.js, test/e2e/r8.js |
+| Compressed XMLTV guides (.xml.gz) via DecompressionStream | IMPLEMENTED AND VERIFIED in Node and desktop Chromium; on TVs: only engines with Chromium 80+ (webOS 22+, Tizen 2022+), DEVICE VALIDATION REQUIRED | test/gz.test.js, test/e2e/r8.js; older engines skip and the Health Center says so |
 | v1.0 → v2 data migration (favorites/recent by URL, single source) | IMPLEMENTED | app.js migrateV1, sources.migrateLegacy (tested) |
 
 ## Validation results (2026-12-14)
@@ -307,7 +320,8 @@ migration, channel renumbering (including duplicates) and the channels-first Xtr
 ## Known limitations
 
 - Desktop browsers cannot play HLS/TS; only WebM/MP4 flows were exercised.
-- `.xml.gz` guides are skipped (no decompression on old engines).
+- `.xml.gz` guides are read only where the engine has `DecompressionStream` (Chromium 80+); older TVs
+  skip them and the Health Center tells the user to use an uncompressed guide link.
 - Very large Xtream panels download full lists (channels first; no per-category paging yet).
 - Live pause resumes through the provider's archive; after a very short pause, panels whose archive lags
   behind live may not have that moment yet.
@@ -324,5 +338,150 @@ migration, channel renumbering (including duplicates) and the channels-first Xtr
 1. Run docs/TEST-MATRIX.md on the owner's TV(s); fix what fails (expect AVPlay and track details).
 2. Version bump to 2.0.0: `appinfo.json`, `tizen/config.xml`, `js/app.js` and the `install-tv`
    script's file name together (the script change needs the owner's OK).
-3. Xtream per-category lazy loading for very large panels.
+3. Xtream per-category lazy loading for very large panels: investigated in round 8, deferred (see there).
 4. M3U catch-up templates (needs real provider samples); live pause on M3U archive channels follows from it.
+
+## Round 4: playback reliability and device compatibility (2026-12-15)
+
+- **Diagnostics.** The engine emits `diag` (shape documented at the top of `js/player/engine.js`) on every
+  failure: class (network, timeout, unsupported, unavailable, init, offline), the adapter's raw detail
+  (HTML5 MediaError code + readyState + networkState; AVPlay error name), a format guess from the URL
+  path (`formatOf`, never storing the URL), source n of m, retry number and the action taken. Kept as
+  `engine.lastDiag` for the error box and for `js/core/health.js` (next, by another engineer).
+  An `unavailable` (AVPlay INVALID_URI) is no longer retried on the same URL.
+- **Error box.** Offline says the TV is offline. "Unsupported" names the format only when the platform
+  really refused it (HTML5 error 3, error 4 after metadata, AVPlay NOT_SUPPORTED_*); an HTML5 error 4
+  before metadata keeps the old "format or expired link" wording. Xtream live adds "try Live format X".
+- **Offline.** `platform.onNetwork` feeds `engine.setOnline`. Offline while connecting, retrying or
+  buffering (or on any failure while offline) enters state `offline` ("Waiting for the network…") and
+  spends no retries; `online` restarts at once (the retry counter is not reset, so flapping stays
+  bounded); the total wait per play is capped at 2 min, then error class `offline`.
+- **Settings > Playback:** Reconnect attempts 3 / 5 / 8 (default 5, as before) and Wait for picture
+  10 / 20 / 30 / 45 s (default 20, as before). Engine options are validated and clamped
+  (`ITV.player.validate`); prefs outside the offered choices fall back to the defaults.
+- **Backup streams.** Player shows "Source 2 of 3" and a Switch source control only when the item has
+  alternates; switching stops the current connection before loading the next.
+- **`ITV.caps.probe()`** (`js/player/caps.js`): canPlayType answers as reported for HLS (both MIME
+  types), MP4/H.264, HEVC, VP9, AV1, AC-3, E-AC-3, MPEG-TS, WebM, MKV; audioTracks/textTracks APIs,
+  MSE, AVPlay presence, platform and engine. Shown in Settings > About.
+- **Stream info** (player control): resolution, codec, bitrate (AVPlay only), format, source n of m,
+  live/VOD, buffering count; only fields with values.
+- **Subtitles:** look settings (size, colour, background, position) via `::cue` + `cue.line` on HTML5
+  and classes on the app-drawn AVPlay line (the `subtitle` event was already rendered); defaults keep
+  the old look exactly (no `::cue` rules injected). Subtitle timing ±0.5 s on HTML5 tracks whose cues
+  are reachable; not on Tizen (documented API is for external subtitles only). SRT → WebVTT
+  (`ITV.subs.srtToVtt`, pure, tested on malformed input) in the HTML5 external-subtitle path.
+- **Cleanup fixes:** `stop()` drops a pending suspension (a stopped player no longer comes back on the
+  next foreground); `play()` drops an old suspension; `suspend()` leaves a failed or finished stream
+  alone (no restart behind the error box or the next-episode prompt); `restore()` checks the title
+  still exists (app passes a check; else the player closes); the HTML5 adapter aborts a pending SRT
+  download and revokes its blob URL on stop; the player clears its subtitle timer on every start;
+  the controls row slides so the focused control stays on screen (it overflowed on live channels).
+- Tests: `test/engine-r4.test.js`, `test/subs.test.js`, `test/caps.test.js`, `test/avplay.test.js`,
+  a prefs case in `test/library.test.js`; `test/e2e/r4.js [en|ar]`.
+
+## Round 8: performance and the I.tv Health Center (2026-12-15)
+
+- **Recorder** (`js/core/health.js`, Node-testable): per source last attempt / last success, titles per
+  kind, last error code; guide load time, programmes, guide channels, match ratio (channels with an
+  epg id that found data), compressed guides read / skipped; playback failures by class, reconnects,
+  source switches, network waits, buffering pauses, start latency (median of the last 20), unsupported
+  failures per Xtream source and container; startup timings (last 5 each); storage; daily counters (7
+  days); last 50 events. One key `itv.health`, size-bounded (~16 KB worst case, tested), writes batched
+  (5 s) and flushed on suspend/unload. Counts only: no titles, ids that embed URLs, names or logins.
+  Malformed stored data is rebuilt from defaults. Every public method is guarded; `app.hz()` wraps every
+  call from app.js, so diagnostics never throw into the app.
+- **Health Center** (Settings > Health Center, the last section, so existing section positions are
+  unchanged; own screen `health`): Sources, TV guide, Playback, App, Report; Refresh now and Clear
+  diagnostics (confirm, Cancel first). Problems carry one action: login refused → OK opens the source
+  form (PIN rules apply); source failing / offline copy → refresh; guide missing or older than 24 h →
+  Refresh guide; `.gz` guide on an old engine → "use an uncompressed guide link"; ≥3 unsupported
+  failures on an Xtream source's current live format → suggests the other format and opens the form;
+  low guide match, many connection failures, offline drops, slow starts, storage above 90 %.
+  Section badges count error/warn problems. App: version, platform + engine, player, formats (ITV.caps),
+  player APIs, gzip support, timings, storage (navigator.storage.estimate where present, else an
+  approximation from localStorage bytes and a sampled catalog/guide size, marked as estimates).
+- **Report**: `health.report()` builds the JSON from enumerated fields only (source n / type / status /
+  error code, no names, hosts, logins, URLs or titles); every string (keys too) goes through
+  `sanitize()` (U.redact, then URLs, IPs, host names, localhost, e-mail-like text and Xtream paths
+  replaced). Shown on screen in a scrollable panel (Down from the last row; Up/Down scroll); desktop
+  browsers also get a Download row. "Include viewing counts" (off by default, not stored) adds play
+  counts per kind only.
+- **Compressed guides**: `sources.gzipSupport()` checks DecompressionStream, Response, ReadableStream
+  pipeThrough, TextDecoder, Uint8Array/ArrayBuffer and that 'gzip' is accepted; `.gz` URLs are then
+  fetched as arraybuffer and decompressed in a stream capped at 80 MB of text (bytes without the gzip
+  magic number, i.e. already decoded via Content-Encoding, are used as is). Otherwise they are skipped
+  (not downloaded) and counted. `loadEpg`'s callback gained a 4th argument `info` (no URLs).
+- **Instrumentation in app.js**: source attempts/results on network refreshes, cacheRestore /
+  networkLoad / catalogBuild / guideLoad / scripts / bootToHome / bootToContent timings, guide stats on
+  load (~2 ms for 30k channels in Node; 25 ms on the first call, which builds the name index the guide
+  needs anyway), engine `diag` and `state` events. Titles-per-kind counting runs only when the Health
+  Center opens.
+
+### Performance (Node 22, server CPU; medians of 5 runs of `npm run bench`, before → after)
+
+| Entries | M3U → items | Catalog build | Cold restore (fresh process) | Search Latin / Arabic median | Typing, per letter |
+| --- | --- | --- | --- | --- | --- |
+| 10,000 | 20.5 → 13.5 ms | 21.8 → 17.1 ms | 35.2 → 24.4 ms | 0.2 / 0.2 → 0.28 / 0.28 ms | 0.19 → 0.21 ms |
+| 50,000 | 98 → 61.5 ms | 110 → 71.5 ms | 145 → 110 ms | 1.9 / 0.91 → 1.27 / 0.9 ms | 0.33 → 0.25 ms |
+| 100,000 | 175 → 131 ms | 230 → 163 ms | 285 → 220 ms | 1.78 / 1.62 → 2.01 / 1.76 ms | 0.4 → 0.4 ms |
+
+Changes behind those numbers: `U.normalize` skips the Arabic and accent steps for pure-ASCII strings
+(same result, checked against the old implementation on 200k random strings; about 2× faster on
+ASCII); the catalog keeps one record per category (no `'kind|group'` string built and looked up per
+title; null-prototype maps, which also stops a category named `__proto__` from writing onto
+Object.prototype, a latent bug in the old code); `fromM3u` normalizes each category name once;
+`U.LRU` is O(1) (linked list instead of indexOf + splice); guide name matching reuses the catalog's
+normalized title. Search did not change (differences are run-to-run noise); an incremental
+"narrow the previous matches" search was built, measured (no gain: typing queries fill the 300-result
+limit early, so the scan already stops early) and removed. Parse, cache size and XMLTV parse are
+unchanged. Warm in-process restore is noisy (GC); the cold column is the reliable one.
+
+Desktop Chromium, 50,000 entries (`test/e2e/perf-dom.js`, same machine, pre-change tree vs now):
+warm start 249–255 → 252–253 ms, cold load 597–623 → 571–621 ms (no measurable change in the
+browser); elements after visiting each screen Home 436 → 438, Live 557 → 559, Movies 672 → 674,
+Series 775 → 777, Search 843 → 845, Settings 864 → 866 (+2), Health Center adds 17. DOM stays bounded.
+
+### Xtream per-category lazy loading (investigated, DEFERRED)
+
+The Xtream API takes `category_id` on `get_live_streams`, `get_vod_streams` and `get_series`
+(community-documented), so per-category loading is possible. Not built, because: (1) Search, Home rows
+(recently added, topics, suggestions), Continue Watching / favorites resolution by id, adult flags and
+hidden-category counts, channel numbering and zapping, "On TV" search and the offline cache all assume
+the whole catalog is in memory; lazy loading needs a second catalog model (category index + pages)
+and server-side search fallbacks that Xtream panels do not offer; (2) it turns 3 large requests into
+hundreds of small ones, and round 3 already found panels that refuse parallel calls; (3) the measured
+cost is not in I.tv's processing: 100k entries build in ~0.16 s and restore in ~0.22 s in Node (DOM is
+windowed and constant), so the remaining cost on a TV is the download, JSON.parse of tens of MB and
+the IndexedDB write, which only a real panel on a real TV can measure. Suggested next step if TV
+measurements show it matters: lazy-load VOD/series only (live stays whole for zapping and the guide)
+above a size threshold, keep search local over the categories already loaded and say so in the UI.
+
+Tests: `test/health.test.js`, `test/gz.test.js`, `test/perf-opt.test.js` (normalize equivalence, LRU,
+`__proto__` categories, guide name lookup); `test/perf.js` gained 100k, Arabic queries, typing and cold
+restore; e2e `test/e2e/r8.js [en|ar]`, `test/e2e/perf-dom.js`.
+
+### Review fixes on rounds 4 and 8 (2026-12-15)
+
+- **Subtitle cues** (`js/player/html5.js`): with the default settings (no delay, position 'bottom') cues are never
+  written, so provider timing and `line:` placement stay. 'Raised' writes -4 and 'bottom' restores the cue's own
+  saved line (`itvLine`); the string 'auto' is never written (Chromium 38/47 have `long line`: 'auto' became 0,
+  the top line). Cues that arrive later (segmented / in-band) get the current delay and position from a cheap
+  check on `timeupdate` (TextTrackList 'change' fires on mode changes only). `test/html5-cues.test.js`.
+  TV cue rendering stays DEVICE VALIDATION REQUIRED.
+- **Offline zap** (`engine._waitNetwork`) always stops the adapter: play()/switchSource() while offline no longer
+  leave the previous stream decoding.
+- **Start latency / play counts**: the engine emits `load(item, {preview, again, promoted})`;
+  `ITV.health.StartTracker` starts each play's clock at its own load (zapping no longer chains), Live TV previews
+  give latency but no play (counted once if the preview goes full screen), a source switch is not a second play.
+  `Health.started(ms, kind, play)`.
+- **Reset** closes the Health recorder (`health.close()`) and the library before `clearAll`, so unload / suspend
+  flushes and batched writes bring nothing back.
+- **Refresh guide / Refresh now / Refresh all** no longer delete the saved guide first: they pass a force flag
+  (`loadGuide(urls, cacheFirst, force)`, `refresh({forceGuide})`); a failed fetch falls back to the saved copy,
+  and a failed fetch of the same guide links never replaces a guide that has programmes with an empty one.
+- **Health Center**: source error notes use `I18N.srcError` (generic message for codes without a string, new
+  `src.bad_response` / `src.invalid_type` / `src.account_other` / `src.unknown`); units via `unit.*` keys (Arabic
+  ث / ملّي ث / كيلوبايت…); Arabic day counts with dual/plural forms; Refresh now hidden without sources.
+- e2e `test/e2e/r8.js` gained: units per language, guide kept with the guide host down, Reset wipes Health,
+  no Refresh now without sources.

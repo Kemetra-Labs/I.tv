@@ -17,8 +17,14 @@
   var DEFAULT_PREFS = {
     lang: '', audioLang: '', subLang: '', subtitles: 'auto', autoNext: true, autoNextSec: 10, preview: true,
     refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home', pinHash: '', homeHidden: '',
-    textSize: 'normal', saverMin: 10, stillHours: 4, tipsSeen: false
+    textSize: 'normal', saverMin: 10, stillHours: 4, tipsSeen: false,
+    // Playback reliability (round 4). Defaults equal the engine's previous fixed values.
+    liveRetries: 5, startTimeoutSec: 20,
+    // Subtitle look (see js/player/subs.js); the defaults are the look I.tv always had.
+    subSize: 'm', subColor: 'white', subBg: 'shadow', subPos: 'bottom'
   };
+  // Choices offered in Settings > Playback; anything else (old or hand-edited data) means the default.
+  var RETRY_CHOICES = [3, 5, 8], START_TIMEOUT_CHOICES = [10, 20, 30, 45];
 
   function Library(store, profileId) {
     this.store = store;
@@ -288,6 +294,13 @@
   /* ---------- prefs ---------- */
   Library.prototype.pref = function (k) { return this.data.prefs[k]; };
   Library.prototype.setPref = function (k, v) { this.data.prefs[k] = v; this.touch('prefs', true); };
+  // Engine options from prefs, restricted to the offered choices.
+  Library.prototype.engineOptions = function () {
+    var p = this.data.prefs;
+    var r = RETRY_CHOICES.indexOf(p.liveRetries) >= 0 ? p.liveRetries : DEFAULT_PREFS.liveRetries;
+    var s = START_TIMEOUT_CHOICES.indexOf(p.startTimeoutSec) >= 0 ? p.startTimeoutSec : DEFAULT_PREFS.startTimeoutSec;
+    return { liveRetries: r, startTimeoutMs: s * 1000 };
+  };
   Library.prototype.exportPrefs = function () {
     // Non-sensitive only: preferences and hidden categories. No sources, no credentials.
     // The parental PIN never leaves the TV: a backup must not carry or overwrite it.
@@ -340,7 +353,7 @@
     return changed;
   };
 
-  var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS, profiles: profiles };
+  var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS, profiles: profiles, RETRY_CHOICES: RETRY_CHOICES, START_TIMEOUT_CHOICES: START_TIMEOUT_CHOICES };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.library = api; }
 })(this);
