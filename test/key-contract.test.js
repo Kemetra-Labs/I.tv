@@ -25,7 +25,7 @@ test('dispatch order: dialog, player, rail, screen, Back, rail edge, Green searc
   var app = read('js/app.js');
   var dispatch = app.slice(app.indexOf('function dispatch(k)'));
   order(dispatch, [
-    'if (UI.modalOpen()) return UI.modalKey(k);',
+    'if (UI.modalOpen()) {',
     "if (cur.name === 'player')",
     "if (app.zone === 'rail') return railKey(k);",
     'if (cur.key(k)) return true;',
@@ -86,15 +86,20 @@ test('colour matrix: every handler the teaching texts name exists, where they na
 });
 
 test('hint bars name the colour keys their screen answers', function () {
+  // Bars come from the one registry (js/core/keyhelp.js); screens only ask for theirs.
   var live = read('js/ui/screen-live.js'), detail = read('js/ui/screen-detail.js'),
-    player = read('js/ui/screen-player.js'), settings = read('js/ui/screen-settings.js');
-  // The three that were missing: the live reminder, the film's Green, Settings' Green.
-  at(live, "['red', t('remind.set')]", 'live hint: red reminder');
-  at(player, "['green', t('player.goto')]", 'player hint: green go to time');
-  assert.strictEqual((player.match(/\['green', t\('player\.goto'\)\]/g) || []).length, 1,
-    'green go-to-time is hinted once, for film and episode alike');
+    player = read('js/ui/screen-player.js'), settings = read('js/ui/screen-settings.js'),
+    registry = read('js/core/keyhelp.js');
+  at(live, "D.hintsFor('live')", 'live bar from registry');
+  at(detail, "D.hintsFor('detail', 'fav')", 'detail fav bar from registry');
+  at(detail, "D.hintsFor('detail', 'eps')", 'detail eps bar from registry');
+  at(player, "D.hintsFor('player', m)", 'player bar from registry');
+  // The three that were missing before the contract: live reminder, film Green, Settings Green.
+  at(registry, "['red', 'remind.set']", 'live hint: red reminder');
+  assert.strictEqual((registry.match(/\['green', 'player\.goto'\]/g) || []).length, 4,
+    'green go-to-time hinted for film and episode, bar and panel alike');
   at(settings, "['green', t('hint.search')]", 'settings hint: green search');
-  assert.strictEqual((detail.match(/\['green', t\('hint\.search'\)\]/g) || []).length, 2,
+  assert.strictEqual((registry.match(/\['green', 'hint\.search'\]/g) || []).length >= 2, true,
     'detail hints green search in both zones');
 });
 

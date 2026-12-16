@@ -158,6 +158,8 @@
         render();
       },
       leave: function () { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); },
+      // While the TV keyboard is up, INFO belongs to it, not to the help panel.
+      helpBlocked: function () { return typing; },
       key: function (k) {
         var cur = fields[focus];
         if (typing) {
@@ -339,6 +341,8 @@
         out.push({ label: t('set.focusReadBar'), value: pref('focusReadBar') ? t('common.on') : t('common.off'), note: t('set.focusReadBarNote'), action: function () {
           setPref('focusReadBar', !pref('focusReadBar')); app.applyReadBar();
         } });
+        // Visual calibration (appended last): measure this panel from the sofa.
+        out.push({ label: t('set.calibration'), note: t('set.calibrationNote'), action: function () { app.go('calibration'); } });
       } else if (sec === 'language') {
         [['', t('set.langAuto')], ['en', 'English'], ['ar', 'العربية']].forEach(function (l) {
           out.push({ label: l[1], value: (pref('lang') || '') === l[0] ? '✓' : '', action: function () { setLanguage(app, l[0]); } });

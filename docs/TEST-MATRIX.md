@@ -181,6 +181,19 @@ Rows: 112 (111 apply to LG webOS, 106 to Samsung Tizen; the 7 BR rows were added
   split by language, no-Arabic and pre-feature cache no-ops, hero/detail wiring, reading-bar
   position/visibility/full-label logic, off-by-default pref with old data and transfer codes,
   en + ar strings). Node only; not device evidence for AT-1, RB-1, RB-2.
+| CAL-1 | Calibration | Overscan and type | Settings > Display > Visual calibration on the LG 56-inch 2024 panel: record which safe-area frame (panel edge / 2.5% / 5%) is the outermost still fully visible with its label; read the 24 px caption line and the vocalised Arabic paragraph from the sofa -- hamzas and diacritics neither clipped nor touching the line above, letters stay joined; the focus ring on the Back button and the list row is unmistakable. Arabic UI: columns mirror, frames and labels stay put | pending | pending |
+| CAL-2 | Calibration | Black and sharpness | Same screen in a dark room: record how many near-black ramp steps stay distinguishable from their neighbours (merged steps = crushed black) in the OLED / Midnight / High contrast themes; fine lines and caption text over the gradient stay legible and do not shimmer; palette swatches match their names (brand pink, warm amber, OK green distinct). Back returns to Settings with the Display section as it was | pending | pending |
+| INFO-1 | INFO panel | Every screen | Press INFO on Home (rows and spotlight), My List, Movies, Series, Search, a detail page (buttons and episode list), Settings, Profiles and with the side menu open: the panel names the screen, lists what the colours do there (Green searches the category in Movies / Series, everywhere else it searches; Red's row meanings) and where Back goes; Back or Close dismisses it with focus exactly where it was. Arabic: panel reads right to left, key names in Arabic. Record whether the LG remote's INFO key reaches the app at all | pending | pending |
+| INFO-2 | INFO panel | Existing INFO kept | Live TV and the guide: INFO still opens the programme card first; INFO again with the card open shows the panel; on a channel / programme with no guide data INFO shows the panel at once. Live player: INFO shows the programme card, INFO again the panel. Film / episode: INFO still only shows / hides the OSD. Source form with the TV keyboard up: INFO does not open the panel over it | pending | pending |
+
+## Automated evidence available today (not device evidence)
+
+- Visual calibration + INFO panel: `test/calibration-info.test.js` (registry covers every screen
+  incl. lazy and calibration, every label / title / Back line in English and Arabic, INFO modes,
+  exact hint-bar lists from the registry, conditional panel meanings, dispatcher / programme-card /
+  Settings wiring, calibration frames / type scale / palette against the declared CSS system,
+  black-ramp order, vocalised sample, 24 px floor). Node only; not device evidence for
+  CAL-1 to CAL-2, INFO-1 to INFO-2.
 - Poster progress bars: `test/poster-progress.test.js` (film / episode / series ratios, most recent episode,
   exact-version cards, unstarted and finished show none, card wiring on every row and grid, CSS track and
   RTL fill). Node only; not device evidence for PP-1.

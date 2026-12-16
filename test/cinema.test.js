@@ -108,12 +108,23 @@ test('wiring: script order, Red in both screens, live Red untouched, badge and h
   assert(playctl > 0 && cinema > playctl && detail > cinema && player > cinema, 'cinema.js loads before the screens');
   var d = read('js/ui/screen-detail.js'), p = read('js/ui/screen-player.js');
   assert(/k === CIN\.KEY/.test(d) && /toggleCinema/.test(d));
-  assert((d.match(/\['red', t\('hint\.cinema'\)\]/g) || []).length === 2, 'both detail hint bars name Red');
+  // Hint bars come from the one registry now (js/core/keyhelp.js): both detail
+  // variants and the film / episode OSD variants name Red there.
+  var KH = require('../js/core/keyhelp.js');
+  ['fav', 'eps'].forEach(function (v) {
+    assert(KH.barHints('detail', v).some(function (x) { return x[0] === 'red' && x[1] === 'hint.cinema'; }),
+      'detail ' + v + ' hint bar names Red');
+  });
+  assert(/hintsFor\('detail'/.test(d), 'detail bars render from the registry');
   assert(/cinema-badge/.test(d) && /cinema-badge/.test(p), 'a visible badge on both screens');
   // The player toggles only for eligible kinds; the live last-channel path is unchanged.
   assert(/k === CIN\.KEY && CIN\.eligible\('player', item\.kind\)/.test(p));
   assert(/k === 'RED' \|\| k === 'PREV_CH'\) \{ lastChannel\(\); return true; \}/.test(p));
-  assert(/\['red', t\('hint\.cinema'\)\]/.test(p), 'film / episode hints name Red');
+  ['vod', 'ep'].forEach(function (v) {
+    assert(KH.barHints('player', v).some(function (x) { return x[0] === 'red' && x[1] === 'hint.cinema'; }),
+      'player ' + v + ' hints name Red');
+  });
+  assert(/hintsFor\('player'/.test(p), 'player OSD hints render from the registry');
   // Settings > Display can turn it off without opening a title.
   assert(/t\('cinema\.label'\)/.test(read('js/ui/screen-settings.js')));
 });

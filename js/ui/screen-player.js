@@ -43,12 +43,10 @@
       if (m === hintsMode) return;
       hintsMode = m;
       D.clear(osdHints);
-      var vod = [['ok', t('player.hintPause')], ['lr', t('player.hintSeek')], ['ud', t('player.hintControls')], ['red', t('hint.cinema')], ['green', t('player.goto')]];
-      // Episodes add CH+/CH- (and the remote's next / previous keys) and Blue for the list.
-      // Green goes to a time in a film and an episode alike, so it is in the shared vod hints.
-      osdHints.appendChild(D.hints(m === 'buttons' ? [['ok', t('player.hintChoose')], ['back', t('player.hintHide')]]
-        : m === 'live' ? [['ok', t('player.hintControls')], ['ud', t('player.hintZap')], ['blue', t('hint.guide')], ['yellow', t('hint.fav')]]
-          : m === 'ep' ? vod.concat([['ch', t('player.hintEpisode')], ['blue', t('player.episodes')]]) : vod));
+      // From the one registry (js/core/keyhelp.js), the same entries the INFO panel reads.
+      // Episodes add CH+/CH- (next / previous episode), Blue (the list) and Green (go to a time);
+      // films keep the basic hints plus Red cinema (Go to time is in the controls row).
+      osdHints.appendChild(D.hintsFor('player', m));
     }
     osd.appendChild(osdTop); osd.appendChild(osdBottom);
     var spinner = D.h('div', 'player-spinner');
@@ -905,6 +903,7 @@
 
     return {
       el: el,
+      helpVariant: function () { return mode === 'buttons' ? 'buttons' : live ? 'live' : item && item.kind === 'episode' ? 'ep' : 'vod'; },
       // A reminder switched channel while the player was open (live or a movie).
       switchTo: function (ch) { app.lib.flush(); app.lib.addHistory(ch); start({ item: ch }); },
       enter: function (p, isBack) {

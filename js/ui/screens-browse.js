@@ -179,7 +179,7 @@
     }
     el.appendChild(heroEl); el.appendChild(rowsEl); el.appendChild(emptyEl); el.appendChild(skeletonEl);
     // Red removes a Continue Watching entry: its hint shows only while that row is focused.
-    var hintsEl = D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['green', t('hint.search')], ['red', t('hint.remove')]]);
+    var hintsEl = D.hintsFor(opts.help || 'home', 'rows');
     var redHint = hintsEl.lastChild;
     el.appendChild(hintsEl);
     // ...and on a collection row it opens that collection's options.
@@ -198,7 +198,7 @@
     }
     // Round 6 spotlight (opts.featured, Home only): zone 'hero' while it has the focus.
     var zone = 'rows', feat = [], fIdx = 0, heroBtns = null;
-    var hintsHero = D.hints([['ok', t('player.hintChoose')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['green', t('hint.search')]]);
+    var hintsHero = D.hintsFor(opts.help || 'home', 'hero');
     hintsHero.className += ' hidden';
     el.appendChild(hintsHero);
     // No idle rotation: while the spotlight has the focus its title and its chosen button stay
@@ -270,6 +270,7 @@
       // The spotlight's titles (read by the browser checks; ids only).
       featuredIds: function () { return feat.map(function (f) { return f.item.id; }); },
       zone: function () { return zone; },
+      helpVariant: function () { return zone === 'hero' ? 'hero' : 'rows'; },
       build: function (keep) {
         syncAmbient();
         var list = buildRows(app, s.params || {});
@@ -521,7 +522,7 @@
           items: app.collapse(unblocked(app, byIds(app, c.ids)).filter(function (x) { return x !== item && !(item._g && x._g === item._g); })) });
       });
       return rows;
-    }, { empty: function () { return t('similar.none'); } });
+    }, { help: 'similar', empty: function () { return t('similar.none'); } });
   };
 
   /* ---------------- Home ---------------- */
@@ -588,7 +589,7 @@
     });
   }
   ITV.screens.home = function (app) {
-    var s = rowsScreen(app, 'scr-home', homeRows, { emptyAction: function () { app.go('settings'); }, featured: homeFeatured, ambient: true,
+    var s = rowsScreen(app, 'scr-home', homeRows, { help: 'home', emptyAction: function () { app.go('settings'); }, featured: homeFeatured, ambient: true,
       empty: function () { return app.catalog.count() ? t('empty.homeHidden') : t('empty.noSource'); } });
     // Live Home background (Settings > Playback, off by default): the last channel plays behind
     // the rows through the one shared engine (js/core/homebg.js). The badge names it; clicking
@@ -651,7 +652,7 @@
         { id: 'favOther', title: t('row.favorites'), type: 'poster', exact: true, items: favs.filter(function (i) { return i.kind !== 'live'; }) },
         { id: 'history', title: t('row.history'), type: 'poster', exact: true, items: hist.slice(0, 60) }
       ]);
-    }, { empty: function () { return t('mylist.empty'); } });
+    }, { help: 'mylist', empty: function () { return t('mylist.empty'); } });
   };
 
   /* ---------------- Sports Center (round 7) ---------------- */
@@ -766,7 +767,7 @@
           sub: kind === 'live' ? function (it) { return app.subtitleFor(it); } : null });
       });
       return rows;
-    });
+    }, { help: 'collection' });
     // A new visit from the rail starts with every sport (a chip's choice is for that visit).
     var enter0 = scr.enter;
     scr.enter = function (params, isBack) { if (!isBack && params) params.sport = params.sport || ''; return enter0.call(this, params, isBack); };
@@ -799,7 +800,7 @@
     var noneEl = D.h('div', 'browse-none hidden', t('filter.none'));
     body.appendChild(catEl); body.appendChild(gridWrap); body.appendChild(noneEl);
     el.appendChild(head); el.appendChild(body);
-    el.appendChild(D.hints([['ok', t('common.play')], ['green', t('hint.search')], ['red', t('browse.options')], ['yellow', t('hint.fav')], ['blue', t('hint.list')]]));
+    el.appendChild(D.hintsFor(kind === 'movie' ? 'movies' : 'series'));
     // chipSaved: the viewer's own filters while a Home genre chip's filter is on (null otherwise). The chip's
     // filter is for that visit only: the next visit from the rail brings the viewer's filters back.
     var sort = 'default', filt = {}, zone = 'cats', prevZone = 'cats', groups = [], stale = false, chipSaved = null, query = '', queryGroup = null;
@@ -1043,7 +1044,7 @@
     var rowsEl = D.h('div', 'rows');
     right.appendChild(msg); right.appendChild(rowsEl);
     el.appendChild(left); el.appendChild(right);
-    el.appendChild(D.hints([['ok', t('common.ok')], ['red', t('hint.delete')], ['back', '']]));
+    el.appendChild(D.hintsFor('search'));
     var zone = 'kb', stale = false;
     var rows = new UI.Rows(rowsEl, { lib: app.lib, onSelect: function (it) { app.openItem(it); } });
     var run = U.debounce(function (q) {
@@ -1110,6 +1111,7 @@
           if (submit) setTimeout(function () { if (!rows.isEmpty()) setZone('rows'); }, 400);
         } };
       },
+      helpBlocked: function () { return !!(voice && voice.listening); },
       key: function (k) {
         // Back while listening only stops listening; it does not leave Search.
         if (k === 'BACK' && voice && voice.listening) { voice.stop(); return true; }

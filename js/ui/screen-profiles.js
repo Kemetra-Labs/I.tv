@@ -18,7 +18,7 @@
     el.appendChild(D.h('div', 'prof-title', t('profile.who')));
     var tilesEl = D.h('div', 'prof-tiles');
     el.appendChild(tilesEl);
-    el.appendChild(D.hints([['ok', t('profile.choose')], ['yellow', t('profile.edit')], ['back', '']]));
+    el.appendChild(D.hintsFor('profiles'));
     var list = [], i = 0;
 
     function render() {
