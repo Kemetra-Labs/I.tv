@@ -33,7 +33,10 @@
     voiceSearch: false,
     // Round 5: show titles without tags ("Clean titles"), match Arabic and Latin spellings in Search.
     cleanTitles: false, searchTranslit: false,
-    // Playback reliability (round 4). Defaults equal the engine's previous fixed values.
+    // Playback reliability (round 4; connection budget 2026-12-16). The stored key keeps its
+    // old name, but the value now counts connection attempts per live source, first try
+    // included (5 = the first try + 4 reconnects, waits 2/4/8/16 s). Whatever is chosen,
+    // one play never opens more than the engine's 10 attempts in total across alternates.
     liveRetries: 5, startTimeoutSec: 20,
     // Auto quality (js/core/autoq.js): step to a known lighter copy only after repeated
     // buffering, climb back when stable, never below autoQualityFloor (2 = HD) by itself.
@@ -583,12 +586,13 @@
   /* ---------- prefs ---------- */
   Library.prototype.pref = function (k) { return this.data.prefs[k]; };
   Library.prototype.setPref = function (k, v) { this.data.prefs[k] = v; this.touch('prefs', true); };
-  // Engine options from prefs, restricted to the offered choices.
+  // Engine options from prefs, restricted to the offered choices. The attempts choice is
+  // the viewer's, per source; the engine's total-per-play cap still governs across sources.
   Library.prototype.engineOptions = function () {
     var p = this.data.prefs;
     var r = RETRY_CHOICES.indexOf(p.liveRetries) >= 0 ? p.liveRetries : DEFAULT_PREFS.liveRetries;
     var s = START_TIMEOUT_CHOICES.indexOf(p.startTimeoutSec) >= 0 ? p.startTimeoutSec : DEFAULT_PREFS.startTimeoutSec;
-    return { liveRetries: r, startTimeoutMs: s * 1000 };
+    return { liveAttempts: r, startTimeoutMs: s * 1000 };
   };
   Library.prototype.exportPrefs = function () {
     // Non-sensitive only: preferences and hidden categories. No sources, no credentials.

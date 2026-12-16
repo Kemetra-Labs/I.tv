@@ -160,6 +160,10 @@
     } else if (dir === 'up') this.triedUp = true;
   };
 
+  // The engine could not pay for the switch (the play's connection budget is spent):
+  // drop the stall evidence, so a single later hiccup cannot step down on evidence
+  // gathered before a stable period. Nothing else changes — no cooldown, no level move.
+  Controller.prototype.noteBlocked = function () { this.stallAt = []; };
   // The viewer pinned a quality (or switched source by hand): auto is off for this play.
   Controller.prototype.setManual = function (idx) {
     this.manual = true;

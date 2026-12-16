@@ -186,7 +186,7 @@ test('profiles: add, rename, limit and remove with their data', function () {
   assert.strictEqual(P.get(store, kid.id), null);
 });
 
-test('round 4 playback prefs: defaults equal the old engine values, bad data falls back', function () {
+test('playback prefs: connection attempts per source, bad data falls back', function () {
   var L = require('../js/core/library.js');
   function Store(d) { this.d = d || {}; }
   Store.prototype.get = function (k, def) { return this.d.hasOwnProperty(k) ? JSON.parse(JSON.stringify(this.d[k])) : def; };
@@ -194,13 +194,13 @@ test('round 4 playback prefs: defaults equal the old engine values, bad data fal
   Store.prototype.remove = function (k) { delete this.d[k]; };
   // Old saved prefs without the new keys.
   var lib = new L.Library(new Store({ 'p.default.prefs': { aspect: 'cover', autoNext: false } }), 'default');
-  assert.deepStrictEqual(lib.engineOptions(), { liveRetries: 5, startTimeoutMs: 20000 });
+  assert.deepStrictEqual(lib.engineOptions(), { liveAttempts: 5, startTimeoutMs: 20000 });
   assert.strictEqual(lib.pref('aspect'), 'cover');
   assert.strictEqual(lib.pref('subSize'), 'm'); assert.strictEqual(lib.pref('subBg'), 'shadow');
   lib.setPref('liveRetries', 8); lib.setPref('startTimeoutSec', 45);
-  assert.deepStrictEqual(lib.engineOptions(), { liveRetries: 8, startTimeoutMs: 45000 });
+  assert.deepStrictEqual(lib.engineOptions(), { liveAttempts: 8, startTimeoutMs: 45000 });
   lib.setPref('liveRetries', 1000); lib.setPref('startTimeoutSec', 'x');
-  assert.deepStrictEqual(lib.engineOptions(), { liveRetries: 5, startTimeoutMs: 20000 });
+  assert.deepStrictEqual(lib.engineOptions(), { liveAttempts: 5, startTimeoutMs: 20000 });
   // Backups carry the new prefs only with the right type.
   lib.importPrefs(JSON.stringify({ v: 1, prefs: { liveRetries: 3, subColor: 'yellow', subSize: 7 } }));
   assert.strictEqual(lib.pref('liveRetries'), 3); assert.strictEqual(lib.pref('subColor'), 'yellow'); assert.strictEqual(lib.pref('subSize'), 'm');

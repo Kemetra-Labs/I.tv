@@ -271,8 +271,8 @@
           setPref('autoQualityFloor', cycle([2, 3, 1], [1, 2, 3].indexOf(pref('autoQualityFloor')) >= 0 ? pref('autoQualityFloor') : 2));
         } });
         var LIB = ITV.library;
-        out.push({ label: t('set.retries'), value: String(L.engineOptions().liveRetries), note: t('set.retriesHint'), action: function () {
-          setPref('liveRetries', cycle(LIB.RETRY_CHOICES, L.engineOptions().liveRetries)); app.applyEngineOptions();
+        out.push({ label: t('set.retries'), value: String(L.engineOptions().liveAttempts), note: t('set.retriesHint'), action: function () {
+          setPref('liveRetries', cycle(LIB.RETRY_CHOICES, L.engineOptions().liveAttempts)); app.applyEngineOptions();
         } });
         out.push({ label: t('set.startTimeout'), value: t('set.sec', { n: L.engineOptions().startTimeoutMs / 1000 }), note: t('set.startTimeoutHint'), action: function () {
           setPref('startTimeoutSec', cycle(LIB.START_TIMEOUT_CHOICES, L.engineOptions().startTimeoutMs / 1000)); app.applyEngineOptions();
