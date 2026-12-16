@@ -12,7 +12,8 @@ import com.kemetralabs.itv.companion.protocol.TvState
 enum class Msg(val resName: String) {
     BAD_REQUEST("err_bad_request"), UNKNOWN_OP("err_unknown_op"), RATE_LIMITED("err_rate_limited"),
     NOT_FOUND("err_not_found"), KIDS_BLOCKED("err_kids_blocked"), PIN_REQUIRED("err_pin_required"),
-    NO_FIELD("err_no_field"), CONFIRM_ON_TV("err_confirm_on_tv"), DECLINED("err_declined"), BUSY("err_busy"),
+    NO_FIELD("err_no_field"), SECRET_BLOCKED("err_secret_blocked"), CONFIRM_ON_TV("err_confirm_on_tv"),
+    DECLINED("err_declined"), BUSY("err_busy"),
     UNSUPPORTED("err_unsupported"), FAILED("err_failed"),
     PAIR_FAILED("err_pair_failed"), PAIR_LOCKED("err_pair_locked"), PAIR_EXPIRED("err_pair_expired"),
     UNKNOWN_PAIRING("err_unknown_pairing"), BAD_VERSION("err_bad_version"), DISCONNECTED("err_disconnected"),
@@ -30,6 +31,7 @@ enum class Msg(val resName: String) {
             ErrorCodes.KIDS_BLOCKED -> KIDS_BLOCKED
             ErrorCodes.PIN_REQUIRED -> PIN_REQUIRED
             ErrorCodes.NO_FIELD -> NO_FIELD
+            ErrorCodes.SECRET_BLOCKED -> SECRET_BLOCKED
             ErrorCodes.CONFIRM_ON_TV -> CONFIRM_ON_TV
             ErrorCodes.DECLINED -> DECLINED
             ErrorCodes.BUSY -> BUSY

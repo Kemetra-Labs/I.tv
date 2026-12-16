@@ -258,6 +258,26 @@ class SessionTest {
         assertEquals(2001, events.results?.items?.single()?.year)
     }
 
+    @Test fun secretTextIsNeverSent() {
+        // The TV reports a password / subscription field as field "password": text is refused on the phone,
+        // before it can cross the Wi-Fi in clear, while search and keys keep working.
+        e.onText(pump.link, tv.auth("state",
+            linkedMapOf("screen" to "settings", "field" to "password", "playing" to "", "kids" to false)))
+        assertNull(e.text("hunter2", false))
+        assertNull(e.op("text", mapOf("s" to "hunter2")))
+        assertTrue(pump.link.sent.isEmpty())
+        assertNotNull(e.search("news"))
+        assertNotNull(e.key("BACK"))
+        pump.flush()
+        assertEquals(listOf("search", "key"), tv.received.takeLast(2).map { it.t })
+        // Back on a normal field, typing works again.
+        e.onText(pump.link, tv.auth("state",
+            linkedMapOf("screen" to "search", "field" to "search", "playing" to "", "kids" to false)))
+        assertNotNull(e.text("news", true))
+        pump.flush()
+        assertEquals("text", tv.received.last().t)
+    }
+
     @Test fun invalidOperationsAreNotSent() {
         assertNull(e.key("VOLUME_UP"))
         assertNull(e.play("http://evil/stream"))

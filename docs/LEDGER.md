@@ -16,6 +16,17 @@ at the time (stale statements there are marked); where the two differ, the top h
 
 Also 2026-12-16: auto quality (step to a known lighter copy only after repeated buffering, climb back when stable, HD floor, manual pin wins; see "Auto quality").
 
+Also 2026-12-16: companion secret text locked out (council security fix). The phone link is signed, not
+encrypted, so a password typed on the phone crossed the Wi-Fi in clear and the TV's confirmation came after
+it had arrived. Now the phone refuses to send text into a field the TV reports as `password`, and the TV
+refuses defensively (`secret_blocked`, toast in en + ar, nothing typed, no Allow path). Secret means the
+source password, the username, the M3U / EPG links (they commonly carry the login inside the link) and
+secret prompts such as the TMDB key; keys other than BACK are refused on a secret field too, so a secret
+cannot be spelled out on the TV keyboard. Still working from the phone: keys, search, play, favorites,
+My List, and text into non-secret fields (search, names, the source name and server address, the transfer
+code, the companion address). Full encryption is deferred until after the real-device gate, as a designed
+session-key scheme. DEVICE VALIDATION REQUIRED (TEST-MATRIX CP-10).
+
 ## Objective
 
 Turn I.tv from a one-screen webOS channel list into a reliable, remote-first personal entertainment

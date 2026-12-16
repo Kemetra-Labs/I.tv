@@ -125,7 +125,12 @@ class Hub(private val ctx: Context) {
     }
 
     fun key(k: String) = send { it.key(k) }
-    fun text(s: String, submit: Boolean) = send { it.text(s, submit) }
+    fun text(s: String, submit: Boolean) {
+        // Secret fields (password / subscription details) are never typed from the phone: the link is not
+        // encrypted. The engine refuses too; this check is what gives the user the clear message.
+        if (session.snapshot.tv?.field == "password") { session.show(Msg.SECRET_BLOCKED); return }
+        send { it.text(s, submit) }
+    }
     fun play(id: String) = send { it.play(id) }
     fun fav(id: String, on: Boolean) = send { it.fav(id, on) }
     fun myList(id: String, on: Boolean) = send { it.myList(id, on) }

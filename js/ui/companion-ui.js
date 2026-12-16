@@ -1,6 +1,6 @@
 /*
- * Phone companion on the TV screen: the app adapter the protocol's Ops use (dialogs, the focused text field,
- * the password question), the Settings > Phone companion rows, and wiring into the app's lifecycle.
+ * Phone companion on the TV screen: the app adapter the protocol's Ops use (dialogs and the focused text
+ * field, secret fields marked so Ops refuse them), the Settings > Phone companion rows, and lifecycle wiring.
  * Everything the phone sends was validated by js/core/companion.js before it reaches this file.
  */
 (function (root) {
@@ -10,12 +10,9 @@
 
   // The screen side of Ops (see js/core/companion.js).
   function adapter(app) {
-    var asking = false;
     function modal() {
       var m = UI.modalInfo();
-      if (!m) return '';
-      if (m.kind === 'menu' && m.tag === 'companion') return 'confirm';
-      return m.kind;
+      return m ? m.kind : '';
     }
     function target() {
       var m = UI.modalInfo();
@@ -31,7 +28,7 @@
       if (top.companionField) { var f = top.companionField(); if (f) return f; }
       var ae = document.activeElement;
       if (ae && ae.tagName === 'INPUT' && top.el && top.el.contains && top.el.contains(ae)) {
-        return { kind: 'input', secret: ae.type === 'password', apply: function (s, submit) {
+        return { kind: 'input', secret: C.secretField(ae.id, ae.type), apply: function (s, submit) {
           ae.value = ae.maxLength > 0 ? s.slice(0, ae.maxLength) : s;
           try { var ev = document.createEvent('Event'); ev.initEvent('input', true, false); ae.dispatchEvent(ev); } catch (e) { /* old engines */ }
           if (submit) app.remoteKey('OK');
@@ -45,28 +42,7 @@
       if (tg.kind === 'pin' || tg.secret) return 'password';
       return tg.kind === 'search' ? 'search' : 'text';
     }
-    // Asks the TV user (never shows the text). A prompt that was open comes back afterwards.
-    function confirmSecret(phoneName, cb) {
-      if (asking) { cb(false); return; }
-      asking = true;
-      var m = UI.modalInfo(), reopen = m && m.kind === 'prompt' ? m.reopen : null, before = reopen && m.text ? m.text() : '';
-      var done = false, timer = null;
-      function finish(ok) {
-        if (done) return;
-        done = true; asking = false;
-        if (timer) clearTimeout(timer);
-        if (reopen) reopen(before);
-        cb(ok);
-      }
-      UI.confirm(t('cp.pwAsk', { p: phoneName || '?' }), function () { finish(true); }, t('cp.pwAllow'), { safe: true, tag: 'companion', onNo: function () { finish(false); } });
-      timer = setTimeout(function () {
-        timer = null;
-        var mm = UI.modalInfo();
-        if (mm && mm.tag === 'companion') UI.closeModal();
-        finish(false);
-      }, C.LIMITS.CONFIRM_MS);
-    }
-    return { modal: modal, target: target, field: field, confirmSecret: confirmSecret, toast: function (key, vars) { app.toast(t(key, vars)); } };
+    return { modal: modal, target: target, field: field, toast: function (key, vars) { app.toast(t(key, vars)); } };
   }
 
   function tvName() {

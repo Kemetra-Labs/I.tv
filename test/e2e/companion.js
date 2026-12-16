@@ -366,22 +366,15 @@ function rawPhone(port, pairing) {
       await press('BACK'); await p.waitForTimeout(200);
       await ev(() => { ITV.app.lib.setPin(''); ITV.app.lib.toggleHidden('movie', 'Secret'); ITV.app.go('home'); ITV.app.go('mylist'); });
       await p.waitForTimeout(300);
-      // 6. A secret prompt: confirm_on_tv at once; Decline on the TV answers declined and types nothing; Allow types it.
+      // 6. A secret prompt: phone text is refused outright (secret_blocked), nothing is typed, no Allow
+      // question appears; a non-secret prompt still takes phone text afterwards (section 7).
       await ev(() => { window.__secret = null; ITV.ui.prompt({ title: 'Key', secret: true, onDone: v => { window.__secret = v; } }); });
       q = await opRes('text', { s: 'abc123', submit: false }, 1);
-      check('secret field: confirm_on_tv first', q.first && q.first.code === 'confirm_on_tv', q.first);
-      check('TV asks (Cancel focused)', await until(() => { const m = ITV.ui.modalInfo(); return m && m.tag === 'companion'; }, null, 3000) &&
-        await ev(() => { const f = document.querySelector('.modal .vrow.focused .mitem-label'); return f && f.textContent; }) === await t('common.cancel'));
-      await press('OK');
-      await raw.waitFor(rp.s, () => resAll(q.c).length >= 2, 5000);
-      const dec = resAll(q.c)[1];
-      check('Decline on the TV: declined, the prompt is back and empty', dec && dec.code === 'declined' && await ev(() => { const m = ITV.ui.modalInfo(); return m && m.kind === 'prompt' && m.text() === ''; }), [dec, await ev(() => ITV.ui.modalInfo() && ITV.ui.modalInfo().text())]);
-      q = await opRes('text', { s: 'abc123', submit: false }, 1);
-      await until(() => { const m = ITV.ui.modalInfo(); return m && m.tag === 'companion'; }, null, 3000);
-      await press('UP'); await press('OK');
-      await raw.waitFor(rp.s, () => resAll(q.c).length >= 2, 5000);
-      const alw = resAll(q.c)[1];
-      check('Allow on the TV: the text arrives', alw && alw.ok && await ev(() => { const m = ITV.ui.modalInfo(); return m && m.kind === 'prompt' && m.text() === 'abc123'; }), alw);
+      check('secret field: secret_blocked, prompt untouched', q.first && q.first.code === 'secret_blocked' &&
+        await ev(() => { const m = ITV.ui.modalInfo(); return m && m.kind === 'prompt' && m.text() === ''; }), q.first);
+      q = await opRes('key', { k: 'OK' });
+      check('secret field: phone keys refused too (no spelling it out)', q.first && q.first.code === 'secret_blocked' &&
+        await ev(() => ITV.ui.modalInfo().text() === ''), q.first);
       await press('BACK'); await p.waitForTimeout(200);
       // 7. Review finding: a digit or Backspace typed on the TV keyboard last must not swallow or turn phone keys into deletes.
       await ev(() => ITV.ui.prompt({ title: 'Name', value: 'xy' }));

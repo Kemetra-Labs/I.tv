@@ -26,7 +26,7 @@
     COUNTER_MAX: 1000000000,
     CODE_VALID_MS: 120000, PAIR_TRIES: 5, PAIR_LOCK_MS: 60000,
     HELLO_TIMEOUT_MS: 10000, AUTH_TIMEOUT_MS: 10000, PAIR_TOTAL_MS: 180000, PAIR_STEP_MS: 30000,
-    IDLE_MS: 90000, HEARTBEAT_MS: 30000, CONFIRM_MS: 60000, MAX_PHONES: 8
+    IDLE_MS: 90000, HEARTBEAT_MS: 30000, MAX_PHONES: 8
   };
   var CLOSE = {
     NORMAL: 1000, BAD_MESSAGE: 4000, BAD_MAC: 4001, BAD_COUNTER: 4002, UNKNOWN_PAIRING: 4003, PAIR_FAILED: 4004,
@@ -39,7 +39,7 @@
   var SCREENS = ['home', 'live', 'guide', 'movies', 'series', 'search', 'mylist', 'sports', 'detail', 'player', 'settings', 'profiles', 'other'];
   var HANDSHAKE_ERRORS = ['bad_version', 'bad_message', 'unknown_pairing', 'pair_locked', 'pair_failed', 'pair_expired', 'busy'];
   var RES_CODES = ['bad_request', 'unknown_op', 'rate_limited', 'not_found', 'kids_blocked', 'pin_required', 'no_field', 'confirm_on_tv',
-    'declined', 'busy', 'unsupported', 'failed'];
+    'declined', 'busy', 'unsupported', 'failed', 'secret_blocked'];
   // A list, not an object literal: in a literal, '__proto__' sets the prototype instead of making a key.
   var RESERVED = ['__proto__', 'constructor', 'prototype', 'hasOwnProperty', '__defineGetter__', '__defineSetter__',
     '__lookupGetter__', '__lookupSetter__', 'toString', 'valueOf'];
@@ -791,9 +791,7 @@
     var self = this, to = e.c, answered = 0;
     var reply = function (code, extra) {
       if (self.st !== 'active') return;
-      // Only a password-field request gets a second answer (confirm_on_tv, then ok or declined).
-      if (answered && answered !== 'confirm_on_tv') return;
-      if (answered && code === 'confirm_on_tv') return;
+      if (answered) return; // one answer per operation
       answered = code || 'ok';
       self.res(to, code || null);
       if (!code && extra && extra.results) self.sendAuth('results', resultsPayload(extra.results.q, extra.results.items));
@@ -839,12 +837,18 @@
 
   /* ---------------- Ops: phone operations on the app ---------------- */
   // app: the app shell (js/app.js); ui: the screen adapter from js/ui/companion-ui.js:
-  //   ui.modal() -> '' | 'pin' | 'confirm' (our own password question) | 'prompt' | 'menu'
+  //   ui.modal() -> '' | 'pin' | 'prompt' | 'menu'
   //   ui.target() -> null | {kind: 'search'|'prompt'|'input'|'pin', secret, apply(text, submit)}
   //   ui.field() -> 'none'|'text'|'search'|'number'|'password'
-  //   ui.confirmSecret(phoneName, cb(ok)), ui.toast(key, vars)
+  //   ui.toast(key, vars)
   // Screens a phone may not act on (setup, profiles, settings): only Back and Home there, and text into a field
   // the TV user focused (never submitted from the phone). Profiles and the setup screens refuse everything.
+  // Fields a phone may never type into: the link is signed, not encrypted, so secret text would cross the
+  // Wi-Fi in clear and a confirmation after it arrived would be too late. Subscription fields count as secret
+  // even when they are not password inputs: the username is half a login and M3U / EPG links commonly carry
+  // the username and password inside the link itself. The source name and the server address stay typeable.
+  var SECRET_INPUTS = { f_user: 1, f_url: 1, f_epgUrl: 1 };
+  function secretField(id, type) { return type === 'password' || own(SECRET_INPUTS, id); }
   var NO_OPS = { profiles: 1, profileEdit: 1, welcome: 1 };
   var NO_KEYS = { settings: 1, source: 1, transfer: 1, health: 1 };
   var SCREEN_OF = { home: 'home', live: 'live', guide: 'guide', movies: 'movies', series: 'series', search: 'search', mylist: 'mylist',
@@ -873,7 +877,9 @@
     var modal = ui.modal();
     if (t === 'key') {
       if (modal === 'pin') return reply('pin_required');
-      if (modal === 'confirm') return reply('busy');
+      // Keys could spell a secret out letter by letter on the TV keyboard: only Back (leaving) is allowed.
+      var kt = ui.target();
+      if (kt && kt.secret && p.k !== 'BACK') { ui.toast('cp.secretBlocked'); return reply('secret_blocked'); }
       if (own(NO_KEYS, name) && p.k !== 'BACK' && p.k !== 'HOME') { ui.toast('cp.onTv'); return reply('busy'); }
       if (p.k === 'HOME') {
         if (modal || !app.catalog.count()) return reply('busy');
@@ -882,22 +888,14 @@
       return reply(this.act(function () { app.remoteKey(p.k); }));
     }
     if (t === 'text') {
-      if (modal === 'confirm') return reply('busy');
       var tg = ui.target();
       if (!tg) return reply('no_field');
       if (tg.kind === 'pin') return reply('pin_required');
+      // Secret text is refused outright, before anything is applied: it already crossed the Wi-Fi in clear
+      // to get here, so the phone refuses first and this is the defensive second lock (secretField above).
+      if (tg.secret) { ui.toast('cp.secretBlocked'); return reply('secret_blocked'); }
       if (p.submit && own(Ops.PROTECTED, name)) { ui.toast('cp.onTv'); return reply('busy'); }
-      if (!tg.secret) return reply(this.act(function () { tg.apply(p.s, !!p.submit); }));
-      // A password field: answered at once with confirm_on_tv; the TV user decides (60 s), then a second answer.
-      reply('confirm_on_tv');
-      ui.confirmSecret(ctx && ctx.phone ? ctx.phone.name : '', function (ok) {
-        if (!ok) return reply('declined');
-        // The question replaced the field's dialog for a moment: find the (restored) field again.
-        var now = ui.target();
-        if (!now || now.kind !== tg.kind || !now.secret) return reply('failed');
-        reply(self.act(function () { now.apply(p.s, !!p.submit); }));
-      });
-      return undefined;
+      return reply(this.act(function () { tg.apply(p.s, !!p.submit); }));
     }
     if (t === 'search') return reply(null, { results: { q: p.q, items: this.search(p.q) } });
     var r = this.resolve(p.id);
@@ -960,7 +958,7 @@
     sid: sid, h0: h0, commit: commit, deriveToken: deriveToken,
     checkHandshake: checkHandshake, checkOp: checkOp, cleanText: cleanText, idOk: idOk, imgOk: imgOk, clip: clip, resultsPayload: resultsPayload,
     RateLimiter: RateLimiter, Data: Data, cleanData: cleanData, STORE_KEY: STORE_KEY, Codes: Codes, parseAddress: parseAddress,
-    Session: Session, Ops: Ops
+    Session: Session, Ops: Ops, secretField: secretField
   };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.companion = api; }
