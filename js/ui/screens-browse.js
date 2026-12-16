@@ -104,7 +104,8 @@
       if (item.unavailable) meta.push(t('detail.unavailable'));
       if (meta.length) box.appendChild(D.dirAuto(D.h('div', 'hero-meta', meta.join('  \u00B7  ')), meta.join(' ')));
     }
-    if (item.plot) box.appendChild(D.dirAuto(D.h('div', 'hero-plot', item.plot), item.plot));
+    var heroPlot = ITV.tmdb ? ITV.tmdb.plotFor(item, ITV.i18n.current()) : item.plot;
+    if (heroPlot) box.appendChild(D.dirAuto(D.h('div', 'hero-plot', heroPlot), heroPlot));
     this.el.appendChild(box);
     // Channels have no backdrop: their logo fills the art side of the hero instead.
     if (item.kind === 'live') {

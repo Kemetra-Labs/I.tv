@@ -32,7 +32,7 @@ function world(handler) {
     due.forEach(function (t) { t.fn(); });
   };
   w.cache = { m: {}, get: function (k, cb) { cb(null, w.cache.m[k] || null); }, set: function (k, v, cb) { w.cache.m[k] = v; if (cb) cb(null); } };
-  w.client = function (key) { return new TM.Client({ key: key || V3, cache: w.cache, xhr: w.xhr, now: function () { return w.now; }, setTimeout: w.setTimeout }); };
+  w.client = function (key, lang) { return new TM.Client({ key: key || V3, cache: w.cache, xhr: w.xhr, now: function () { return w.now; }, setTimeout: w.setTimeout, lang: lang }); };
   return w;
 }
 var INCEPTION = { id: 27205, title: 'Inception', original_title: 'Inception', release_date: '2010-07-15', poster_path: '/p.jpg', backdrop_path: '/b.jpg', overview: 'Dreams.' };
@@ -229,4 +229,66 @@ test('cacheOnly: cached answers only, no request, no cache write', function () {
   assert.deepStrictEqual(got[2], [null, 27205]);
   assert.strictEqual(w.sent.length, sent);
   assert.strictEqual(writes, w0);
+});
+
+// Arabic synopses: TMDB is asked in Arabic, a real Arabic overview wins on screen in an Arabic UI,
+// and anything else leaves the provider's plot exactly as sent.
+test('arabic plot: kept apart, shown in Arabic UI only, provider plot untouched', function () {
+  var ar = 'يجد لص الأحلام نفسه داخل أحلام الآخرين لزرع فكرة في عقل رجل أعمال.';
+  assert.strictEqual(TM.hasArabic(ar), true);
+  assert.strictEqual(TM.hasArabic('Dreams within dreams.'), false);
+  assert.strictEqual(TM.hasArabic(''), false);
+  var item = { id: 'x', kind: 'movie', title: 'Inception', plot: 'Provider plot.', tmdb: '' };
+  var filled = TM.fill(item, { id: 27205, plot: ar });
+  assert.deepStrictEqual(filled, ['plotAr']);
+  assert.strictEqual(item.plot, 'Provider plot.');       // never overwritten
+  assert.strictEqual(TM.plotFor(item, 'ar'), ar);        // Arabic UI sees the Arabic synopsis
+  assert.strictEqual(TM.plotFor(item, 'en'), 'Provider plot.'); // English UI unchanged
+  // No Arabic overview at TMDB (English text back): nothing is claimed, provider plot stays.
+  var item2 = { id: 'y', kind: 'series', title: 'Show', plot: 'English provider plot.', tmdb: '' };
+  assert.deepStrictEqual(TM.fill(item2, { id: 5, plot: 'English TMDB overview.' }), []);
+  assert.strictEqual(TM.plotFor(item2, 'ar'), 'English provider plot.');
+  // Empty provider plot still fills as before, Arabic or not.
+  var item3 = { id: 'z', kind: 'movie', title: 'Film', plot: '', tmdb: '' };
+  TM.fill(item3, { id: 6, plot: ar });
+  assert.strictEqual(TM.plotFor(item3, 'ar'), ar);
+});
+
+test('season: one Arabic request per season, plots applied per episode, cache split by language', function () {
+  var ar1 = 'تصل العائلة إلى المدينة الجديدة وتبدأ حياتها من الصفر تمامًا.';
+  var w = world(function (url) {
+    if (/tv\/1399\/season\/1/.test(url)) return { status: 200, body: { episodes: [
+      { episode_number: 1, overview: ar1 },
+      { episode_number: 2, overview: 'English only overview.' },
+      { episode_number: 3, overview: '' },
+      { episode_number: 'x', overview: ar1 } ] } };
+    return { status: 404 };
+  });
+  var c = w.client(null, 'ar'), got;
+  c.season('1399', 1, function (e, d) { got = [e, d]; });
+  assert.strictEqual(w.sent.length, 1);
+  assert(/tv\/1399\/season\/1\?language=ar/.test(w.sent[0].url), w.sent[0].url);
+  assert.strictEqual(got[0], null);
+  var eps = [{ episode: 1, plot: 'Provider one.' }, { episode: 2, plot: 'Provider two.' }, { episode: 3, plot: 'Provider three.' }];
+  assert.strictEqual(TM.applySeason(eps, got[1].plots), 1);
+  assert.strictEqual(TM.plotFor(eps[0], 'ar'), ar1);
+  assert.strictEqual(TM.plotFor(eps[1], 'ar'), 'Provider two.');   // no Arabic overview: provider stays
+  assert.strictEqual(TM.plotFor(eps[2], 'ar'), 'Provider three.');
+  assert.strictEqual(TM.plotFor(eps[0], 'en'), 'Provider one.');   // English UI unaffected
+  // Cached: a second ask sends nothing; an English client does not read the Arabic answer.
+  var again;
+  c.season('1399', 1, function (e, d) { again = d; });
+  assert.strictEqual(w.sent.length, 1);
+  assert.deepStrictEqual(again, got[1]);
+  var en = w.client(null, 'en-US');
+  en.season('1399', 1, function () {});
+  w.tick(1000);
+  assert.strictEqual(w.sent.length, 2);
+  assert(/language=en-US/.test(w.sent[1].url), w.sent[1].url);
+  // Bad ids/seasons are refused without a request.
+  var bad = [];
+  c.season('x', 1, function (e) { bad.push(e.code); });
+  c.season('1399', -1, function (e) { bad.push(e.code); });
+  assert.deepStrictEqual(bad, ['bad', 'bad']);
+  assert.strictEqual(w.sent.length, 2);
 });
