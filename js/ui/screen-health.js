@@ -72,7 +72,8 @@
       var caps = {};
       try { caps = ITV.caps.probe(); } catch (e) { caps = {}; }
       return { version: app.version, platform: P.info(), caps: caps, gzip: ITV.sources.gzipSupport(),
-        sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, now: Date.now(), tmdb: app.tmdbState ? app.tmdbState() : 'off' };
+        sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, now: Date.now(), tmdb: app.tmdbState ? app.tmdbState() : 'off',
+        visual: app.visualCap ? app.visualCap() : null };
     }
     function problems() { var h = H(); return (h && h.problems(ctx())) || []; }
     function countFor(sec) {
@@ -199,6 +200,30 @@
         out.push({ label: t('set.caps'), value: fm.length ? '' : t('set.capsNone'), note: fm.length ? ltr(fm.join(' · ')) : '', info: true });
         out.push({ label: t('health.apis'), note: t('health.apisVal', { a: yesNo(caps.audioTracksApi), t: yesNo(caps.textTracksApi), m: yesNo(caps.mse) }), info: true });
         out.push({ label: t('health.gzip'), value: ITV.sources.gzipSupport() ? t('health.gzipYes') : t('health.gzipNo'), info: true });
+        // Visual capability: detected/forced tier plus the last stored measurement.
+        // Classification only -- no artwork ceiling has moved (js/core/visualcap.js).
+        var vc = app.visualCap ? app.visualCap() : { tier: 'compat', detected: 'compat', override: 'auto', engine: 0 };
+        out.push({ label: t('health.visualTier'),
+          value: (vc.override === 'auto' ? t('visual.auto') + ' (' + t('visual.' + vc.tier) + ')' : t('visual.' + vc.override)) +
+            (vc.engine ? ' · Chromium ' + vc.engine : ''), info: true });
+        var vm = s.visual;
+        if (!vm) out.push({ label: t('health.visualNone'), info: true });
+        else {
+          out.push({ label: t('health.visualKey'), info: true,
+            value: vm.keyN ? t('health.visualKeyVal', { median: vm.keyMedian, p95: vm.keyP95, n: vm.keyN }) : t('health.notMeasured') });
+          out.push({ label: t('health.visualFrames'), info: true,
+            value: t('health.visualFramesVal', { dropped: vm.dropped, frames: vm.frames, longest: vm.longestFrame }) });
+          out.push({ label: t('health.visualImages'), info: true, note: t('health.visualImagesNote'),
+            value: t('health.visualImagesVal', { n: vm.images, w: vm.maxImageW, h: vm.maxImageH,
+              mp: (vm.imagePixels / 1000000).toFixed(1) }) });
+        }
+        out.push({ label: t('health.visualMeasure'), note: t('health.visualMeasureNote'), action: function () {
+          if (app.measureVisual && app.measureVisual('manual', function () {
+            app.toast(t('health.visualDone'), 5000);
+            redraw();
+          })) app.toast(t('health.visualStarted'), 6000);
+          else if (app.visualMeasuring && app.visualMeasuring()) app.toast(t('health.visualStarted'), 6000);
+        } });
         [['bootToHome', 'health.tHome'], ['bootToContent', 'health.tContent'], ['cacheRestore', 'health.tRestore'], ['catalogBuild', 'health.tBuild'],
           ['networkLoad', 'health.tNetwork'], ['guideLoad', 'health.tGuide'], ['scripts', 'health.tScripts']].forEach(function (x) {
           var tm = s.timings[x[0]];

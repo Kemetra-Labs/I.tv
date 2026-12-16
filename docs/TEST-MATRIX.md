@@ -29,6 +29,10 @@ Rows: 112 (111 apply to LG webOS, 106 to Samsung Tizen; the 7 BR rows were added
 | 8 | R1-3 | Live | MPEG-TS (.ts) channel plays full screen | pending | pending |
 | 9 | R1-3 | Live | Preview in Live TV, then OK: full screen without reconnecting | pending | pending |
 | 10 | R1-3 | Live | Channel up/down zapping 10× quickly: lands on the last channel, no stuck player | pending | pending |
+| VC-1 | Visual capability | Tier and override | Settings > Display > Visual capability shows Automatic with the detected tier (Modern on the 2024 LG, Compatibility on the oldest supported TV); force Compatibility, browse Home/Movies and open a title: artwork, backgrounds and speed look exactly as before (no ceiling moved in any mode); force Modern on the old TV: still exactly as before; back to Automatic; restart and switch profile: the choice is per profile. Arabic: row and note read right to left | pending | pending |
+| VC-2 | Visual capability | First-session and on-demand measurement | Fresh install (or Clear diagnostics), open Home and browse with arrows, holding Right for a few seconds across a poster row: within about a minute Health Center > App shows the tier/engine, key-to-focus typical and slow-end ms with a press count, dropped frames of total with the longest frame, and artwork count/largest size/megapixels; browsing never stutters from the measuring itself. Then Measure visual performance now, browse and hold an arrow for 30 s: the toast confirms and the numbers update. Record all numbers with the TV model/firmware; these are the session's baseline | pending | pending |
+| VC-3 | Visual capability | A/B session plan (ambient / live background, w1280 sharpness) | On the 56-inch 2024 LG from the normal sofa distance, same Home row and a bright-poster title each time, run Measure visual performance now and record key typical/p95, dropped/total and longest frame for each condition: (a) artwork background on, live background off; (b) artwork background off; (c) live channel background on (channel playing behind Home). Judge hero-title readability over the bright poster in (a) vs (b). Separately judge backdrop sharpness at today's w1280 on Home and on a detail page: is softness visible from the sofa, and on which titles? A higher backdrop size is NOT in this build; this row only decides, with numbers, whether a later modern-tier experiment is worth it. Repeat (a)/(b) on the oldest TV if available | pending | pending |
+| VC-4 | Visual capability | Deferred: UHD panel and blur / Ken Burns | No test in this build: neither exists. Decision gate only -- after VC-2/VC-3 numbers are recorded, decide separately whether a UHD-canvas experiment and/or a local blur / Ken Burns touch is worth prototyping for the modern tier, with Reduce motion disabling it and compatibility untouched. Record the decision and the numbers it rests on here before any implementation | pending | pending |
 | 11 | R1-3 | Live | Number entry jumps to the channel | pending | pending |
 | 12 | R1-3 | Live | Guide shows now/next and the grid; times correct for the TV's time zone | pending | pending |
 | 13 | R1-3 | Live | Catch-up (Xtream, archive channel): past programme plays from its start | pending | pending |
@@ -164,6 +168,12 @@ Rows: 112 (111 apply to LG webOS, 106 to Samsung Tizen; the 7 BR rows were added
 - Poster progress bars: `test/poster-progress.test.js` (film / episode / series ratios, most recent episode,
   exact-version cards, unstarted and finished show none, card wiring on every row and grid, CSS track and
   RTL fill). Node only; not device evidence for PP-1.
+- Visual capability measurement: `test/visualcap.test.js` (tier detection from the engine
+  signal incl. the Chromium 38/47 floor and unknown engines, manual override, ceilings
+  identical -- backdrop w1280, poster w342, wide w780, no prefetch -- in both tiers,
+  sampler key-to-painted-focus / held-arrow dropped frames / artwork decoded sizes with a
+  fake clock and rAF, Health persistence and sanitized report, en + ar strings). Node
+  only; not device evidence for VC-1 to VC-4, and no ceiling has been raised.
 - Cinema mode: `test/cinema.test.js` (Red eligibility incl. live / catch-up exclusion, toggle and
   suspended-on-live state, OSD timings, class token, per-profile preference with old data, transfer
   codes, en + ar strings, wiring and CSS focus exemption) and the cinema checks in
