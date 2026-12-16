@@ -41,6 +41,19 @@
     return false;
   };
 
+  // Own channel number for one channel: digits on the pad; the channel that had the number takes
+  // this one's. Shared by Live TV (Sort & filter, on the focused channel) and the player controls,
+  // so a favorite can be numbered from the list without playing it first.
+  ITV.channelNumberDialog = function (app, ch, onDone) {
+    UI.pin({ title: t('live.numberTitle', { c: ch.title }), reveal: true, maxLen: 4, submit: true, onEnter: function (code) {
+      var n = parseInt(code, 10);
+      if (!n) return t('live.numberBad');
+      app.setChannelNumber(ch, n);
+      setTimeout(function () { app.toast(t('live.numberSet', { n: n })); if (onDone) onDone(n); }, 0);
+      return true;
+    } });
+  };
+
   // Programme details: one card for the player (Info) and the guide (OK on any programme).
   ITV.programmeCard = function (app, ch, prog, opts) {
     opts = opts || {};
@@ -341,6 +354,9 @@
         items.push({ label: t('live.altQ', { v: v.altQuality ? ITV.titles.qualityLabel(v.altQuality) : t('altq.best') }), value: 'altq' });
       }
       if (ch) items.push({ label: t('cg.add', { c: ch.title }), value: 'group' });
+      if (ch) items.push({ label: t('live.number') + (ch.num ? ' ' + ch.num : ''), value: 'number' });
+      // In Favorites: number them 1, 2, 3… in the order shown, so the remote's digits reach them.
+      if (c && c.id === 'fav' && channelsOf(c).length) items.push({ label: t('live.numberFavorites', { n: channelsOf(c).length }), value: 'numberFavs' });
       items.push({ label: t('cg.new'), value: 'new' });
       if (c && c.cg) { var g = app.lib.chGroup(c.cg); if (g) items.push({ label: t('cg.manage', { g: g.name }), value: 'manage' }); }
       UI.menu({ title: t('live.options'), items: items, onPick: function (it) {
@@ -354,6 +370,16 @@
         else if (x === 'merge') pickMenu(t('live.mergeTitle'), ITV.library.LIVE_MERGES.map(function (m) { return { label: t('merge.' + m), value: m }; }), v.merge, function (m) { setView('liveMerge', m); });
         else if (x === 'altq') pickMenu(t('live.altQTitle'), [0, 4, 3, 2, 1].map(function (q) { return { label: q ? ITV.titles.qualityLabel(q) : t('altq.best'), value: q }; }), v.altQuality, function (q) { app.lib.setPref('altQuality', q); });
         else if (x === 'group') setTimeout(function () { groupPicker(app, ch, refill); }, 0);
+        else if (x === 'number') setTimeout(function () { ITV.channelNumberDialog(app, ch); }, 0);
+        else if (x === 'numberFavs') setTimeout(function () {
+          // The favorites in the order this list shows them (the current sort), filters aside:
+          // every favorite is numbered, not only the ones a country / quality filter lets through.
+          var favs = ITV.channels.sort(channelsOf(c).slice(), v.sort, { minutes: minutesMap(), recent: app.lib.recentLiveIds() });
+          UI.confirm(t('live.numberFavoritesConfirm', { n: favs.length }), function () {
+            app.numberFavorites(favs);
+            app.toast(t('live.numberFavoritesDone', { n: favs.length }));
+          }, t('live.numberFavorites', { n: favs.length }), { safe: true });
+        }, 0);
         else if (x === 'new') setTimeout(function () { newGroup(app, function (g) { if (ch) app.lib.toggleInChGroup(g.id, ch.id); app.toast(t('cg.created', { g: g.name })); refill(); }); }, 0);
         else if (x === 'manage') setTimeout(function () { groupActions(app, app.lib.chGroup(c.cg), function () { buildCats(app.lib.chGroup(c.cg) ? c.id : 'all'); fillChannels(0); }); }, 0);
       } });

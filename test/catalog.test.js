@@ -130,6 +130,53 @@ test('own channel numbers reorder lists and swap with the channel that had the n
   assert.deepStrictEqual(d.kinds.live.map(function (x) { return x.id + ':' + x.num; }), ['z:3', 'x:9', 'y:9']);
 });
 
+test('numbering the favorites 1, 2, 3… keeps their order and swaps the displaced channels out', function () {
+  var LIB = require('../js/core/library.js'), S = require('../js/storage.js');
+  function catalog(nums) {
+    return new CAT.Catalog(nums.map(function (n, i) {
+      return { id: 'c' + (i + 1), kind: 'live', title: 'C' + (i + 1), group: 'G', num: n, url: 'u' + (i + 1) };
+    }));
+  }
+  function shown(c) { return c.kinds.live.map(function (x) { return x.id + ':' + x.num; }); }
+
+  // Favorites C5 then C3 (the order shown) become 1 and 2; C1 and C2, which had 1 and 2, take the
+  // numbers the favorites gave up (3 and 5), keeping their relative order. No number is shown twice.
+  var store = S.makeStore(S.memoryLs());
+  var c = catalog([1, 2, 3, 4, 5, 6]);
+  var lib = new LIB.Library(store, 'default');
+  lib.toggleFavorite('c5'); lib.toggleFavorite('c3');
+  c.renumber(lib.setChannelNumbers([c.get('c5'), c.get('c3')], c.kinds.live, 1));
+  assert.deepStrictEqual(shown(c), ['c5:1', 'c3:2', 'c1:3', 'c4:4', 'c2:5', 'c6:6']);
+  // Saved per profile, like every own number: a fresh Library for the profile reads them back,
+  // another profile is untouched, and the favorites themselves are unchanged.
+  assert.deepStrictEqual(new LIB.Library(store, 'default').data.chnum, lib.data.chnum);
+  assert.deepStrictEqual(new LIB.Library(store, 'other').data.chnum, {});
+  assert.deepStrictEqual(lib.favoriteIds().sort(), ['c3', 'c5']);
+  // Numbering again in the same order changes nothing; reset restores the provider numbers.
+  c.renumber(lib.setChannelNumbers([c.get('c5'), c.get('c3')], c.kinds.live, 1));
+  assert.deepStrictEqual(shown(c), ['c5:1', 'c3:2', 'c1:3', 'c4:4', 'c2:5', 'c6:6']);
+  lib.resetChannelNumbers(); c.renumber({});
+  assert.deepStrictEqual(shown(c), ['c1:1', 'c2:2', 'c3:3', 'c4:4', 'c5:5', 'c6:6']);
+
+  // A favorite with no number of its own gives nothing back: the displaced channel takes the
+  // first number nobody shows, and a number already inside 1…n is not handed out again.
+  var d = catalog([1, 2, 0, 4]);
+  var lib2 = new LIB.Library(S.makeStore(S.memoryLs()), 'default');
+  d.renumber(lib2.setChannelNumbers([d.get('c3'), d.get('c2')], d.kinds.live, 1));
+  assert.deepStrictEqual(shown(d), ['c3:1', 'c2:2', 'c1:3', 'c4:4']);
+
+  // Provider duplicates stay duplicates, no worse: both channels that showed 1 move out of the way.
+  var e = catalog([1, 1, 7, 8]);
+  var lib3 = new LIB.Library(S.makeStore(S.memoryLs()), 'default');
+  e.renumber(lib3.setChannelNumbers([e.get('c4'), e.get('c3')], e.kinds.live, 1));
+  assert.deepStrictEqual(shown(e), ['c4:1', 'c3:2', 'c1:7', 'c2:8']);
+
+  // Nothing to number: no change, nothing saved.
+  var lib4 = new LIB.Library(S.makeStore(S.memoryLs()), 'default');
+  assert.deepStrictEqual(lib4.setChannelNumbers([], e.kinds.live, 1), {});
+  assert.strictEqual(lib4.channelNumberCount(), 0);
+});
+
 // Progressive loading: the sliced build and the staged subsets give the synchronous catalog.
 test('BuildJob in small steps equals the synchronous catalog, in the same order', function () {
   function items() {

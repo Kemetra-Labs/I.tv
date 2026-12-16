@@ -782,8 +782,14 @@ The owner asked for all four directions offered:
   from that moment through the provider's timeshift archive, Rewind plays from a minute back, and "Back
   to live" (or CH+/CH−) returns to the live stream. The channel list over the video toggles to
   Favorites only with Yellow; picking a favorite keeps zapping inside favorites. "Channel number" in
-  the player controls gives a channel your own number (swapping with the channel that had it); lists,
-  zapping and number entry follow it. Settings > Playback resets them.
+  the player controls and in Live TV's Sort & filter (on the focused channel, so a favorite can be
+  numbered from the list without playing it) gives a channel your own number (swapping with the
+  channel that had it); in the Favorites category, "Number favorites 1–n" numbers every favorite
+  1, 2, 3… in the order shown (the current sort), the displaced channels taking the favorites' old
+  numbers. Lists, zapping and number entry follow the numbers; they are kept per profile.
+  Settings > Playback resets them. IMPLEMENTED AND VERIFIED in unit tests only (bulk numbering:
+  order, swap, no-number favorite, provider duplicates, per-profile saving); DEVICE VALIDATION
+  REQUIRED for the two new menu entries and the shared dialog on a remote.
 - **Speed:** the first load opens Home as soon as the Xtream channel list arrives, with a "Movies and
   series are still loading" note, then fetches movies and series one after another. (A parallel
   download was tried and dropped after review: big panels send tens of MB per list, too much to hold

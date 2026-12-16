@@ -576,17 +576,26 @@
     return { urls: urls, labels: labels };
   };
 
-  // Own channel number (swaps with the channel that had it); lists and zapping follow at once.
-  app.setChannelNumber = function (ch, n) {
-    app.lib.setChannelNumber(ch, n, app.catalog.kinds.live);
+  // Own channel numbers; lists and zapping follow at once.
+  function applyNumbers() {
     app.catalog.renumber(app.lib.data.chnum);
     if (app.liveContext) app.liveContext = app.liveContext.slice().sort(function (a, b) { return (a.num || 1e9) - (b.num || 1e9) || a._ord - b._ord; });
     app.refreshScreens();
+  }
+  // One channel's own number (swaps with the channel that had it).
+  app.setChannelNumber = function (ch, n) {
+    app.lib.setChannelNumber(ch, n, app.catalog.kinds.live);
+    applyNumbers();
+  };
+  // The favorite channels, in the order given, become channels 1, 2, 3… (the channels that had
+  // those numbers take the favorites' old numbers).
+  app.numberFavorites = function (channels) {
+    app.lib.setChannelNumbers(channels, app.catalog.kinds.live, 1);
+    applyNumbers();
   };
   app.resetChannelNumbers = function () {
-    app.lib.resetChannelNumbers(); app.catalog.renumber({});
-    if (app.liveContext) app.liveContext = app.liveContext.slice().sort(function (a, b) { return (a.num || 1e9) - (b.num || 1e9) || a._ord - b._ord; });
-    app.refreshScreens();
+    app.lib.resetChannelNumbers();
+    applyNumbers();
   };
 
   /* Pause and rewind live TV, on channels whose provider keeps an archive (Xtream catch-up). */
