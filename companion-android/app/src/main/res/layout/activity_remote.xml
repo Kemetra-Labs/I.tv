@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Remote screen. Every Button with a tag sends that logical key (RemoteActivity). No volume or power keys:
+     the TV app cannot control them. Arrow, media and digit rows stay left to right in Arabic (physical layout). -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:ignore="HardcodedText">
+
+<LinearLayout
+    android:id="@+id/keys"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        style="@style/Zezo.Title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:accessibilityHeading="true"
+        android:text="@string/remote_title" />
+
+    <TextView
+        android:id="@+id/status"
+        style="@style/Zezo.Body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:accessibilityLiveRegion="polite" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="12dp" android:orientation="horizontal" android:layoutDirection="ltr">
+        <Space android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1" android:layout_margin="4dp" />
+        <Button style="@style/Zezo.Key"
+            android:tag="UP"
+            android:text="▲"
+            android:contentDescription="@string/key_up" />
+        <Space android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1" android:layout_margin="4dp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:orientation="horizontal" android:layoutDirection="ltr">
+        <Button style="@style/Zezo.Key"
+            android:tag="LEFT"
+            android:text="◀"
+            android:contentDescription="@string/key_left" />
+        <Button style="@style/Zezo.Key"
+            android:tag="OK"
+            android:text="@string/key_ok"
+            android:background="@drawable/btn_brand" />
+        <Button style="@style/Zezo.Key"
+            android:tag="RIGHT"
+            android:text="▶"
+            android:contentDescription="@string/key_right" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:orientation="horizontal" android:layoutDirection="ltr">
+        <Space android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1" android:layout_margin="4dp" />
+        <Button style="@style/Zezo.Key"
+            android:tag="DOWN"
+            android:text="▼"
+            android:contentDescription="@string/key_down" />
+        <Space android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1" android:layout_margin="4dp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="12dp" android:orientation="horizontal">
+        <Button style="@style/Zezo.Key"
+            android:tag="BACK"
+            android:text="@string/key_back" />
+        <Button style="@style/Zezo.Key"
+            android:tag="HOME"
+            android:text="@string/key_home" />
+        <Button style="@style/Zezo.Key"
+            android:tag="INFO"
+            android:text="@string/key_info" />
+        <Button style="@style/Zezo.Key"
+            android:tag="GUIDE"
+            android:text="@string/key_guide" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="12dp" android:orientation="horizontal" android:layoutDirection="ltr">
+        <Button style="@style/Zezo.Key"
+            android:tag="RW"
+            android:text="◀◀"
+            android:contentDescription="@string/key_rw" />
+        <Button style="@style/Zezo.Key"
+            android:tag="PLAY_PAUSE"
+            android:text="▶❚❚"
+            android:contentDescription="@string/key_play_pause" />
+        <Button style="@style/Zezo.Key"
+            android:tag="FF"
+            android:text="▶▶"
+            android:contentDescription="@string/key_ff" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:orientation="horizontal" android:layoutDirection="ltr">
+        <Button style="@style/Zezo.Key"
+            android:tag="PREV"
+            android:text="❚◀"
+            android:contentDescription="@string/key_prev" />
+        <Button style="@style/Zezo.Key"
+            android:tag="STOP"
+            android:text="■"
+            android:contentDescription="@string/key_stop" />
+        <Button style="@style/Zezo.Key"
+            android:tag="NEXT"
+            android:text="▶❚"
+            android:contentDescription="@string/key_next" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="12dp" android:orientation="horizontal" android:layoutDirection="ltr">
+        <Button style="@style/Zezo.Key"
+            android:tag="CH_DOWN"
+            android:text="@string/label_ch_down"
+            android:contentDescription="@string/key_ch_down" />
+        <Button style="@style/Zezo.Key"
+            android:tag="CH_UP"
+            android:text="@string/label_ch_up"
+            android:contentDescription="@string/key_ch_up" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="12dp" android:orientation="horizontal" android:layoutDirection="ltr">
+        <Button style="@style/Zezo.Key"
+            android:tag="RED"
+            android:contentDescription="@string/key_red"
+            android:background="@drawable/btn_key_red" />
+        <Button style="@style/Zezo.Key"
+            android:tag="GREEN"
+            android:contentDescription="@string/key_green"
+            android:background="@drawable/btn_key_green" />
+        <Button style="@style/Zezo.Key"
+            android:tag="YELLOW"
+            android:contentDescription="@string/key_yellow"
+            android:background="@drawable/btn_key_yellow" />
+        <Button style="@style/Zezo.Key"
+            android:tag="BLUE"
+            android:contentDescription="@string/key_blue"
+            android:background="@drawable/btn_key_blue" />
+    </LinearLayout>
+
+    <TextView
+        style="@style/Zezo.Note"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/digits_title" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:orientation="horizontal" android:layoutDirection="ltr">
+        <Button style="@style/Zezo.Key"
+            android:tag="D1"
+            android:text="1" />
+        <Button style="@style/Zezo.Key"
+            android:tag="D2"
+            android:text="2" />
+        <Button style="@style/Zezo.Key"
+            android:tag="D3"
+            android:text="3" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:orientation="horizontal" android:layoutDirection="ltr">
+        <Button style="@style/Zezo.Key"
+            android:tag="D4"
+            android:text="4" />
+        <Button style="@style/Zezo.Key"
+            android:tag="D5"
+            android:text="5" />
+        <Button style="@style/Zezo.Key"
+            android:tag="D6"
+            android:text="6" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:orientation="horizontal" android:layoutDirection="ltr">
+        <Button style="@style/Zezo.Key"
+            android:tag="D7"
+            android:text="7" />
+        <Button style="@style/Zezo.Key"
+            android:tag="D8"
+            android:text="8" />
+        <Button style="@style/Zezo.Key"
+            android:tag="D9"
+            android:text="9" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:orientation="horizontal" android:layoutDirection="ltr">
+        <Space android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1" android:layout_margin="4dp" />
+        <Button style="@style/Zezo.Key"
+            android:tag="D0"
+            android:text="0" />
+        <Space android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1" android:layout_margin="4dp" />
+    </LinearLayout>
+
+    <TextView
+        style="@style/Zezo.Note"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/volume_note" />
+</LinearLayout>
+</ScrollView>

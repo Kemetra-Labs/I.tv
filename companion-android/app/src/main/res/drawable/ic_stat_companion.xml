@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon: the mark in white only (status bar icons are drawn as a mask). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="120" android:viewportHeight="120">
+    <path android:pathData="M28,27H90L36,85H66"
+        android:strokeColor="#FFFFFFFF" android:strokeWidth="16"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M72,70L96,84L72,98Z"
+        android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"
+        android:strokeLineJoin="round" />
+</vector>

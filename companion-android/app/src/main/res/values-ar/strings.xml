@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- العربية. يجب أن تطابق الأسماء values/strings.xml (يتحقق منها اختبار StringsParityTest). -->
+<resources>
+    <string name="app_subtitle">رفيق الهاتف</string>
+
+    <!-- الاتصال -->
+    <string name="connect_title">الاتصال بالتلفزيون</string>
+    <string name="connect_intro">ابدأ الاستماع على هذا الهاتف. ثم افتح إعدادات Zezo T.V على التلفزيون، واختر رفيق الهاتف، وأدخل العنوان الظاهر أدناه.</string>
+    <string name="start_listening">بدء الاستماع</string>
+    <string name="stop_listening">إيقاف الاستماع</string>
+    <string name="status_stopped">الاستماع متوقف. لا يستطيع التلفزيون الوصول إلى هذا الهاتف.</string>
+    <string name="status_waiting_tv">في انتظار اتصال التلفزيون…</string>
+    <string name="status_wait_code">يطلب %1$s الاقتران. أدخل الرمز المكوّن من 6 أرقام الظاهر على التلفزيون.</string>
+    <string name="status_pairing">جارٍ التحقق من الرمز…</string>
+    <string name="status_wait_auth">جارٍ الاتصال…</string>
+    <string name="status_connected">متصل بـ %1$s</string>
+    <string name="status_kids">ملف الأطفال مفتوح على التلفزيون</string>
+    <string name="no_wifi">صِل هذا الهاتف بشبكة Wi-Fi نفسها المتصل بها التلفزيون، ثم حاول مجددًا.</string>
+    <string name="wifi_off">شبكة Wi-Fi متوقفة. شغّلها وانضم إلى الشبكة نفسها المتصل بها التلفزيون.</string>
+    <string name="address_label">العنوان الذي تُدخله على التلفزيون</string>
+    <string name="code_hint">رمز من 6 أرقام</string>
+    <string name="pair_button">اقتران</string>
+    <string name="code_bad_format">أدخل الأرقام الستة الظاهرة على التلفزيون.</string>
+    <string name="code_reused">فشل هذا الرمز من قبل. انتظر حتى يعرض التلفزيون رمزًا جديدًا.</string>
+    <string name="code_locked">رموز خاطئة كثيرة. انتظر دقيقة ثم حاول مجددًا.</string>
+    <string name="code_not_waiting">التلفزيون لا يطلب الاقتران الآن.</string>
+    <string name="open_remote">جهاز التحكم</string>
+    <string name="open_keyboard">لوحة المفاتيح</string>
+    <string name="open_search">البحث</string>
+    <string name="open_paired">أجهزة التلفزيون المقترنة</string>
+    <string name="privacy_note">لا حسابات ولا تحليلات ولا إعلانات ولا سحابة. يتحدث هذا الهاتف إلى تلفزيونك فقط، عبر شبكة Wi-Fi لديك، وفقط أثناء تشغيل الاستماع.</string>
+    <string name="lan_note">الرسائل موقَّعة فلا يستطيع غيرك التحكم في تلفزيونك، لكنها غير مشفّرة: قد يقرأ أحدٌ على شبكة Wi-Fi لديك ما تكتبه هنا.</string>
+    <string name="notif_permission_note">الإشعارات متوقفة لهذا التطبيق، فلن ترى إشعار الاستماع. ومع ذلك يتوقف الاستماع عند الضغط على إيقاف الاستماع.</string>
+
+    <!-- الإشعار -->
+    <string name="notif_channel">الاتصال بالتلفزيون</string>
+    <string name="notif_channel_desc">يظهر أثناء استماع هذا الهاتف لتلفزيونك.</string>
+    <string name="notif_title">يستمع لتلفزيونك</string>
+    <string name="notif_text">أدخل %1$s على التلفزيون</string>
+    <string name="notif_stop">إيقاف</string>
+
+    <!-- جهاز التحكم -->
+    <string name="remote_title">جهاز التحكم</string>
+    <string name="not_connected">غير متصل بتلفزيون. افتح الاتصال بالتلفزيون أولًا.</string>
+    <string name="volume_note">استخدم جهاز تحكم التلفزيون لضبط الصوت والتشغيل والإيقاف.</string>
+    <string name="key_up">أعلى</string>
+    <string name="key_down">أسفل</string>
+    <string name="key_left">يسار</string>
+    <string name="key_right">يمين</string>
+    <string name="key_ok">موافق</string>
+    <string name="key_back">رجوع</string>
+    <string name="key_home">الرئيسية</string>
+    <string name="key_info">معلومات</string>
+    <string name="key_guide">الدليل</string>
+    <string name="key_play_pause">تشغيل أو إيقاف مؤقت</string>
+    <string name="key_stop">إيقاف</string>
+    <string name="key_rw">ترجيع</string>
+    <string name="key_ff">تقديم سريع</string>
+    <string name="key_prev">السابق</string>
+    <string name="key_next">التالي</string>
+    <string name="key_ch_up">القناة التالية</string>
+    <string name="key_ch_down">القناة السابقة</string>
+    <string name="key_red">أحمر</string>
+    <string name="key_green">أخضر</string>
+    <string name="key_yellow">أصفر</string>
+    <string name="key_blue">أزرق</string>
+    <string name="label_ch_up">قناة +</string>
+    <string name="label_ch_down">قناة −</string>
+    <string name="digits_title">الأرقام</string>
+
+    <!-- لوحة المفاتيح -->
+    <string name="keyboard_title">لوحة المفاتيح</string>
+    <string name="keyboard_hint">النص المُرسل إلى التلفزيون</string>
+    <string name="send_text">إرسال</string>
+    <string name="send_enter">إرسال وإدخال</string>
+    <string name="field_none">لا يوجد حقل نص محدد على التلفزيون. حدّد حقلًا بجهاز التحكم أولًا.</string>
+    <string name="field_text">حقل نص محدد على التلفزيون. الإرسال يستبدل نصه.</string>
+    <string name="field_search">حقل البحث محدد على التلفزيون.</string>
+    <string name="field_number">حقل أرقام محدد على التلفزيون.</string>
+    <string name="field_password">حقل كلمة مرور محدد على التلفزيون. سيطلب منك التلفزيون التأكيد عليه. النص غير مشفّر على شبكة Wi-Fi لديك؛ كتابته على التلفزيون أكثر أمانًا.</string>
+    <string name="text_count">%1$d / %2$d</string>
+
+    <!-- البحث -->
+    <string name="search_title">البحث</string>
+    <string name="search_hint">ابحث في التلفزيون</string>
+    <string name="search_button">بحث</string>
+    <string name="search_empty">لا توجد نتائج.</string>
+    <string name="search_help">اضغط على نتيجة لتشغيلها على التلفزيون. اضغط مطولًا لخيارات أكثر.</string>
+    <string name="kind_live">قناة</string>
+    <string name="kind_movie">فيلم</string>
+    <string name="kind_series">مسلسل</string>
+    <string name="kind_episode">حلقة</string>
+    <string name="action_play">تشغيل على التلفزيون</string>
+    <string name="action_fav_add">إضافة إلى المفضلة</string>
+    <string name="action_fav_remove">إزالة من المفضلة</string>
+    <string name="action_list_add">إضافة إلى قائمتي</string>
+    <string name="action_list_remove">إزالة من قائمتي</string>
+
+    <!-- أجهزة التلفزيون المقترنة -->
+    <string name="paired_title">أجهزة التلفزيون المقترنة</string>
+    <string name="paired_empty">لا توجد أجهزة تلفزيون مقترنة بعد.</string>
+    <string name="paired_since">مقترن منذ %1$s</string>
+    <string name="paired_connected">متصل الآن</string>
+    <string name="forget">إلغاء الاقتران</string>
+    <string name="forget_confirm">هل تريد إلغاء الاقتران مع %1$s؟ لاستخدامه مجددًا اقترن برمز جديد من التلفزيون.</string>
+    <string name="cancel">إلغاء</string>
+
+    <!-- الرسائل -->
+    <string name="done_ok">تم</string>
+    <string name="not_sent">لم يُرسل. انتظر قليلًا ثم حاول مجددًا.</string>
+    <string name="err_bad_request">رفض التلفزيون هذا الطلب.</string>
+    <string name="err_unknown_op">التلفزيون لا يدعم هذا. حدّث Zezo T.V على التلفزيون.</string>
+    <string name="err_rate_limited">سريع جدًا. انتظر لحظة.</string>
+    <string name="err_not_found">لم يجد التلفزيون هذا العنوان.</string>
+    <string name="err_kids_blocked">غير مسموح به في ملف الأطفال.</string>
+    <string name="err_pin_required">يتطلب هذا الرمز السري. نفّذه على التلفزيون.</string>
+    <string name="err_no_field">لا يوجد حقل نص محدد على التلفزيون.</string>
+    <string name="err_confirm_on_tv">أكّد على التلفزيون.</string>
+    <string name="err_declined">رُفض على التلفزيون.</string>
+    <string name="err_busy">التلفزيون مشغول. حاول مجددًا.</string>
+    <string name="err_unsupported">غير مدعوم على هذا التلفزيون.</string>
+    <string name="err_failed">لم ينجح ذلك.</string>
+    <string name="err_pair_failed">الرمز غير مطابق. يعرض التلفزيون رمزًا جديدًا: حاول به مجددًا.</string>
+    <string name="err_pair_locked">رموز خاطئة كثيرة. انتظر دقيقة ثم حاول مجددًا.</string>
+    <string name="err_pair_expired">استغرق الاقتران وقتًا طويلًا. ابدأ من جديد على التلفزيون.</string>
+    <string name="err_unknown_pairing">لم يعد هذا التلفزيون مقترنًا بهذا الهاتف. اقترن مجددًا.</string>
+    <string name="err_bad_version">يستخدم التلفزيون وهذا التطبيق إصدارين مختلفين. حدّث كليهما.</string>
+    <string name="err_disconnected">قطع التلفزيون الاتصال.</string>
+    <string name="err_another_tv">يوجد تلفزيون آخر متصل بالفعل.</string>
+</resources>

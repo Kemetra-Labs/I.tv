@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon foreground (also the themed-icon monochrome layer): the "Z + play" mark of
+     assets/logo-mark.svg, scaled to 0.62 and centred so it stays inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.62" android:scaleY="0.62" android:translateX="15.87" android:translateY="15.56">
+        <path android:pathData="M32,31H86L36,81H66"
+            android:strokeColor="#FFFFFFFF" android:strokeWidth="14"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M70,69L91,81L70,93Z"
+            android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>
