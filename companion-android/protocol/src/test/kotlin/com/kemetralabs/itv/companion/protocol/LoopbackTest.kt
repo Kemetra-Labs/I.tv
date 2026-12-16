@@ -40,6 +40,9 @@ class LoopbackTest {
     inner class JdkTv(val tv: TvRef) : WebSocket.Listener {
         val closed = CompletableFuture<Int>()
         val buf = StringBuilder()
+        // One sender thread, so answers leave in the order the TV made them (a thread per message could reorder
+        // them and the phone would rightly close on the counter).
+        private val sender = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r).also { it.isDaemon = true } }
         lateinit var ws: WebSocket
         fun connect(hello: Boolean = true): JdkTv {
             ws = HttpClient.newHttpClient().newWebSocketBuilder().subprotocols(Limits.SUBPROTOCOL)
@@ -54,7 +57,7 @@ class LoopbackTest {
             if (last) {
                 val msg = buf.toString(); buf.setLength(0)
                 val replies = tv.onText(msg)
-                Thread { replies.forEach { send(it) } }.start()
+                sender.execute { replies.forEach { try { send(it) } catch (_: Exception) { } } }
             }
             webSocket.request(1)
             return null

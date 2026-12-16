@@ -955,6 +955,15 @@
       enter: function (p, isBack) { if ((!isBack || stale) && kb.text) run(kb.text); stale = false; setZone(isBack && !rows.isEmpty() ? 'rows' : 'kb'); },
       focus: function () { setZone(zone); }, blur: function () { kb.setFocused(false); rows.setFocused(false); },
       dataChanged: function () { if (!el.className.match(/hidden/)) run(kb.text); else stale = true; },
+      // Phone companion: the search field is this screen's text field; text from the phone replaces it (submit
+      // moves to the results once they are there, like pressing Right after typing).
+      companionField: function () {
+        return { kind: 'search', secret: false, apply: function (s, submit) {
+          kb.setText(String(s).slice(0, 200)); field.textContent = kb.text; D.dirAuto(field, kb.text); run(kb.text);
+          if (zone !== 'kb') setZone('kb');
+          if (submit) setTimeout(function () { if (!rows.isEmpty()) setZone('rows'); }, 400);
+        } };
+      },
       key: function (k) {
         if (zone === 'kb') {
           if (kb.key(k)) return true;

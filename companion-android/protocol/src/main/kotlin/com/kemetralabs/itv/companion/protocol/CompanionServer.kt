@@ -51,9 +51,17 @@ class CompanionServer(
         return s.localPort
     }
 
+    /**
+     * Stops listening. The listening socket is closed first and directly (never behind the engine's lock), so
+     * Stop always takes effect. Then the engine ends its connection (after any message it is handling, so a
+     * close it already decided, e.g. 4004, is the one the TV gets), then every socket is closed. Nothing here
+     * waits on a peer: [WsConnection] only queues frames, so the engine's lock is never held across socket I/O.
+     */
     @Synchronized fun stop() {
-        engine.disconnect(CloseCodes.GOING_AWAY, "stopped")
+        val s = ws
+        s?.stopListening()
         timer?.shutdownNow(); timer = null
-        ws?.stop(); ws = null
+        engine.disconnect(CloseCodes.GOING_AWAY, "stopped")
+        s?.stop(); ws = null
     }
 }

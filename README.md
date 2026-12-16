@@ -115,7 +115,7 @@ error in Chrome. Browser playback says nothing about TV playback.
 ## Layout
 
 - `js/core/`: shared logic with no UI (catalog, titles, Xtream client, XMLTV guide, channels, catch-up,
-  sports, library, recommendations, sources, TMDB, health, transfer codes)
+  sports, library, recommendations, sources, TMDB, health, transfer codes, phone companion)
 - `js/player/`: playback engine plus HTML5 (webOS, browsers) and AVPlay (Tizen) adapters, subtitles,
   capability report
 - `js/platform.js`: keys, lifecycle, exit and player choice per platform
@@ -124,5 +124,9 @@ error in Chrome. Browser playback says nothing about TV playback.
 - `docs/`: install guide (INSTALL), platform facts (PLATFORMS), device test matrix (TEST-MATRIX),
   execution ledger (LEDGER), the rounds 4-11 report (REPORT-R4-R11), phone companion and experiment
   feasibility (COMPANION, EXPERIMENTS)
+
+- `companion-android/`: the optional Android phone companion (app and shared protocol; never part of the TV
+  packages). Settings > Phone companion on the TV pairs with it over the home Wi-Fi: see docs/COMPANION.md and
+  docs/COMPANION-PROTOCOL.md. Off by default; it never sends sources, logins or URLs.
 
 Only add playlists you have the right to watch.

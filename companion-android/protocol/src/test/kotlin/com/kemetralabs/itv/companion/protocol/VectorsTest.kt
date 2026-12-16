@@ -113,9 +113,11 @@ class VectorsTest {
                     msg(Dir.PHONE, Wire.handshake("hello", linkedMapOf("v" to 1L, "mode" to "resume", "tv" to TV_ID, "phone" to PHONE_ID, "name" to PHONE_NAME, "n" to RESUME_N_P))),
                     msg(Dir.TV, Wire.authenticated(token, rsid, Dir.TV, 1, "auth", emptyMap())),
                     msg(Dir.PHONE, Wire.authenticated(token, rsid, Dir.PHONE, 1, "auth", emptyMap())),
+                    // Protocol 5.2: the TV sends its state right after authentication, on resume as on pairing.
+                    msg(Dir.TV, Wire.authenticated(token, rsid, Dir.TV, 2, "state", linkedMapOf("screen" to "home", "field" to "none", "playing" to "", "kids" to false))),
                     msg(Dir.PHONE, Wire.authenticated(token, rsid, Dir.PHONE, 2, "search", linkedMapOf("q" to "news"))),
-                    msg(Dir.TV, Wire.authenticated(token, rsid, Dir.TV, 2, "res", linkedMapOf("to" to 2L, "ok" to true))),
-                    msg(Dir.TV, Wire.authenticated(token, rsid, Dir.TV, 3, "results", linkedMapOf("q" to "news",
+                    msg(Dir.TV, Wire.authenticated(token, rsid, Dir.TV, 3, "res", linkedMapOf("to" to 2L, "ok" to true))),
+                    msg(Dir.TV, Wire.authenticated(token, rsid, Dir.TV, 4, "results", linkedMapOf("q" to "news",
                         "items" to listOf(linkedMapOf("id" to "s1:live:101", "k" to "live", "title" to "News 24"),
                             linkedMapOf("id" to "s1:movie:7", "k" to "movie", "title" to "Breaking News", "y" to 2019L))))),
                 ),

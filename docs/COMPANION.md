@@ -7,8 +7,11 @@ forum answers (linked below) or are marked **UNVERIFIED**. No server, cloud piec
 
 > **Owner decision (2026-12-15): the phone companion targets Android only; iOS is not needed.** This removes
 > the open Safari/iOS questions below from the critical path and makes an Android app the natural home for the
-> "bridge" in option B (an Android app can listen on the LAN and do mDNS/NSD discovery, which a TV web app
-> cannot). Nothing is built yet: the bridge/app itself still needs the owner's go-ahead.
+> "bridge" in option B (an Android app can listen on the LAN, which a TV web app cannot).
+>
+> **Update 2026-12-16: option B is being built** (owner approved, Android only). Part 1, done: the Android app
+> and the shared protocol in `companion-android/` and the wire contract in
+> [COMPANION-PROTOCOL.md](COMPANION-PROTOCOL.md). Part 2: the TV side in `js/`. See "What was built" below.
 
 - **Works today, with no network service:** the **transfer code** (Settings > Personal data > Create / Enter
   transfer code). It moves one profile's favorites, My List, collections, channel groups, progress and
@@ -61,7 +64,100 @@ forum answers (linked below) or are marked **UNVERIFIED**. No server, cloud piec
 | D. LG Connect SDK / Samsung Smart View SDK | Yes, per platform | a native Android app per vendor SDK; Samsung store app id; two TV code paths | Deferred: option B covers both TVs with one Android app |
 | E. TV as a server | No on webOS retail (LG: client only); Tizen WebAssembly sockets **UNVERIFIED** | — | Not supported |
 
-### Design sketch for B (not built)
+## What was built (option B, part 1: phone side and protocol)
+
+What changed from the sketch below, and why:
+
+- **The phone is the server.** The Android app listens (a WebSocket server, only while the user has
+  listening on: a foreground service with a notification and a Stop action; never at boot), bound to its
+  Wi-Fi IPv4 address. The TV connects out as a WebSocket client, which both TV platforms allow. The phone
+  shows `IP:port`; the user types it on the TV once (the TV cannot discover the phone). No PC/NAS bridge and
+  no page served to a phone browser: the phone app is the bridge.
+- **Pairing:** the TV shows a 6-digit code (rotates every 2 minutes, single use) and the user types it on
+  the phone. The code is never sent: six commit/reveal rounds, one per digit, authenticate an ephemeral
+  X25519 key exchange, and the per-phone 256-bit token is derived from the X25519 secret. A passive
+  observer can recover the (already used) code but not the token; an active attacker has a 10^-6 chance per
+  attempt and attempts are limited (5 failures lock pairing for 60 s, persisted on the TV). Re-pairing
+  rotates the token. X25519 in the shipped ES5 code costs about 1.3 ms per operation in Node 22 on a server
+  CPU (an earlier scratch port measured 10 ms), two per pairing and none per message; TV cost **DEVICE
+  VALIDATION REQUIRED**.
+- **Every message** after pairing carries a per-direction counter (exactly +1, replays and reordering
+  closed) and an HMAC-SHA256 over the session id, direction, counter, type and payload text.
+- **Operations** (validated on both sides with exact schemas and size limits): remote keys from a fixed
+  allowlist (no volume/power), text into the focused field (max 1,024; password fields only after the TV
+  user confirms on the TV), search (max 100), play / favorites / My List by catalog id (the phone never sends
+  URLs). TV to phone: screen, focused field type, now-playing name, Kids flag, and search results (id, kind,
+  title, year). Never sources, URLs, logins, tokens, the PIN, the TMDB key, health data or history.
+- **Profiles:** the phone acts on the TV's current profile; Kids rules apply; switching profile, sources and
+  anything behind the PIN stay on the TV.
+- **Not encrypted:** plain `ws://` on the LAN (no certificate a TV web app could check). Authenticated and
+  replay-protected, but someone on the same Wi-Fi can read key presses, searches and typed text. Logins:
+  the protocol has no way to send provider logins (it follows the recommended "no" of owner action 7).
+- **Phone listener hardening (review fixes):** the phone's WebSocket server gives every untrusted socket
+  total deadlines (5 s for the HTTP upgrade request, 2 s once a close starts, 10 s per stuck write, a bounded
+  write queue) and never writes under the protocol engine's lock, so a LAN host that never logs in, drips
+  bytes or stops reading cannot freeze the engine or outlive Stop; Stop closes the listening socket first.
+  The foreground service watches Wi-Fi / Ethernet (`ConnectivityManager.NetworkCallback`): a new address
+  rebinds the server and updates the screen and notification; no LAN address stops the service and shows the
+  no-Wi-Fi status. Every background task of the app catches its errors (a socket that fails mid-tap shows
+  "not sent" instead of killing the app). A LAN host can still keep the phone busy by reconnecting (see
+  COMPANION-PROTOCOL.md section 9, "Denial of service").
+- Status: protocol and phone engine **IMPLEMENTED AND VERIFIED** on a JVM (unit tests, a real loopback
+  WebSocket client, shared test vectors); the Android app **IMPLEMENTED — DEVICE VALIDATION REQUIRED** (not
+  compiled where it was written: no Android SDK there; CI builds it). Details and limits:
+  `companion-android/README.md`.
+
+## What was built (option B, part 2: the TV side)
+
+All in plain ES5 (Chromium 38 / 47), no library, no new dependency, no CSS custom properties:
+
+- `js/core/companion.js` (`ITV.companion`): SHA-256, HMAC-SHA256 and X25519 in ES5; the strict JSON parser
+  (null-prototype objects, duplicate keys and floats refused, depth 6, sizes from the protocol doc); the
+  envelope, counters and MAC; the TV's pairing / resume state machine (`Session`) with every timer of
+  COMPANION-PROTOCOL.md section 6; per-type rate buckets and the abuse close (4009); pairing data and the
+  5-failure / 60 s lockout (`Data`, store key `companion`); the rotating code (`Codes`, 120 s, single use, made
+  with `crypto.getRandomValues` and rejection sampling; with no secure random the TV refuses to pair, it never
+  falls back to `Math.random`); LAN address checks (`parseAddress`: private, link-local and loopback IPv4 only,
+  default port 8765); and `Ops`, which runs a phone operation through the app.
+- `js/core/companion-link.js` (`ITV.companionLink.Link`): the WebSocket client (`ws://IP:port/itv/v1`,
+  subprotocol `itv.v1`). Connect timeout 10 s; reconnect with backoff 2 s doubling to 60 s with jitter; no
+  automatic reconnect after the close codes the protocol lists (bad pairing, revoked, version, lockout and
+  the like); binary or oversized frames (over 16,384 characters) close the connection; idle 90 s and
+  heartbeat 30 s (sent after 30 s without sending and after 30 s without hearing from the phone, so a TV user
+  browsing does not end a healthy session). A `pair_locked` from the phone shows its retry time as a countdown
+  and the TV offers a code again when it ends. It closes cleanly (1000) when the page is hidden (`visibilitychange`, webOS/Tizen
+  lifecycle, `beforeunload`) and reconnects when shown; turning the setting off closes it and stops all timers.
+  The X25519 key for a pairing is computed in slices on timers before the socket opens, so the UI never blocks.
+- `js/ui/companion-ui.js` and Settings > **Phone companion** (en + ar, last section): on/off (off by default),
+  the phone's address (an LTR prompt with an `ip` keyboard), status, the 6-digit code with a countdown while
+  the TV waits for one (shown as an LTR isolate in Arabic), Pair a new phone, one row per paired phone (last
+  seen; Remove asks first, Cancel focused) and a short security note. When a parental PIN is set, turning it
+  on, changing the address, pairing and removing a phone ask for the PIN.
+- **Stored per TV, not per profile:** one `companion` entry (TV id, address, up to 8 phones with name, token,
+  dates; failure count and lock time). Switching profile keeps the pairing; the phone always acts on the
+  TV's current profile. The code is never stored; tokens are never shown, logged or put in a toast.
+- **What a phone can do** (all checked again on the TV): the allowlisted keys (`app.remoteKey`); text into the
+  focused field (the search screen, a prompt, a focused input); search; play / favorite / My List by catalog
+  id. Refused with a `res` code: everything while "Who's watching?", the profile editor or the welcome screen
+  is up (`busy`); every key except BACK and HOME in Settings, Sources, Transfer codes and the Health Center
+  (and the phone cannot open those screens: `app.go` and `requirePin` refuse while a phone is acting); keys
+  and text while the PIN pad is up (`pin_required`); titles hidden on a Kids profile (`kids_blocked`) or
+  behind the PIN (`pin_required`); unknown ids (`not_found`). A password field (the TMDB key prompt, any
+  prompt marked secret) answers `confirm_on_tv` and waits up to 60 s for the TV user's Allow / Decline.
+- **What a phone receives:** screen name (from a fixed list), the focused field's kind, the playing title's
+  name, the Kids flag, and search results (id, kind, title, year and a TMDB image path only when it matches
+  the TMDB pattern). Titles are cleaned (control and bidi characters removed, URL-like text emptied, length
+  capped) before they leave the TV. Never sources, URLs, logins, tokens, the PIN, the TMDB key, Health data
+  or history.
+- Measured (Node 22, this machine; a TV is far slower): X25519 about 1.3 ms per operation (two per pairing,
+  none per message); HMAC of one message about 0.02 ms. TV cost **DEVICE VALIDATION REQUIRED**.
+- Differences from the protocol doc: browsers only accept close codes 1000 and 3000-4999 from script, so the
+  TV closes with 4000 where the doc says 1009 (message too big). Text on the LAN is not encrypted (see above).
+- Status: **IMPLEMENTED AND VERIFIED** in Node (the protocol doc's vectors byte for byte, including the full
+  pairing transcript; the connection logic with a fake WebSocket and timers) and in desktop Chromium against the JVM phone engine (`test/e2e/companion.js` en + ar);
+  on webOS and Tizen **DEVICE VALIDATION REQUIRED** (TEST-MATRIX CP-1 to CP-10).
+
+### Design sketch for B (as first written, before it was built)
 
 - **Connection:** the TV opens `ws://<bridge>:<port>` only while I.tv is open and the owner has turned the
   companion on (Settings, off by default). The bridge address is typed once on the TV (or found because the

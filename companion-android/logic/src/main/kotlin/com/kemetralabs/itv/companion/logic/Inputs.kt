@@ -80,4 +80,13 @@ object LanAddress {
 
     /** What the user types on the TV. */
     fun display(address: String, port: Int): String = "$address:$port"
+
+    /** What to do with a listening server bound to [bound] when the network changes and the LAN address is now [now]. */
+    enum class Change { KEEP, REBIND, LOST }
+
+    fun change(bound: String, now: String?): Change = when (now) {
+        null -> Change.LOST
+        bound -> Change.KEEP
+        else -> Change.REBIND
+    }
 }

@@ -123,7 +123,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Personal (R10) | Transfer codes between TVs and profiles (no network) | IMPLEMENTED AND VERIFIED (unit, desktop en + ar); typing on a TV remote DEVICE VALIDATION REQUIRED | test/transfer.test.js, r10.js |
 | Personal (R10) | Shorter (gzip) transfer codes | IMPLEMENTED AND VERIFIED (unit, desktop); offered only with CompressionStream (Chromium 80+), DEVICE VALIDATION REQUIRED | transfer.test.js |
 | Personal | Settings backup code (restore applied at once: final F4) | IMPLEMENTED AND VERIFIED (unit, desktop); restore still types into the TV's own text prompt | final.js |
-| Personal (R10) | Mobile companion / pairing | NOT SUPPORTED as a direct phone-to-TV link; local bridge (Android first) DEFERRED, owner decision | docs/COMPANION.md |
+| Personal (R10) | Mobile companion / pairing | Android companion (option B, phone listens, TV connects): protocol and TV side IMPLEMENTED AND VERIFIED (unit, desktop en + ar against the JVM phone engine); Android app IMPLEMENTED, never run on a phone; on TVs DEVICE VALIDATION REQUIRED (CP-1 to CP-10). A direct link with no phone app stays NOT SUPPORTED; iOS not needed (owner) | docs/COMPANION.md, test/companion.test.js, test/e2e/companion.js |
 | Live TV | Categories, now/next, preview reuse, zapping, number entry, channel list over video, guide corner window, last channel, reminders, programme card | IMPLEMENTED AND VERIFIED (desktop, WebM) | playback.js, council-r1/r2.js |
 | Live TV | TV guide grid, "On TV" search | IMPLEMENTED AND VERIFIED (desktop) | council-r2.js, screenshots |
 | Live TV | Catch-up / restart programme / live pause and rewind (Xtream archive) | IMPLEMENTED — DEVICE VALIDATION REQUIRED | URL format community-documented; server time zone via `toLocaleString(timeZone)`, UTC fallback |
@@ -301,7 +301,9 @@ first thing to measure on a TV (TEST-MATRIX row 2, R8-4, FR-3). Desktop Chromium
 6. Review the Zezo T.V branding (logo, icons, splash, intro, backdrops: previews in
    `/mnt/project-files/itv/branding/`) and approve or ask for changes; then check BR-1 to BR-7 on a TV.
 7. Decide whether a phone may ever send provider logins (companion bridge, Android first); recommended: no, or a
-   one-shot action confirmed on the TV with the PIN.
+   one-shot action confirmed on the TV with the PIN. **Built as "no"** (2026-12-16): protocol v1 has no
+   operation that carries sources or logins; changing that needs a new protocol version and this decision.
+8. Phone companion: install the CI-built Android APK on a phone and run TEST-MATRIX CP-1 to CP-10 with each TV.
 
 ## Next highest-value tasks
 
@@ -312,14 +314,15 @@ first thing to measure on a TV (TEST-MATRIX row 2, R8-4, FR-3). Desktop Chromium
 4. Measure start-up on an old TV; if slow, move more rarely used modules (profiles, sports, recommend) to `app.need`.
 5. Version bump to 2.0.0 once the owner agrees.
 6. Xtream per-category lazy loading, only if TV measurements show the download or JSON parse is the bottleneck.
-7. Companion bridge (Android), only after the owner decision in owner action 7.
+7. Phone companion: IMPLEMENTED (see "Phone companion" below); next is TEST-MATRIX CP-1 to CP-10 on a phone and a TV.
 
 ## Owner decisions (2026-12-15)
 
 - **Launcher name:** the app is listed as **"Zezo T.V"** on both TVs (`appinfo.json` title, `tizen/config.xml`
   name, `index.html` title). The owner chose this spelling; the in-app wordmark is updated with the new logo
   in a separate branding PR. Package id and repository stay `com.kemetralabs.itv`.
-- **Phone companion:** Android only; iOS is not needed (see docs/COMPANION.md). No bridge or app is built yet.
+- **Phone companion:** Android only; iOS is not needed (see docs/COMPANION.md). Update 2026-12-16: option B
+  approved and built (Android app in `companion-android/`, TV side in `js/`); see "Phone companion" below.
 - **Delivery:** rounds 4–11 ship as one PR, merged after an independent review. Branding (logo, icons, launch
   screen, backgrounds) and the new player controls (episodes panel, previous/next episode, jump to a time)
   follow as separate PRs.
@@ -1216,3 +1219,77 @@ decision; the owner later confirmed it (see "Owner decisions" at the top). In-ap
 
 New strings (en + ar): xfer.emptyParts, xfer.makeFailed, xfer.lines, xfer.linesAll, xfer.scrollHint,
 xfer.editCode, xfer.discard, xfer.discardYes, xfer.keepTyping, kb.clearAgain.
+
+## Phone companion (2026-12-16)
+
+Owner decision: Android only (iOS not needed); option B approved and built. The phone app is the server
+(it listens on the LAN only while the user has it on); the TV connects out with a WebSocket, which both TV
+platforms allow. Wire contract: docs/COMPANION-PROTOCOL.md (v1). Design, limits and what each side does:
+docs/COMPANION.md ("What was built", parts 1 and 2). No provider logins, sources or URLs ever cross the link
+(owner action 7, built as "no").
+
+| Capability | Status | Notes |
+| --- | --- | --- |
+| Protocol v1 (envelope, counters, HMAC-SHA256, pairing by 6 commit/reveal rounds over X25519, resume, close codes) | IMPLEMENTED AND VERIFIED (JVM unit tests; ES5 unit tests against the same vectors byte for byte) | `companion-android/protocol`, `js/core/companion.js` |
+| ES5 crypto on the TV (SHA-256, HMAC, X25519) | IMPLEMENTED AND VERIFIED (Node: RFC / doc vectors); speed on a TV DEVICE VALIDATION REQUIRED | Node 22 here: X25519 ~2 ms per operation, two per pairing, computed in timer slices; HMAC ~0.02 ms per message |
+| TV pairing and resume state machine, timers, rate limits, abuse close, lockout (5 failures, 60 s, persisted) | IMPLEMENTED AND VERIFIED (unit, desktop) | `Session`, `RateLimiter`, `Data` |
+| WebSocket client: backoff 2-60 s with jitter, connect timeout, idle 90 s / heartbeat 30 s, max frame size, close on hide / off, no reconnect after fatal codes | IMPLEMENTED AND VERIFIED (unit with fake sockets; desktop Chromium against the JVM phone); TV lifecycle DEVICE VALIDATION REQUIRED (CP-7, CP-8) | `js/core/companion-link.js` |
+| Settings > Phone companion (en + ar): on/off, address, status, code with countdown, pair, phones with remove, security note; PIN-guarded changes | IMPLEMENTED AND VERIFIED (desktop en + ar; Arabic screenshot `/tmp/shots/companion-code-ar.png`) | `js/ui/companion-ui.js`, `screen-settings.js` |
+| Phone operations: keys, text, search, play, favorites, My List; protected screens, PIN pad, Kids and PIN-hidden titles refused; password fields only after Allow on the TV | IMPLEMENTED AND VERIFIED (unit with a fake app; desktop en + ar against the real app shell since the review fixes below: rail Settings entry and Settings keys `busy`, `app.requirePin` / `app.go` guards, `pin_required`, PIN pad, secret prompt Decline / Allow) | `Ops` in `js/core/companion.js`; `app.remoteKey`, `app.go` / `requirePin` refuse while a phone acts |
+| Outbound filtering (only screen, field kind, playing title, Kids flag, search results; titles cleaned) | IMPLEMENTED AND VERIFIED (unit, desktop: no `http` in results) | |
+| Pairing stored per TV (store key `companion`, defaults when missing), kept across profile switches | IMPLEMENTED AND VERIFIED (unit, desktop) | backward compatible: a new key only |
+| Android app (foreground service, pairing UI, remote, search) | IMPLEMENTED — DEVICE VALIDATION REQUIRED (never compiled with the Android SDK here; CI builds it) | `companion-android/app` |
+| Encryption of the LAN traffic | NOT SUPPORTED (plain `ws://`; no certificate a TV web app could check): authenticated and replay-protected, but readable on the same Wi-Fi | docs/COMPANION-PROTOCOL.md section 9 |
+| Discovery (TV finds the phone) | NOT SUPPORTED (a TV web app has no mDNS / UDP): the phone shows `IP:port` and the user types it once | |
+
+Known limits (TV side): the TV closes with 4000 where the protocol says 1009 (browsers only accept 1000 and
+3000-4999 from script); a phone cannot answer any TV confirm dialog (keys answer `busy`); text into the source
+form is accepted but the phone cannot submit it (Sources takes only BACK / HOME keys); on an adult profile
+with no PIN set, play of a title that is hidden for that profile answers `not_found`; a secret prompt the
+password question covered is reopened with its text after Allow / Decline.
+
+Files: new `js/core/companion.js`, `js/core/companion-link.js`, `js/ui/companion-ui.js`, `test/companion.test.js`
+(26 tests), `test/companion-link.test.js` (11 tests, fake WebSocket and timers), `test/e2e/companion.js`; changed `index.html` (scripts in dependency order), `js/app.js` (attach,
+lifecycle suspend / resume, `remoteKey`, refusals while a phone acts), `js/ui/components.js` (`modalInfo()`,
+modal kinds, `ip` keyboard, '.' typed in prompts, prompt `secret` / `space`), `js/ui/screen-settings.js`
+(Phone companion section; TMDB key prompt marked secret), `js/ui/screens-browse.js` (search field for the
+phone), `js/ui/i18n.js` (en + ar `set.companion`, `cp.*`), docs, `test/e2e/README.md`, `test/e2e/r5.js` (reads the
+Library and About positions from one snapshot: with 11 sections the Settings section list, windowed at 10 rows,
+now scrolls).
+
+Runs on 2026-12-16 (this container, desktop Chromium, not device evidence): `npm run test:all` 38 files, 237
+node:test tests, all pass; `gradle :protocol:test --rerun-tasks` 80 tests, all pass; every suite in
+`test/e2e/README.md` except the perf / screenshot tools (walkthrough en/ar, playback, review-fixes, council-r1,
+and council-r2, council-r3, r4, r8, r5, r9, r7, r6, r10, r11, final, branding, player-controls, companion in en
+and ar): 33 runs, exit 0, no page errors (r5 failed once in en and ar on the Settings position above, passed after
+the test fix).
+
+### Phone companion review fixes (2026-12-16)
+
+Independent review of the uncommitted companion work. Fixed:
+
+| Finding | Fix | Evidence |
+| --- | --- | --- |
+| SEC-1 (high): a LAN host that never logs in floods pings and never reads; the pong write blocked under the output lock, the hello timeout then blocked in `closeWith` holding the PhoneEngine monitor, every engine call and Stop hung, the ServerSocket stayed open | `WsConnection` never writes on the caller's thread: frames go to a bounded per-connection queue drained by a writer thread; a stuck write is cut after 10 s, a queue over 4 × 16 KiB + 4 KiB cuts the peer; pongs and pings only while nothing waits; `CompanionServer.stop()` closes the listening socket first, then lets the engine say goodbye (its lock is now never held across socket I/O), then closes every socket; test harnesses (LoopbackTest, BridgeTest) now send the TV's answers from one thread, in order | `WsDeadlineTest` (ping flood + 500 × 16 KB sends return at once, close < 200 ms, peer cut off; exact SEC-1 engine scenario: `tick()` < 200 ms, a new TV then gets its hello answered; `stop()` < 200 ms with a stuck peer and the port refuses connections) |
+| SEC-2 (medium): slow-drip request heads and closing peers held both slots indefinitely; doc claimed the user sees a TV name | total deadlines enforced by one watchdog: 5 s from accept for the request head and 101 reply, 2 s after a close starts (either side, or the reader ends); COMPANION-PROTOCOL.md sections 7 and 9 corrected (a host that never says hello is invisible; Stop is the remedy) | `WsDeadlineTest.slowDripRequestHeadIsCutAtTheHeadDeadline` (both slots freed, a real client then upgrades), `aClosingPeerThatKeepsSendingIsCutAtTheCloseDeadline` |
+| A1 (high): a socket write failing on the `itv-io` executor crashed the app | `PhoneEngine.op`, `submitCode`, `onText` and handshake errors catch transport failures and end the connection (1011); every `Hub` background task runs through `bg {}` with a catch (shows "not sent" / "failed") | `TransportFailureTest` (5 tests: op, oversized send, submitCode, hb answer, handshake error on a throwing link) |
+| A2 (medium): server and notification stayed on a stale Wi-Fi address | `CompanionService` registers a Wi-Fi/Ethernet `NetworkCallback` while listening; `Hub.networkChanged` keeps, rebinds (new address on screen and in the notification) or stops with the no-Wi-Fi status (`LanAddress.change`) | `LanAddressTest.networkChangeDecision`; the callback itself DEVICE VALIDATION REQUIRED (no Android SDK here) |
+| TV closed a healthy session with 4006 while state messages kept lastTx fresh | `hb` also after 30 s without hearing from the phone, repeated every 30 s while silent | unit (300 s with the screen changing every 20 s: stays open, ~10 hb; silent phone still closed at 90 s after 2-3 hb) |
+| Phone keys swallowed or turned into Backspace in TV text dialogs after a typed digit / Backspace | `UI.resetTyped()` (components.js) called by `app.remoteKey` before dispatch | e2e companion en + ar; checked failing without the call (RIGHT returned false, focus stayed) |
+| Phone-side `pair_locked` left "locked for 1 s" forever | the session passes the phone's `retry` (default 60 s); the link counts it down (`info().lockIn`) and offers a code again when it ends; not persisted as the TV's own lock | unit `companion-link` (retry 45 s and missing retry) |
+| T1: app.js guards and the real UI adapter untested, yet marked VERIFIED | e2e companion now drives them through the real app (see the operations row above) | e2e companion en + ar |
+| T2: e2e reused a stale bridge build | Gradle `:bridge-cli:installDist` runs on every e2e run (incremental) | e2e companion |
+| D1: resume vector had no TV `state` after auth | vector regenerated with `state` at TV c=2 (`res` c=3, `results` c=4); the ES5 test compares the session's output with every TV message directly | `VectorsTest` (file matches, phone engine replays it), `test/companion.test.js` |
+| D2 / D3: stale protocol doc status, conflicting X25519 cost, API 37 requirement stated twice differently | doc header / sections 9-11 updated (ES5 X25519 ~1.3 ms measured); README and `app/build.gradle.kts` both say AGP 9.4+ / Gradle 9.6+ (AGP 9.4 release notes) | docs |
+
+Runs after the review fixes (this container, desktop Chromium, not device evidence): `gradle :protocol:test
+--rerun-tasks` 90 tests, `:logic:test` 19, `:bridge-cli:test` 6, all pass (protocol and bridge-cli also passed 3
+more times in a row); `npm run test:all` 38 files, 238 tests, all pass; every suite in `test/e2e/README.md` except
+the perf / screenshot tools, en and ar where offered: 33 runs, exit 0 (companion ar first failed on the new
+typed-digit check, which pressed RIGHT at the keyboard's first key in a mirrored layout; the check now uses the
+language's forward arrow, and companion en + ar were rerun and pass). The Android app module (`Hub`,
+`CompanionService`) is not compiled here (no Android SDK): CI builds it.
+
+Noticed, not changed: `js/core/transfer.js` keeps reserved ids in an object literal with a `'__proto__'` key,
+which sets the prototype instead of adding a key; its check still refuses `__proto__` only because
+`RESERVED['__proto__']` is then truthy. The companion uses an array for the same list.

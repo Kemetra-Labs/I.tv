@@ -8,8 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import com.kemetralabs.itv.companion.R
 import com.kemetralabs.itv.companion.logic.Msg
 import com.kemetralabs.itv.companion.logic.Snapshot
@@ -26,6 +33,41 @@ class CompanionService : Service() {
             lastAddress = s.address
             getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(s.address))
         }
+    }
+
+    /**
+     * Watches Wi-Fi/Ethernet networks while listening: when the phone roams, gets a new DHCP lease or loses
+     * Wi-Fi, [Hub.networkChanged] rebinds to the new address (screen and notification follow) or stops the
+     * service, so it never advertises an address the TV cannot reach. DEVICE VALIDATION REQUIRED.
+     */
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun watchNetwork() {
+        if (netCallback != null) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val recheck = { hub.networkChanged { stopSelf() } }
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = recheck()
+            override fun onLost(network: Network) = recheck()
+            override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = recheck()
+        }
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+            .build()
+        try {
+            cm.registerNetworkCallback(request, cb, mainHandler)
+            netCallback = cb
+        } catch (e: RuntimeException) {
+            // SecurityException or too many callbacks: listening still works, it just will not follow changes.
+        }
+    }
+
+    private fun unwatchNetwork() {
+        val cb = netCallback ?: return
+        netCallback = null
+        try { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } catch (_: RuntimeException) { }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -46,11 +88,12 @@ class CompanionService : Service() {
             return START_NOT_STICKY
         }
         hub.observe(observer)
-        hub.start { ok -> if (!ok) stopSelf() }
+        hub.start { ok -> if (!ok) stopSelf() else watchNetwork() }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        unwatchNetwork()
         hub.unobserve(observer)
         hub.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)

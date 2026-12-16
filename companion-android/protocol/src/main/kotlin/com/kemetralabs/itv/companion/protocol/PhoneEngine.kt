@@ -135,7 +135,7 @@ class PhoneEngine(
     }
 
     private fun handshakeError(code: String, close: Int, extra: Map<String, Any?> = emptyMap()) {
-        link?.send(Wire.handshake("error", linkedMapOf<String, Any?>("code" to code) + extra))
+        try { link?.send(Wire.handshake("error", linkedMapOf<String, Any?>("code" to code) + extra)) } catch (_: Exception) { }
         closeWith(close, code)
     }
 
@@ -166,6 +166,9 @@ class PhoneEngine(
             if (e.c == 0L) onHandshake(e) else onAuthenticated(e)
         } catch (e: ProtocolException) {
             fail(e)
+        } catch (e: Exception) {
+            // A Link that failed to send (it must not, but a transport may throw): end this connection only.
+            closeWith(CloseCodes.INTERNAL, "send failed")
         }
     }
 
@@ -241,7 +244,13 @@ class PhoneEngine(
         phase = Phase.PAIRING
         lastStepAt = clock.now()
         listener.onPhase(phase, tvName)
-        sendCommit(0)
+        try {
+            sendCommit(0)
+        } catch (e: Exception) {
+            // The transport failed under us (peer gone): the attempt ends like a dropped connection.
+            closeWith(CloseCodes.INTERNAL, "send failed")
+            return CodeResult.NOT_WAITING
+        }
         return CodeResult.OK
     }
 
@@ -334,7 +343,12 @@ class PhoneEngine(
         if (phase != Phase.ACTIVE || link == null) return null
         if (t == "auth" || Schema.op(Dir.PHONE, t, payload) != null) return null
         if (!outbound.take(t)) return null
-        return try { sendAuth(t, payload) } catch (e: ProtocolException) { fail(e); null }
+        return try { sendAuth(t, payload) } catch (e: ProtocolException) { fail(e); null } catch (e: Exception) {
+            // Never let a transport failure escape to the caller's thread (on Android an uncaught exception on
+            // a background executor kills the app). The connection is ended; the reader reports it too.
+            closeWith(CloseCodes.INTERNAL, "send failed")
+            null
+        }
     }
 
     fun key(k: String) = op("key", mapOf("k" to k))

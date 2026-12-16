@@ -401,7 +401,7 @@
     });
     list.focused = true;
     list.setItems(opts.items, startIdx);
-    modal = { layer: layer, list: list, opts: opts };
+    modal = { layer: layer, list: list, opts: opts, kind: 'menu', tag: opts.tag || '' };
     layer.addEventListener('click', function (e) { if (e.target === layer) { close(); if (opts.onClose) opts.onClose(); } else list.click(e.target); });
     layer.addEventListener('mouseover', function (e) { if (pointer.recent() && e.target !== layer) { pointer.hovering = true; try { list.click(e.target); } finally { pointer.hovering = false; } } });
   }
@@ -448,7 +448,7 @@
         else close();
       }, 120);
     }
-    var self = { layer: layer, opts: { onClose: opts.onCancel }, key: function (k) {
+    var self = { layer: layer, kind: 'pin', opts: { onClose: opts.onCancel }, key: function (k) {
       if (/^D\d$/.test(k)) { add(k.charAt(1)); return true; }
       var d = k === 'RIGHT' ? 1 : k === 'LEFT' ? -1 : 0; // the pad reads 1–0 left to right in every language
       if (d) { at = U.clamp(at + d, 0, KEYS.length - 1); draw(); return true; }
@@ -555,7 +555,7 @@
   // so a stray extra OK press never confirms a destructive choice.
   function confirm(text, onYes, yesLabel, opts) {
     var t = ITV.i18n.t; opts = opts || {};
-    menu({ title: text, text: opts.text, focus: opts.safe ? 1 : 0,
+    menu({ title: text, text: opts.text, focus: opts.safe ? 1 : 0, tag: opts.tag,
       items: [{ label: yesLabel || t('common.yes'), value: 1 }, { label: opts.noLabel || t('common.cancel'), value: 0 }],
       onPick: function (it) { if (it.value) onYes(); else if (opts.onNo) opts.onNo(); }, onClose: opts.onNo });
   }
@@ -571,14 +571,24 @@
     return true; // modal swallows every key
   }
   function isOpen() { return !!modal; }
+  // What the open dialog is, for the phone companion (js/ui/companion-ui.js): kind 'menu' | 'pin' | 'prompt' | 'other',
+  // a menu's tag, and for a text prompt whether it holds a secret plus setText / submit / text / reopen.
+  function modalInfo() {
+    if (!modal) return null;
+    return { kind: modal.kind || 'other', tag: modal.tag || '', secret: !!modal.secret, setText: modal.setText, submit: modal.submit, text: modal.text, reopen: modal.reopen };
+  }
   // Desktop and USB keyboards: R G Y B also map to the colour keys, Space to play/pause and Backspace to Back. The last key
   // down is recorded before the app sees it (window capture runs first) so a text dialog can tell typing
   // from the remote. Remote colour keys (403-406) and Back (461, 10009) never count as typing.
   var typedKey = 0;
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('keydown', function (e) {
     var c = e.keyCode;
-    typedKey = !e.ctrlKey && !e.altKey && !e.metaKey && ((c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 8 || c === 32) ? c : 0;
+    // 190 (full stop) also types: a desktop keyboard's '.' in an address prompt is not the FF key.
+    typedKey = !e.ctrlKey && !e.altKey && !e.metaKey && ((c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 8 || c === 32 || c === 190) ? c : 0;
   }, true);
+  // A key that did not come from this keyboard (the phone companion's remote keys) is never typing: forget the
+  // last physical key so a text dialog handles it as navigation instead of dropping it or deleting a character.
+  function resetTyped() { typedKey = 0; }
 
   /* ---------------- On-screen keyboard ---------------- */
   var LAYOUTS = {
@@ -589,7 +599,9 @@
     // Round 10 transfer codes (Crockford base32): digits, the 22 letters a code body can hold (no l, o, u)
     // and the i of the 'ITV1' header (in the body an i reads as 1). test/transfer.test.js checks that
     // every character of a code is on this layout.
-    code: ['0123456789', 'abcdefghij', 'kmnpqrstvw', 'xyz']
+    code: ['0123456789', 'abcdefghij', 'kmnpqrstvw', 'xyz'],
+    // Phone companion: the phone's address (IPv4 and port), e.g. 192.168.1.20:8765.
+    ip: ['123', '456', '789', '.0:']
   };
   // opts: {layout, layouts: ['en', 'ar'] (the language key cycles them), caps: show a Caps key,
   //        done: label of a Done key (onDone), space: false to leave out Space}
@@ -694,7 +706,7 @@
     }
     function finish(txt) { if (!modal || modal.layer !== layer) return; detach(); close(); if (opts.onDone) opts.onDone(txt); }
     var kb = new Keyboard(kbEl, { layout: opts.layout || (ITV.i18n.current() === 'ar' ? 'ar' : 'en'), layouts: opts.layouts, caps: opts.caps,
-      maxLen: opts.maxLen, done: t('common.done'), onChange: show, onDone: finish, safeClear: !!opts.safeClear });
+      maxLen: opts.maxLen, done: t('common.done'), onChange: show, onDone: finish, safeClear: !!opts.safeClear, space: opts.space });
     kb.text = String(opts.value || '');
     show(kb.text);
     kb.focused = true; kb.render();
@@ -714,6 +726,12 @@
     document.addEventListener('keypress', onPress);
     if (opts.paste) document.addEventListener('paste', onPaste);
     modal = { layer: layer, opts: { onClose: function () { detach(); if (opts.onCancel) opts.onCancel(kb.text); } },
+      // Phone companion: kind, secret (opts.secret: a key or password), text from the phone, Done from the phone,
+      // and reopen(text) to bring the dialog back after the companion's own question replaced it for a moment.
+      kind: 'prompt', secret: !!opts.secret,
+      setText: function (s) { kb.text = opts.maxLen ? String(s).slice(0, opts.maxLen) : String(s); show(kb.text); },
+      submit: function () { finish(kb.text); }, text: function () { return kb.text; },
+      reopen: function (txt) { prompt(U.extend(U.extend({}, opts), { value: txt })); },
       typing: function () { kb.text = kb.text.slice(0, -1); show(kb.text); }, key: function (k) {
       if (k === 'GREEN') { finish(kb.text); return true; }
       kb.key(k);
@@ -739,5 +757,5 @@
   }
 
   ITV.ui = { playStatus: playStatus, Rows: Rows, Grid: Grid, VList: VList, Buttons: Buttons, Keyboard: Keyboard, menu: menu, confirm: confirm, pin: pin, prompt: prompt, pointer: pointer,
-    timeEntry: timeEntry, closeModal: close, modalKey: modalKey, modalOpen: isOpen, hdir: hdir, KB_LAYOUTS: LAYOUTS };
+    timeEntry: timeEntry, closeModal: close, modalKey: modalKey, resetTyped: resetTyped, modalOpen: isOpen, modalInfo: modalInfo, hdir: hdir, KB_LAYOUTS: LAYOUTS };
 })(this);

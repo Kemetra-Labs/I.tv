@@ -38,8 +38,8 @@ Options:
   --host ADDR        address to listen on (default 127.0.0.1)
   --port N           port (default 8765; 0 = any free port)
   --code NNNNNN      pairing code; without it the code is read from stdin (one line) when the TV asks to pair
-  --script FILE      operations, one per line (see below); "-" is not allowed (stdin carries the code)
-  --ops "A; B; ..."  operations inline, separated by ';'
+  --script FILE      operations, one per line, UTF-8 (see below); "-" is not allowed (stdin carries the code)
+  --ops "A; B; ..."  operations inline, separated by ';' (non-ASCII text needs a UTF-8 locale; prefer --script)
   --store FILE       keep pairings in FILE (JSON, contains tokens: test use only)
   --name NAME        phone name shown on the TV (default "Bridge CLI")
   --timeout SEC      give up after SEC seconds (default 120)
@@ -302,5 +302,9 @@ fun main(args: Array<String>) {
     }
     if (opt == null) { println(Usage.TEXT); return }
     val stdin = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
-    exitProcess(Bridge(opt, System.out) { stdin.readLine() }.run())
+    // JSON lines are always UTF-8, whatever the locale (JDK 18+ would otherwise use the native encoding and
+    // print Arabic titles as '?'). Command-line arguments are decoded by the JVM with the locale's charset:
+    // pass non-ASCII text with --script (read as UTF-8) or run under a UTF-8 locale (LANG=C.UTF-8).
+    val out = PrintStream(java.io.FileOutputStream(java.io.FileDescriptor.out), true, "UTF-8")
+    exitProcess(Bridge(opt, out) { stdin.readLine() }.run())
 }

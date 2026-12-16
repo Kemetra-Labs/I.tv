@@ -58,6 +58,13 @@ class LanAddressTest {
         assertTrue(!LanAddress.isPrivateIpv4("192.168.1.256")); assertTrue(!LanAddress.isPrivateIpv4("192.168.01"))
         assertEquals("192.168.1.20:8765", LanAddress.display("192.168.1.20", 8765))
     }
+
+    @Test fun networkChangeDecision() {
+        // Review finding A2: a server bound to an address that is gone must be rebound or stopped.
+        assertEquals(LanAddress.Change.KEEP, LanAddress.change("192.168.1.20", "192.168.1.20"))
+        assertEquals(LanAddress.Change.REBIND, LanAddress.change("192.168.1.20", "192.168.1.31"))
+        assertEquals(LanAddress.Change.LOST, LanAddress.change("192.168.1.20", null))
+    }
 }
 
 class PairCodecTest {

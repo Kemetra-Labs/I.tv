@@ -11,7 +11,8 @@ plugins {
 
 android {
     namespace = "com.kemetralabs.itv.companion"
-    // 36 is the highest API level AGP 8.13 supports (36.1). API 37 needs AGP 9.1+ and Gradle 9.1+; see README.
+    // 36 is the highest API level AGP 8.13 supports (36.1). API 37 needs AGP 9.4+ and Gradle 9.6+ (AGP 9.4 release
+    // notes: maximum API level 37, minimum Gradle 9.6.0; checked 2026-12-16); see README.
     compileSdk = 36
 
     defaultConfig {

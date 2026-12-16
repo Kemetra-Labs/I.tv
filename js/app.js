@@ -181,6 +181,8 @@
   // go(name, params): push a screen. Root destinations replace the stack (one level, like a TV app),
   // except overlays (Search from the Green key), which Back closes to return where you were.
   app.go = function (name, params) {
+    // Phone companion: while a phone operation runs, settings, setup and profile screens stay closed (do it on the TV).
+    if (app.companionActing && ITV.companion && ITV.companion.Ops.PROTECTED[name]) { app.companionRefused = 'screen'; app.toast(t('cp.onTv')); return; }
     // A Kids profile opens Settings only with the PIN (when one is set).
     if (name === 'settings' && app.isKids() && !(params && params.pinned) && app.lib.hasPin()) {
       app.requirePin(function () { app.go('settings', U.extend(U.extend({}, params || {}), { pinned: true })); });
@@ -988,6 +990,18 @@
     app.a11yPoke();
   }
 
+  // A logical key from the phone companion takes the same path as the remote (intro, screensaver, dispatch).
+  app.remoteKey = function (k) {
+    app.lastInput = Date.now();
+    // The last physical key may have been a digit or Backspace typed into a dialog; this key is not typing.
+    if (UI.resetTyped) UI.resetTyped();
+    if (app.intro && app.intro.key()) return true;
+    if (saverOn) { hideSaver(); return true; }
+    var handled = dispatch(k);
+    app.a11yPoke();
+    return handled;
+  };
+
   function dispatch(k) {
     if (UI.modalOpen()) return UI.modalKey(k);
     var cur = app.top();
@@ -1055,6 +1069,8 @@
   // requirePin(fn): runs fn at once without a PIN, or after the right PIN. One unlock lasts 5 minutes.
   var PIN_UNLOCK_MS = 5 * 60000, PIN_TRIES = 5, PIN_LOCK_MS = 60000;
   app.requirePin = function (fn) {
+    // Nothing behind the PIN is done for the phone companion: it answers pin_required and the TV shows no PIN dialog.
+    if (app.companionActing && app.lib.hasPin()) { app.companionRefused = 'pin'; return; }
     if (!app.lib.hasPin() || Date.now() - (app.pinOkAt || 0) < PIN_UNLOCK_MS) return fn();
     UI.pin({ title: t('pin.enter'), onEnter: function (code) {
       var now = Date.now();
@@ -1336,11 +1352,15 @@
     // Pointer clicks and hovers can move focus too (listeners added after the app's own, so they run after them).
     document.addEventListener('click', function () { app.a11yPoke(); });
     document.addEventListener('mouseover', function () { if (UI.pointer.recent()) app.a11yPoke(); });
+    // Phone companion (off by default): connects only while the app is in the foreground.
+    try { if (ITV.companionUI) ITV.companionUI.attach(app); } catch (e) { app.companion = null; }
     P.lifecycle(function () {
       app.engine.suspend();
       app.lib.flush();
       hz('flush');
+      if (app.companion) app.companion.suspend();
     }, function () {
+      if (app.companion) app.companion.resume();
       // Final review (F3): the 'online' event may have been missed while the app was hidden: resync.
       app.engine.setOnline(P.online());
       var cur = app.top();
@@ -1350,7 +1370,7 @@
       else if (cur && cur.resumed) cur.resumed();
       setTimeout(function () { checkReminders(); upkeep(); }, 3000);
     });
-    root.addEventListener('beforeunload', function () { app.lib.flush(); hz('flush'); });
+    root.addEventListener('beforeunload', function () { app.lib.flush(); hz('flush'); if (app.companion) app.companion.suspend(); });
     tickClock();
     setInterval(checkReminders, 20000);
     setInterval(checkIdle, 30000);

@@ -37,6 +37,12 @@ object Limits {
     const val IDLE_MS = 90_000L
     const val HEARTBEAT_MS = 30_000L
     const val WS_PING_MS = 30_000L
+    /** Phone WebSocket server: the whole HTTP upgrade request must arrive within this time of accept. */
+    const val WS_HEAD_MS = 5_000L
+    /** Once a close starts (either side, or the reader ends), the socket is closed at most this much later. */
+    const val WS_CLOSE_MS = 2_000L
+    /** Longest a single frame write may block (a peer that stops reading is cut off). */
+    const val WS_WRITE_MS = 10_000L
     /** Phone: a code that failed is refused for this long (it may have leaked digits, see the protocol doc). */
     const val FAILED_CODE_MEMORY_MS = 600_000L
 }

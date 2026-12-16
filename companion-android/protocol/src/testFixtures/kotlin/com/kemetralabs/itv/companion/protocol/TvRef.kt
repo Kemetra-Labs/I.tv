@@ -109,7 +109,8 @@ class TvRef(
             return listOf(auth("res", linkedMapOf("to" to e.c, "ok" to false, "code" to if (err == ErrorCodes.UNKNOWN_OP) err else ErrorCodes.BAD_REQUEST)))
         }
         return when (e.t) {
-            "hb" -> listOf(auth("hb", emptyMap()))
+            // The phone's hb only ever answers the TV's; answering it again would ping-pong forever.
+            "hb" -> emptyList()
             "get" -> listOf(auth("state", linkedMapOf("screen" to "home", "field" to "none", "playing" to "", "kids" to false)))
             "search" -> listOf(auth("res", linkedMapOf("to" to e.c, "ok" to true)),
                 auth("results", linkedMapOf("q" to e.payload["q"], "items" to searchItems)))
@@ -125,7 +126,9 @@ class RecLink : Link {
     val sent = ArrayList<String>()
     var closedWith: Int? = null
     var reason: String? = null
-    override fun send(text: String) { sent.add(text) }
+    /** When set, [send] throws it (a socket that failed under the engine: broken pipe, reset). */
+    var failSends: Exception? = null
+    override fun send(text: String) { failSends?.let { throw it }; sent.add(text) }
     override fun close(code: Int, reason: String) { if (closedWith == null) { closedWith = code; this.reason = reason } }
     fun drain(): List<String> { val l = ArrayList(sent); sent.clear(); return l }
 }

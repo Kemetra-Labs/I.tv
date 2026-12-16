@@ -38,6 +38,14 @@ interface WsHandler {
  * (1003), unmasked client frames, RSV bits, unknown opcodes, fragmented or oversized control frames,
  * non-minimal lengths (1002), messages over [maxMessage] bytes (1009), invalid UTF-8 (1007).
  * Server frames are never masked. At most [maxSockets] sockets are open at once; more are dropped at once.
+ *
+ * Deadlines (a peer on the LAN is untrusted and may never log in, send slowly or stop reading):
+ * - the HTTP request head must arrive, and the 101 reply be written, within [headMs] of accept (no slow-drip);
+ * - once either side starts closing, the socket is closed at most [closeMs] later, whatever the peer sends;
+ * - one frame write may take at most [writeMs]; a peer that stops reading is cut off;
+ * - at most [maxQueuedBytes] may wait to be written; past that the peer is cut off.
+ * Callers never write to the socket: [WsConnection.send] and [WsConnection.close] only queue a frame for the
+ * connection's writer thread, so they never block (the engine calls them while holding its lock).
  */
 class WsServer(
     private val bind: InetAddress,
@@ -48,12 +56,18 @@ class WsServer(
     private val idleMs: Long = Limits.IDLE_MS + 15_000,
     private val pingMs: Long = Limits.WS_PING_MS,
     private val maxSockets: Int = 2,
+    private val headMs: Long = Limits.WS_HEAD_MS,
+    private val closeMs: Long = Limits.WS_CLOSE_MS,
+    private val writeMs: Long = Limits.WS_WRITE_MS,
+    private val maxQueuedBytes: Int = 4 * maxMessage + 4096,
 ) {
     private var server: ServerSocket? = null
     private val open = AtomicInteger(0)
     private val running = AtomicBoolean(false)
     private val conns = java.util.concurrent.ConcurrentHashMap.newKeySet<WsConnection>()
-    private var pinger: ScheduledExecutorService? = null
+    /** Every accepted socket and the time (ms, monotonic) by which its handshake must be done (MAX_VALUE after). */
+    private val sockets = java.util.concurrent.ConcurrentHashMap<Socket, Long>()
+    private var timer: ScheduledExecutorService? = null
 
     val localPort: Int get() = server?.localPort ?: -1
 
@@ -67,30 +81,60 @@ class WsServer(
         val t = Thread({ acceptLoop(ss) }, "itv-ws-accept")
         t.isDaemon = true
         t.start()
-        if (pingMs > 0) {
-            pinger = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "itv-ws-ping").also { it.isDaemon = true } }
-                .also { it.scheduleWithFixedDelay({ conns.forEach { c -> c.ping() } }, pingMs, pingMs, TimeUnit.MILLISECONDS) }
-        }
+        val tm = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "itv-ws-timer").also { it.isDaemon = true } }
+        val step = minOf(250L, maxOf(10L, minOf(headMs, closeMs, writeMs) / 4))
+        tm.scheduleWithFixedDelay({ watchdog() }, step, step, TimeUnit.MILLISECONDS)
+        if (pingMs > 0) tm.scheduleWithFixedDelay({ conns.forEach { c -> c.ping() } }, pingMs, pingMs, TimeUnit.MILLISECONDS)
+        timer = tm
+    }
+
+    /**
+     * Stops listening at once (the ServerSocket is closed before anything else), sends every connection a
+     * close frame and closes all remaining sockets after [closeMs]. Never blocks on a peer.
+     */
+    /** Closes the listening socket only (no new connections); open connections stay until [stop]. */
+    @Synchronized fun stopListening() {
+        try { server?.close() } catch (_: IOException) { }
     }
 
     @Synchronized fun stop() {
         if (!running.getAndSet(false)) return
         try { server?.close() } catch (_: IOException) { }
         server = null
-        pinger?.shutdownNow(); pinger = null
+        // Sockets still in the HTTP handshake have no WebSocket to close politely.
+        for ((s, deadline) in sockets) if (deadline != Long.MAX_VALUE) closeQuietly(s)
         conns.forEach { it.close(CloseCodes.GOING_AWAY, "server stopping") }
+        val tm = timer ?: return
+        timer = null
+        try {
+            tm.schedule({ sockets.keys.forEach { closeQuietly(it) }; tm.shutdownNow() }, closeMs, TimeUnit.MILLISECONDS)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            sockets.keys.forEach { closeQuietly(it) }
+        }
+    }
+
+    /** Enforces the handshake, close and write deadlines (runs on the timer thread). */
+    private fun watchdog() {
+        val now = nowMs()
+        for ((s, deadline) in sockets) if (now > deadline) closeQuietly(s)
+        conns.forEach { it.enforce(now) }
     }
 
     private fun acceptLoop(ss: ServerSocket) {
         while (running.get()) {
             val s = try { ss.accept() } catch (e: IOException) { break }
-            if (open.incrementAndGet() > maxSockets) {
+            if (open.incrementAndGet() > maxSockets || !running.get()) {
                 open.decrementAndGet()
-                try { s.close() } catch (_: IOException) { }
+                closeQuietly(s)
                 continue
             }
+            sockets[s] = nowMs() + headMs
             val t = Thread({
-                try { serve(s) } finally { open.decrementAndGet(); try { s.close() } catch (_: IOException) { } }
+                try { serve(s) } catch (_: Exception) { } finally {
+                    sockets.remove(s)
+                    closeQuietly(s)
+                    open.decrementAndGet()
+                }
             }, "itv-ws-conn")
             t.isDaemon = true
             t.start()
@@ -99,26 +143,29 @@ class WsServer(
 
     private fun serve(s: Socket) {
         s.tcpNoDelay = true
-        s.soTimeout = 5_000
+        s.soTimeout = minOf(headMs, Int.MAX_VALUE.toLong()).toInt()
         val input = BufferedInputStream(s.getInputStream())
         val out = s.getOutputStream()
         val req = try { readRequest(input) } catch (e: IOException) { return }
         val reply = Handshake.respond(req, path)
         out.write(reply.response.toByteArray(Charsets.ISO_8859_1))
         out.flush()
-        if (!reply.ok) return
+        if (!reply.ok || !running.get()) return
         s.soTimeout = idleMs.toInt()
-        val conn = WsConnection(s, DataInputStream(input), out, maxMessage)
+        val conn = WsConnection(s, DataInputStream(input), out, maxMessage, closeMs, writeMs, maxQueuedBytes)
+        sockets[s] = Long.MAX_VALUE // handshake done: the connection's own deadlines apply from here
         conns.add(conn)
         try {
+            if (!running.get()) conn.close(CloseCodes.GOING_AWAY, "server stopping")
             handler.onOpen(conn)
             conn.readLoop(handler)
         } finally {
             conns.remove(conn)
+            conn.awaitWriter(closeMs + 500)
         }
     }
 
-    /** Reads the request head (up to 8 KiB, 64 lines). */
+    /** Reads the request head (up to 8 KiB, 64 lines). The [headMs] deadline is enforced by the watchdog. */
     private fun readRequest(input: InputStream): List<String> {
         val lines = ArrayList<String>()
         val line = StringBuilder()
@@ -135,6 +182,11 @@ class WsServer(
                 if (lines.size > 64) throw IOException("too many header lines")
             } else line.append(b.toChar())
         }
+    }
+
+    internal companion object {
+        fun nowMs(): Long = System.nanoTime() / 1_000_000
+        fun closeQuietly(s: Socket) { try { s.close() } catch (_: IOException) { } }
     }
 }
 
@@ -185,17 +237,33 @@ object Handshake {
     }
 }
 
-/** One accepted WebSocket. [send] and [close] are thread-safe. Implements the protocol's [Link]. */
+/**
+ * One accepted WebSocket. [send], [close] and [ping] are thread-safe and never block: they queue the frame for
+ * this connection's writer thread. Implements the protocol's [Link].
+ */
 class WsConnection internal constructor(
     private val socket: Socket,
     private val input: DataInputStream,
     private val out: OutputStream,
     private val maxMessage: Int,
+    private val closeMs: Long = Limits.WS_CLOSE_MS,
+    private val writeMs: Long = Limits.WS_WRITE_MS,
+    private val maxQueuedBytes: Int = 4 * maxMessage + 4096,
 ) : Link {
     private val closing = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
-    private var closeCode = CloseCodes.GOING_AWAY
-    private var closeReason = ""
+    @Volatile private var closeCode = CloseCodes.GOING_AWAY
+    @Volatile private var closeReason = ""
+
+    // Outbound queue, drained by [writer]. END makes the writer close the socket after what is queued.
+    private val queue = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
+    private val queued = java.util.concurrent.atomic.AtomicLong(0)
+    private val ended = AtomicBoolean(false)
+    /** When the close handshake (or the end of the reader) started; the socket is closed [closeMs] later. */
+    @Volatile private var endingAt = 0L
+    /** When the write in progress started (0 when the writer is idle). */
+    @Volatile private var writingSince = 0L
+    private val writer = Thread({ writeLoop() }, "itv-ws-write").also { it.isDaemon = true; it.start() }
 
     val remote: String get() = socket.inetAddress?.hostAddress ?: "?"
 
@@ -203,47 +271,84 @@ class WsConnection internal constructor(
         if (closing.get()) return
         val data = text.toByteArray(Charsets.UTF_8)
         require(data.size <= maxMessage) { "message too big" }
-        writeFrame(0x1, data)
+        enqueue(frame(0x1, data))
     }
 
-    fun ping() { if (!closing.get()) try { writeFrame(0x9, ByteArray(0)) } catch (_: IOException) { } }
+    /** Keep-alive ping; skipped while earlier frames still wait to be written. */
+    fun ping() { if (!closing.get() && queued.get() == 0L) enqueue(frame(0x9, ByteArray(0))) }
 
-    /** Starts the close handshake: sends a close frame; the reader ends the socket on the reply or timeout. */
+    /** Starts the close handshake: queues a close frame; the socket ends on the peer's reply or after [closeMs]. */
     override fun close(code: Int, reason: String) {
         if (!closing.compareAndSet(false, true)) return
         closeCode = code; closeReason = reason
+        markEnding()
         val r = reason.toByteArray(Charsets.UTF_8).let { if (it.size > 123) it.copyOf(123) else it }
         val payload = ByteArray(2 + r.size)
         payload[0] = (code shr 8).toByte(); payload[1] = code.toByte()
         System.arraycopy(r, 0, payload, 2, r.size)
+        enqueue(frame(0x8, payload))
+    }
+
+    /** Closes the socket now, without a close handshake (deadline missed, queue overflow, write failure). */
+    internal fun abort() {
+        markEnding()
+        WsServer.closeQuietly(socket)
+        if (ended.compareAndSet(false, true)) queue.offer(END)
+    }
+
+    /** Called by the server's watchdog: enforces the write and close deadlines. */
+    internal fun enforce(now: Long) {
+        val w = writingSince
+        if (w != 0L && now - w > writeMs) abort()
+        val e = endingAt
+        if (e != 0L && now - e > closeMs) abort()
+    }
+
+    internal fun awaitWriter(ms: Long) { try { writer.join(ms) } catch (_: InterruptedException) { Thread.currentThread().interrupt() } }
+
+    private fun markEnding() { if (endingAt == 0L) endingAt = maxOf(1L, WsServer.nowMs()) }
+
+    /** The reader is done: write what is queued (e.g. the close echo), then close the socket. */
+    private fun finish() {
+        markEnding()
+        if (ended.compareAndSet(false, true)) queue.offer(END)
+    }
+
+    private fun enqueue(f: ByteArray) {
+        if (ended.get()) return
+        if (queued.addAndGet(f.size.toLong()) > maxQueuedBytes) { abort(); return }
+        queue.offer(f)
+    }
+
+    private fun writeLoop() {
         try {
-            writeFrameRaw(0x8, payload)
-            socket.soTimeout = 2_000
+            while (true) {
+                val f = queue.take()
+                if (f === END) break
+                writingSince = maxOf(1L, WsServer.nowMs())
+                out.write(f)
+                out.flush()
+                writingSince = 0L
+                queued.addAndGet(-f.size.toLong())
+            }
         } catch (_: IOException) {
-            shutdown()
+        } catch (_: InterruptedException) {
+        } finally {
+            writingSince = 0L
+            WsServer.closeQuietly(socket)
         }
     }
 
-    private fun shutdown() { try { socket.close() } catch (_: IOException) { } }
-
-    private fun writeFrame(opcode: Int, data: ByteArray) {
-        if (closing.get()) return
-        writeFrameRaw(opcode, data)
-    }
-
-    private fun writeFrameRaw(opcode: Int, data: ByteArray) {
-        val head = ByteArrayOutputStream(10)
-        head.write(0x80 or opcode)
+    private fun frame(opcode: Int, data: ByteArray): ByteArray {
+        val f = ByteArrayOutputStream(data.size + 10)
+        f.write(0x80 or opcode)
         when {
-            data.size < 126 -> head.write(data.size)
-            data.size <= 0xffff -> { head.write(126); head.write(data.size shr 8); head.write(data.size and 0xff) }
-            else -> { head.write(127); for (i in 7 downTo 0) head.write(((data.size.toLong() shr (8 * i)) and 0xff).toInt()) }
+            data.size < 126 -> f.write(data.size)
+            data.size <= 0xffff -> { f.write(126); f.write(data.size shr 8); f.write(data.size and 0xff) }
+            else -> { f.write(127); for (i in 7 downTo 0) f.write(((data.size.toLong() shr (8 * i)) and 0xff).toInt()) }
         }
-        synchronized(out) {
-            out.write(head.toByteArray())
-            out.write(data)
-            out.flush()
-        }
+        f.write(data)
+        return f.toByteArray()
     }
 
     private class Fail(val code: Int, msg: String) : Exception(msg)
@@ -263,12 +368,13 @@ class WsConnection internal constructor(
         } catch (e: IOException) {
             if (closing.get()) { code = closeCode; reason = closeReason } else { code = 1006; reason = "connection lost" }
         } finally {
-            shutdown()
+            finish()
             if (closed.compareAndSet(false, true)) handler.onClose(this, code, reason)
         }
     }
 
     private fun drainClose() {
+        // Bounded by the close deadline: the watchdog closes the socket [closeMs] after the close started.
         try { socket.soTimeout = 1_000; while (true) { val h = input.read(); if (h < 0) break } } catch (_: IOException) { }
     }
 
@@ -310,7 +416,9 @@ class WsConnection internal constructor(
             for (i in data.indices) data[i] = (data[i].toInt() xor mask[i and 3].toInt()).toByte()
             when (opcode) {
                 0x8 -> { onCloseFrame(data); return }
-                0x9 -> if (!closing.get()) writeFrame(0xA, data)
+                // Pong only when nothing waits to be written: a peer that floods pings and never reads gets
+                // no growing backlog (RFC 6455 5.5.3 allows answering only the most recent ping).
+                0x9 -> if (!closing.get() && queued.get() == 0L) enqueue(frame(0xA, data))
                 0xA -> {}
                 else -> {
                     message.write(data)
@@ -338,10 +446,13 @@ class WsConnection internal constructor(
         if (!closing.get()) {
             closeCode = code; closeReason = reason
             closing.set(true)
+            markEnding()
             val echo = if (data.size >= 2) data.copyOf(2) else ByteArray(0)
-            try { writeFrameRaw(0x8, echo) } catch (_: IOException) { }
+            enqueue(frame(0x8, echo))
         }
     }
+
+    private companion object { val END = ByteArray(0) }
 
     private fun decodeUtf8(b: ByteArray): String = try {
         Charsets.UTF_8.newDecoder()

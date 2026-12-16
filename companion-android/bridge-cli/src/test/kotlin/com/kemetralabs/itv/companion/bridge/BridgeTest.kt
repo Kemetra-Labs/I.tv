@@ -59,13 +59,15 @@ class BridgeTest {
     private class Tv(val ref: TvRef, port: Int) : WebSocket.Listener {
         val closed = CompletableFuture<Int>()
         private val buf = StringBuilder()
+        // One sender thread keeps the TV's answers in order (see LoopbackTest).
+        private val sender = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r).also { it.isDaemon = true } }
         val ws: WebSocket = HttpClient.newHttpClient().newWebSocketBuilder()
             .buildAsync(URI.create("ws://127.0.0.1:$port${Limits.PATH}"), this).get(5, TimeUnit.SECONDS)
         init { send(ref.start()) }
         @Synchronized fun send(t: String) { ws.sendText(t, true).get(5, TimeUnit.SECONDS) }
         override fun onText(webSocket: WebSocket, data: CharSequence, last: Boolean): CompletionStage<*>? {
             buf.append(data)
-            if (last) { val m = buf.toString(); buf.setLength(0); val r = ref.onText(m); Thread { r.forEach { try { send(it) } catch (_: Exception) { } } }.start() }
+            if (last) { val m = buf.toString(); buf.setLength(0); val r = ref.onText(m); sender.execute { r.forEach { try { send(it) } catch (_: Exception) { } } } }
             webSocket.request(1); return null
         }
         override fun onClose(webSocket: WebSocket, statusCode: Int, reason: String): CompletionStage<*>? { closed.complete(statusCode); return null }
