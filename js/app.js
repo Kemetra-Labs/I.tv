@@ -29,6 +29,7 @@
     liveContext: null  // channel list the player zaps through
   };
   ITV.app = app;
+  if (ITV.posterDoor) ITV.posterDoor.init(app); // "the poster opens the door" (js/ui/poster-door.js)
 
   // Health Center recorder (js/core/health.js). Diagnostics must never break the app: every call goes
   // through hz(), which does nothing without a recorder and swallows any error.
@@ -232,6 +233,8 @@
   // go(name, params): push a screen. Root destinations replace the stack (one level, like a TV app),
   // except overlays (Search from the Green key), which Back closes to return where you were.
   app.go = function (name, params) {
+    // A running poster-door flight never survives a navigation it did not start.
+    if (ITV.posterDoor) { ITV.posterDoor.cancel(); if (name !== 'detail') ITV.posterDoor.clearPending(); }
     // Phone companion: while a phone operation runs, settings, setup and profile screens stay closed (do it on the TV).
     if (app.companionActing && ITV.companion && ITV.companion.Ops.PROTECTED[name]) { app.companionRefused = 'screen'; app.toast(t('cp.onTv')); return; }
     // A Kids profile opens Settings only with the PIN (when one is set).
@@ -256,16 +259,22 @@
     app.stack.push(s);
     if (prev && prev !== s) { prev.el.className = prev.el.className.replace(/ ?\bhidden\b/g, '') + ' hidden'; if (prev.leave) prev.leave(name); }
     show(s, params, false);
+    // The detail page is entered and focused already; the poster flies over it.
+    if (ITV.posterDoor) ITV.posterDoor.afterGo(prev, s, params);
   };
 
   app.back = function () {
     if (UI.modalOpen()) { UI.closeModal(); return; }
     var cur = app.top();
     if (app.stack.length > 1) {
+      var dest = app.stack[app.stack.length - 2];
+      if (ITV.posterDoor) ITV.posterDoor.beforeBack(cur, dest);
       app.stack.pop();
       cur.el.className += ' hidden';
       if (cur.leave) cur.leave(app.top().name);
       show(app.top(), app.top().params, true);
+      // Focus is restored already; the poster flies back to its card over it.
+      if (ITV.posterDoor) ITV.posterDoor.afterBack(cur, dest);
       return;
     }
     if (cur && cur.name !== 'home' && app.catalog.count()) { app.go('home'); return; }
@@ -394,7 +403,7 @@
       if (opts && opts.direct && item.url) return app.play(item, opts);
       // Xtream episodes only exist once the series info is loaded; the detail page loads it and
       // (for Continue Watching) then starts the episode.
-      if (series) return app.go('detail', { item: series, episodeId: item.id, autoplay: !!(opts && opts.direct && !item.url), askResume: !!(opts && opts.askResume) });
+      if (series) { if (ITV.posterDoor) ITV.posterDoor.capture(item, opts); return app.go('detail', { item: series, episodeId: item.id, autoplay: !!(opts && opts.direct && !item.url), askResume: !!(opts && opts.askResume) }); }
     }
     if (item.unavailable) { app.toast(t('detail.unavailable')); return; }
     if (item.kind === 'live') return app.play(item, opts);
@@ -404,6 +413,7 @@
     // version: Continue Watching (direct, the copy with the resume point), lists kept by id (favorites,
     // My List, history, the viewer's collections; opts.exact) and grids filtered by resolution (exact).
     var exact = opts && (opts.exact || opts.direct);
+    if (ITV.posterDoor) ITV.posterDoor.capture(item, opts);
     app.go('detail', { item: exact ? item : app.versionFor(item) });
   };
 
@@ -1264,6 +1274,9 @@
     return true;
   };
   function dispatch(k) {
+    // Mid-flight keys act at once underneath: the overlay is removed first,
+    // then this same key is handled normally below (Back seeds the reversal).
+    if (ITV.posterDoor) ITV.posterDoor.key(k);
     if (UI.modalOpen()) {
       // INFO already owns the programme card (Live TV, guide, live player):
       // pressing it again while that card is open asks what else can be done here.
@@ -1294,6 +1307,7 @@
   app.dispatch = dispatch;
 
   function onClick(e) {
+    if (ITV.posterDoor) ITV.posterDoor.cancel();
     var tgt = e.target;
     if (UI.modalOpen()) return;
     var rail = $('rail');
@@ -1316,6 +1330,7 @@
   var overAt = { x: -1, y: -1 };
   function onOver(e) {
     if (!UI.pointer.recent() || UI.modalOpen()) return;
+    if (ITV.posterDoor) ITV.posterDoor.cancel();
     if (e.clientX === overAt.x && e.clientY === overAt.y) return;
     overAt.x = e.clientX; overAt.y = e.clientY;
     var tgt = e.target, rail = $('rail'), n = tgt;
@@ -1337,7 +1352,7 @@
     try { cur.click(tgt); } finally { UI.pointer.hovering = false; }
   }
 
-  function onWheel(e) { var n = Date.now(); if (n - lastWheel < 150) return; lastWheel = n; dispatch(e.deltaY > 0 ? 'DOWN' : 'UP'); app.a11yPoke(); }
+  function onWheel(e) { if (ITV.posterDoor) ITV.posterDoor.cancel(); var n = Date.now(); if (n - lastWheel < 150) return; lastWheel = n; dispatch(e.deltaY > 0 ? 'DOWN' : 'UP'); app.a11yPoke(); }
 
   /* ---------------- parental PIN ---------------- */
   // requirePin(fn): runs fn at once without a PIN, or after the right PIN. One unlock lasts 5 minutes.
@@ -1663,6 +1678,7 @@
     // Phone companion (off by default): connects only while the app is in the foreground.
     try { if (ITV.companionUI) ITV.companionUI.attach(app); } catch (e) { app.companion = null; }
     P.lifecycle(function () {
+      if (ITV.posterDoor) ITV.posterDoor.cancel();
       app.engine.suspend();
       app.lib.flush();
       hz('flush');
