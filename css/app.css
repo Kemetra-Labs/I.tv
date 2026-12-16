@@ -1015,3 +1015,48 @@ html .osd-pause-times[dir=auto] { text-align: center; }
 .theme-contrast .scr-player.cinema .osd-src, .theme-contrast .scr-player.cinema .osd-status,
 .theme-contrast .scr-player.cinema .osd-times, .theme-contrast .scr-player.cinema .osd-buttons .btn:not(.focused),
 .theme-contrast .scr-player.cinema .osd-hints { opacity: .85; }
+
+/* ---------- live Home background (Settings > Playback; js/core/homebg.js) ---------- */
+/* The last channel plays on the one shared video surface (z-index 0) behind Home: the screen
+   itself goes transparent under two scrims (from the reading side and from the bottom), the
+   hero artwork steps aside, and the rows / hints keep dark ground so text stays readable.
+   Gradients only, no filters or blur (old TV GPUs). */
+.scr-home.live-bg {
+  background: linear-gradient(90deg, rgba(0,0,0,.86) 0%, rgba(0,0,0,.52) 38%, rgba(0,0,0,.10) 68%, rgba(0,0,0,.04) 100%),
+    linear-gradient(0deg, rgba(0,0,0,.92) 0%, rgba(0,0,0,.62) 30%, rgba(0,0,0,.08) 58%, rgba(0,0,0,0) 75%);
+}
+[dir=rtl] .scr-home.live-bg {
+  background: linear-gradient(270deg, rgba(0,0,0,.86) 0%, rgba(0,0,0,.52) 38%, rgba(0,0,0,.10) 68%, rgba(0,0,0,.04) 100%),
+    linear-gradient(0deg, rgba(0,0,0,.92) 0%, rgba(0,0,0,.62) 30%, rgba(0,0,0,.08) 58%, rgba(0,0,0,0) 75%);
+}
+.scr-home.live-bg .hero-bg { opacity: 0; }
+.scr-home.live-bg .hero-shade { background: linear-gradient(0deg, rgba(0,0,0,.55) 0%, rgba(0,0,0,0) 45%); }
+.scr-home.live-bg .row-title, .scr-home.live-bg .card-title, .scr-home.live-bg .card-sub { text-shadow: 0 1px 4px #000; }
+.scr-home.live-bg .hints { background: rgba(0,0,0,.78); }
+.scr-home.live-bg .hints:before { background: linear-gradient(0deg, rgba(0,0,0,.78), rgba(0,0,0,0)); }
+.home-live-badge { position: absolute; top: 36px; right: 90px; z-index: 4; padding: 10px 24px; border-radius: 26px;
+  background: rgba(18,20,25,.82); border: 1px solid #2c303a; color: #eef1f6; font-size: 24px; white-space: nowrap;
+  max-width: 900px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.home-live-badge:before { content: ''; display: inline-block; width: 14px; height: 14px; border-radius: 7px;
+  background: #e5383b; margin-right: 12px; vertical-align: 1px; }
+[dir=rtl] .home-live-badge { right: auto; left: 90px; }
+[dir=rtl] .home-live-badge:before { margin-right: 0; margin-left: 12px; }
+/* Midnight keeps its tint in the scrims; High contrast keeps a strong shade so its ratios hold. */
+.theme-midnight .scr-home.live-bg {
+  background: linear-gradient(90deg, rgba(11,18,32,.88) 0%, rgba(11,18,32,.55) 38%, rgba(11,18,32,.12) 68%, rgba(11,18,32,.05) 100%),
+    linear-gradient(0deg, rgba(11,18,32,.94) 0%, rgba(11,18,32,.65) 30%, rgba(11,18,32,.10) 58%, rgba(11,18,32,0) 75%);
+}
+[dir=rtl] .theme-midnight .scr-home.live-bg {
+  background: linear-gradient(270deg, rgba(11,18,32,.88) 0%, rgba(11,18,32,.55) 38%, rgba(11,18,32,.12) 68%, rgba(11,18,32,.05) 100%),
+    linear-gradient(0deg, rgba(11,18,32,.94) 0%, rgba(11,18,32,.65) 30%, rgba(11,18,32,.10) 58%, rgba(11,18,32,0) 75%);
+}
+.theme-midnight .scr-home.live-bg .hints { background: rgba(11,18,32,.82); }
+.theme-contrast .scr-home.live-bg {
+  background: linear-gradient(90deg, rgba(0,0,0,.95) 0%, rgba(0,0,0,.78) 42%, rgba(0,0,0,.35) 72%, rgba(0,0,0,.18) 100%),
+    linear-gradient(0deg, rgba(0,0,0,.97) 0%, rgba(0,0,0,.85) 34%, rgba(0,0,0,.30) 62%, rgba(0,0,0,.12) 80%);
+}
+[dir=rtl] .theme-contrast .scr-home.live-bg {
+  background: linear-gradient(270deg, rgba(0,0,0,.95) 0%, rgba(0,0,0,.78) 42%, rgba(0,0,0,.35) 72%, rgba(0,0,0,.18) 100%),
+    linear-gradient(0deg, rgba(0,0,0,.97) 0%, rgba(0,0,0,.85) 34%, rgba(0,0,0,.30) 62%, rgba(0,0,0,.12) 80%);
+}
+.theme-contrast .home-live-badge { background: #000; border-color: #fff; color: #fff; }

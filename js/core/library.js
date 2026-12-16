@@ -18,6 +18,10 @@
   var DEFAULT_PREFS = {
     lang: '', audioLang: '', subLang: '', subtitles: 'auto', autoNext: true, autoNextSec: 10, preview: true,
     refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home', pinHash: '', homeHidden: '',
+    // Live Home background (js/core/homebg.js): the last channel keeps playing behind Home.
+    // Off by default: Home is the first screen, and a stream there spends the subscription's
+    // one connection (with sound) before the viewer asked for anything.
+    homeLiveBg: false,
     textSize: 'normal', saverMin: 10, stillHours: 4, tipsSeen: false,
     // EXPERIMENTAL voice search (Settings > Experimental): off by default, and the Search voice key
     // appears only where the engine offers speech recognition (js/core/voice.js).

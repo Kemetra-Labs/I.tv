@@ -377,10 +377,23 @@
         }
         previewing = null;
         var cur = chList.current();
-        if (isBack && app.engine.item && cur && app.engine.item.id === cur.id && app.lib.pref('preview')) {
-          // Came back from full screen on this channel: keep it playing in the preview box.
+        if (app.engine.item && cur && app.engine.item.id === cur.id && app.engine.state !== 'idle' && app.engine.state !== 'error' && app.lib.pref('preview')) {
+          // Already playing this channel (full screen, or the Home background): keep the same
+          // stream in the preview box, with no reload and no second provider connection.
           previewing = cur; app.engine.setRect(ITV.i18n.rtl() ? PREVIEW_RTL : PREVIEW_LTR); frame.className = 'live-preview active';
-        } else if (zone === 'channels') schedulePreview(cur);
+        } else if (!app.lib.pref('preview') && app.engine.item && app.engine.item.kind === 'live' && app.engine.state !== 'idle') {
+          app.engine.stop(); // handed over from Home, but preview is off: nothing plays behind the list
+          frameMsg.textContent = t('live.previewOff');
+        } else if (zone === 'channels') {
+          // A different channel is still playing full-frame behind this screen (the Home
+          // background): shrink it into the preview box at once; the preview replaces it
+          // through the same engine when the focus settles.
+          if (app.engine.item && app.engine.item.kind === 'live' && app.engine.state !== 'idle' && app.engine.state !== 'error') {
+            previewing = app.engine.item;
+            app.engine.setRect(ITV.i18n.rtl() ? PREVIEW_RTL : PREVIEW_LTR); frame.className = 'live-preview active';
+          }
+          schedulePreview(cur);
+        }
         // Now titles and progress bars stay current while the list is on screen.
         clearInterval(rowTick); rowTick = setInterval(function () { if (app.top() === screen) chList.render(); }, 60000);
       },
@@ -388,7 +401,11 @@
         clearInterval(rowTick); rowTick = null;
         clearTimeout(previewTimer); clearTimeout(fillTimer); fillTimer = null;
         var c = catList.current(); if (c) app.store.set('liveCat', c.id);
-        if (next !== 'player') stopPreview(); else frame.className = 'live-preview';
+        if (next === 'player') frame.className = 'live-preview';
+        else if (next === 'home' && previewing && app.homeBgWanted() && !app.isBlocked(previewing)) {
+          // The same stream keeps playing behind Home (one engine, no new connection).
+          clearTimeout(previewTimer); previewing = null; frame.className = 'live-preview';
+        } else stopPreview();
       },
       resumed: function () { previewing = null; if (zone === 'channels') schedulePreview(chList.current()); },
       // "Still watching?" went unanswered: stop the preview; focusing a channel starts it again.

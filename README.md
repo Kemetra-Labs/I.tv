@@ -26,6 +26,9 @@ real TVs, and [docs/LEDGER.md](docs/LEDGER.md) gives the status of each capabili
   recently watched channels, Sports on now, favorites, suggestions, recently added titles (only when the
   provider sends dates), your collections, recommended genres and Sports / News / Kids rows built from your
   provider's categories. A spotlight above the rows (Up from the first row) features a few titles.
+  Optionally (Settings > Playback > Live channel on Home screen, off by default) the last channel keeps
+  playing, with sound, behind Home while you browse; it uses the same one connection as watching and
+  stops when you leave Home.
 - **Live TV:** categories, channel list with what's on now and next, a preview that reuses the same
   connection when you go full screen, a TV guide grid, number entry, channel up/down zapping, your own
   channel groups, sorting (number, name, most watched, recently watched) and country / quality filters.
