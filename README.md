@@ -107,8 +107,8 @@ npm run package:tizen   # Samsung: stages dist/tizen-app; signs a .wgt when Tize
 ## Develop
 
 ```sh
-npm run test:all   # all unit and integration tests (Node 18+, uses the built-in node:test)
-npm test           # original playlist parser test
+npm test           # all unit and integration tests, incl. the always-on ES5 guard (Node 18+, built-in node:test)
+npm run test:all   # same suite, explicit name
 npm run bench      # parser / catalog / search / guide / grouping / recommendation timings at 1k-100k entries
 npm run serve      # http://localhost:8080 ; arrows, Enter, Esc act as the remote; R G Y B = color keys
 ```

@@ -18,6 +18,8 @@ Also 2026-12-16: focus stays visible (UI.Buttons windows overflowing rows / the 
 
 Also 2026-12-16: connection budget (5 attempts per live source with 2/4/8/16 s waits, 10 attempts per play in total across alternates and auto-quality switches, then a capped stop message; see "Connection budget").
 
+Also 2026-12-16: oldest-platform gate. The ES5 guard (`test/es5.test.js`) no longer depends on acorn being installed: a dependency-free scan (post-ES5 syntax/APIs plus duplicate object keys in every `js/` file, self-tested on synthetic snippets) always runs, acorn remains an extra full ES5 parse when present, and `npm test` now runs the whole suite (`node test/run.js`) instead of one parser file. `appinfo.json` gained `handlesRelaunch: true`, without which webOS never delivers the `webOSRelaunch` event `js/platform.js` listens for, so relaunch-from-launcher was dead; `test/platform.test.js` pins the field and the handler. IMPLEMENTED AND VERIFIED (unit); relaunch on a real LG TV and start on webOS 3 remain DEVICE VALIDATION REQUIRED (TEST-MATRIX rows 26 and FR-1).
+
 ## Objective
 
 Turn I.tv from a one-screen webOS channel list into a reliable, remote-first personal entertainment
