@@ -2,12 +2,13 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-16: live Home background (last channel behind Home, off by default; see "Live Home
-background"), after experimental voice search and cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-16: cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
 [docs/TEST-MATRIX.md](TEST-MATRIX.md). Nothing in this ledger has been observed on a television._
+
+Also 2026-12-16: live Home background (last channel behind Home, off by default; see "Live Home background"), after experimental voice search.
 
 The top half of this file is current: architecture, the one capability table, the final review, performance,
 limitations, blockers, owner actions and next tasks. The "History" half below keeps each round's notes as written
