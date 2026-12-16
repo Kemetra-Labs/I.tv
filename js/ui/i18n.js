@@ -321,7 +321,11 @@
       'cp.phoneNow': 'Connected', 'cp.phoneSeen': 'Last used {d}', 'cp.phoneNote': 'Press OK to remove this phone.',
       'cp.revoke': 'Remove this phone', 'cp.revokeConfirm': 'Remove {p}? It will need a new pairing code to connect again.', 'cp.revoked': '{p} was removed',
       'cp.security': 'Commands are signed with a key made during pairing. Text typed on the phone crosses your Wi-Fi unencrypted, so typing into a password field needs your OK on the TV.',
-      'cp.onTv': 'Do this with the TV remote.', 'cp.pwAsk': '{p} wants to type into a password field. Allow it?', 'cp.pwAllow': 'Allow'
+      'cp.onTv': 'Do this with the TV remote.', 'cp.pwAsk': '{p} wants to type into a password field. Allow it?', 'cp.pwAllow': 'Allow',
+      // Cinema mode (Red on a detail page or in a film / episode; js/core/cinema.js)
+      'cinema.label': 'Cinema mode', 'hint.cinema': 'Cinema',
+      'cinema.on': 'Cinema mode on. Press Red to turn it off.', 'cinema.off': 'Cinema mode off',
+      'set.cinemaNote': 'Dims the interface around the artwork and the picture on detail pages and in films and episodes. Press Red there to switch it; live channels keep Red for the last channel.'
     },
     ar: {
       'nav.home': 'الرئيسية', 'nav.live': 'البث المباشر', 'nav.movies': 'الأفلام', 'nav.series': 'المسلسلات', 'nav.search': 'بحث',
@@ -637,7 +641,11 @@
       'cp.phoneNow': 'متصل', 'cp.phoneSeen': 'آخر استخدام {d}', 'cp.phoneNote': 'اضغط موافق لإزالة هذا الهاتف.',
       'cp.revoke': 'إزالة هذا الهاتف', 'cp.revokeConfirm': 'هل تريد إزالة {p}؟ سيحتاج إلى رمز اقتران جديد ليتصل مرة أخرى.', 'cp.revoked': 'أُزيل {p}',
       'cp.security': 'تُوقَّع الأوامر بمفتاح يُنشأ أثناء الاقتران. النص المكتوب على الهاتف يمرّ عبر شبكة Wi-Fi دون تشفير، لذا تحتاج الكتابة في حقل كلمة مرور إلى موافقتك على التلفاز.',
-      'cp.onTv': 'نفّذ هذا بجهاز التحكم الخاص بالتلفاز.', 'cp.pwAsk': 'يريد {p} الكتابة في حقل كلمة مرور. هل تسمح بذلك؟', 'cp.pwAllow': 'سماح'
+      'cp.onTv': 'نفّذ هذا بجهاز التحكم الخاص بالتلفاز.', 'cp.pwAsk': 'يريد {p} الكتابة في حقل كلمة مرور. هل تسمح بذلك؟', 'cp.pwAllow': 'سماح',
+      // وضع السينما (الأحمر في صفحة التفاصيل أو في فيلم / حلقة)
+      'cinema.label': 'وضع السينما', 'hint.cinema': 'سينما',
+      'cinema.on': 'وضع السينما يعمل. اضغط الأحمر لإيقافه.', 'cinema.off': 'أُوقف وضع السينما',
+      'set.cinemaNote': 'يُعتّم الواجهة حول الصورة والمشهد في صفحات التفاصيل وفي الأفلام والحلقات. اضغط الأحمر هناك للتبديل؛ وفي القنوات المباشرة يبقى الأحمر لآخر قناة.'
     }
   };
 

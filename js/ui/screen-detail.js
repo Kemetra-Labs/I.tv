@@ -1,7 +1,7 @@
 /* Movie and series detail pages: artwork, information, play/resume, My List, seasons and episodes. */
 (function (root) {
   'use strict';
-  var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t;
+  var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t, CIN = ITV.cinema;
 
   ITV.screens.detail = function (app) {
     var el = D.h('div', 'scr scr-detail');
@@ -14,9 +14,14 @@
     var seasonEl = D.h('div', 'detail-seasons');
     var epEl = D.h('div', 'detail-episodes');
     el.appendChild(bg); el.appendChild(shade); el.appendChild(head); el.appendChild(btnEl); el.appendChild(seasonEl); el.appendChild(epEl);
+    // Cinema mode badge: the visible state, with the way out in its text. Shown only while on.
+    var cinemaBadge = D.h('div', 'cinema-badge hidden');
+    cinemaBadge.appendChild(D.h('i', 'key key-red'));
+    cinemaBadge.appendChild(document.createTextNode(t('cinema.label')));
+    el.appendChild(cinemaBadge);
     // Yellow marks an episode watched in the episode list and favorites the title elsewhere: the hint follows.
-    var hintsFav = D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['back', '']]);
-    var hintsEp = D.hints([['ok', t('common.play')], ['yellow', t('hint.watched')], ['blue', t('hint.list')], ['back', '']]);
+    var hintsFav = D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['red', t('hint.cinema')], ['back', '']]);
+    var hintsEp = D.hints([['ok', t('common.play')], ['yellow', t('hint.watched')], ['blue', t('hint.list')], ['red', t('hint.cinema')], ['back', '']]);
     hintsEp.className += ' hidden';
     el.appendChild(hintsFav); el.appendChild(hintsEp);
 
@@ -60,6 +65,20 @@
       zone = z;
       buttons.setFocused(z === 'buttons'); seasonBtns.setFocused(z === 'seasons'); eps.setFocused(z === 'eps');
       hintsFav.className = 'hints' + (z === 'eps' ? ' hidden' : ''); hintsEp.className = 'hints' + (z === 'eps' ? '' : ' hidden');
+    }
+
+    // Cinema mode: dim everything but the artwork, the poster, the title and whatever has the
+    // focus (css/app.css). Only the class and the badge change here: focus, zones and keys are
+    // untouched, so navigation works exactly as before, just quieter around the content.
+    function syncCinema() {
+      var on = CIN.active(app.lib.pref('cinemaMode'), 'detail', item && item.kind);
+      el.className = CIN.className(el.className, on);
+      cinemaBadge.className = 'cinema-badge' + (on ? '' : ' hidden');
+      return on;
+    }
+    function toggleCinema() {
+      app.lib.setPref('cinemaMode', CIN.toggle(app.lib.pref('cinemaMode')));
+      app.toast(t(syncCinema() ? 'cinema.on' : 'cinema.off'));
     }
 
     function renderInfo() {
@@ -273,6 +292,7 @@
       seasonEl.style.display = epEl.style.display = item.kind === 'series' ? '' : 'none';
       seasons = []; sIdx = 0; seasonBtns.set([]); epEl.className = 'detail-episodes';
       D.clear(seasonEl); eps.setItems([]);
+      syncCinema();
       renderInfo();
       renderButtons(false);
       setZone(params.episodeId ? 'eps' : 'buttons');
@@ -284,6 +304,7 @@
       el: el,
       enter: function (params, isBack) {
         if (isBack) {
+          syncCinema();
           renderInfo(); renderButtons(true);
           // A request cancelled when we left (e.g. to search) is started again.
           if (!item._details && (item.kind === 'movie' || epEl.className.indexOf('loading') >= 0)) loadDetails({});
@@ -297,6 +318,7 @@
       leave: function (next) { reqId++; leftTo = next; },
       focus: function () { setZone(zone); },
       key: function (k) {
+        if (k === CIN.KEY) { toggleCinema(); return true; }
         if (k === 'YELLOW' && zone !== 'eps') { app.toggleFavorite(item); renderButtons(true); return true; }
         if (k === 'BLUE') { app.toggleWatchlist(item); renderButtons(true); return true; }
         var isSeries = item.kind === 'series' && seasons.length;
@@ -317,6 +339,7 @@
       },
       click: function (tg) {
         var n = tg; while (n && n !== el) {
+          if (n === cinemaBadge) { toggleCinema(); return true; }
           if (n === btnEl) { setZone('buttons'); return buttons.click(tg); }
           if (n === seasonEl) { setZone('seasons'); return seasonBtns.click(tg); }
           if (n === epEl) { setZone('eps'); return eps.click(tg); }

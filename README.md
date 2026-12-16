@@ -59,7 +59,8 @@ real TVs, and [docs/LEDGER.md](docs/LEDGER.md) gives the status of each capabili
   or opening Settings from it, needs the PIN, and so does choosing a grown-up profile when the app starts.
   The PIN is shared by the whole TV.
 - **Look:** true-black OLED theme by default, plus Midnight and High contrast themes; larger text; quality
-  tags (HD / FHD / 4K) on posters.
+  tags (HD / FHD / 4K) on posters. Cinema mode (Red on a detail page or in a film / episode) dims the
+  interface around the artwork and the picture and is remembered per profile.
 - **Accessibility:** Reduce motion, and "Read focused item" for the TV's screen reader (LG Audio Guidance,
   Samsung Voice Guide; how well each TV reads it still has to be checked on the TV).
 - **Health Center** (Settings): source, guide, playback and app checks with one suggested fix each, and a
@@ -76,7 +77,7 @@ real TVs, and [docs/LEDGER.md](docs/LEDGER.md) gives the status of each capabili
 | Arrows | Move | Live: Up/Down change channel, Left (Right in Arabic) opens the channel list. Movies: Left/Right seek (left to right in every language) |
 | OK | Open / play. After typing a number: go to it now | Live: controls (while paused: resume). Movies: pause / play |
 | Back | Go back, then menu, then exit (Cancel is preselected) | Leave the player (right after zapping: hide the banner first) |
-| Red | Sort & filter (Movies/Series), remove from Continue Watching, Live TV: remind me about the next programme | Live: last channel; channel list over the video: add to or remove from a channel group |
+| Red | Sort & filter (Movies/Series), remove from Continue Watching, Live TV: remind me about the next programme; detail page: cinema mode on / off | Film / episode: cinema mode on / off. Live: last channel; channel list over the video: add to or remove from a channel group |
 | Green | Search (Back returns where you were) | |
 | Yellow | Favorite; episode list: mark watched; guide: jump to now; profiles: edit | Favorite channel; channel list: Favorites only / all |
 | Play / Pause / Rewind | | Archive channels: pause live, resume from there, rewind a minute; Back to live in the controls |

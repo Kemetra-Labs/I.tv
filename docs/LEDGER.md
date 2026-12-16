@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-16: cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
@@ -49,6 +49,7 @@ js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EP
            health    (R8) diagnostics recorder, StartTracker, GuideStatsJob (final TV-5), sanitized report
            transfer  (R10, lazy) transfer codes: encode/decode/validate/merge
            playctl   (player controls PR) FF/RW skip ramp, Go to time fields and checks, previous/next episode
+           cinema    (cinema mode) Red-key eligibility, OSD timings and the class token (pure logic)
 js/m3u.js       M3U parser (HLS-manifest detection, catch-up attributes behind one cheap test: final TV-3)
 js/storage.js   Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
 js/player/ engine (state machine, retries, offline wait, diag events, suspend/restore) · subs (R4: subtitle look,
@@ -155,6 +156,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Player (R4) | Capability report (ITV.caps) | IMPLEMENTED AND VERIFIED (reports desktop Chromium's answers) | caps.test.js |
 | Look (R6) | Visual system, OLED black default, Midnight and High contrast themes, one focus style, 24 px text floor | IMPLEMENTED AND VERIFIED (unit, desktop); look on a TV panel DEVICE VALIDATION REQUIRED | r6.test.js, r6.js |
 | Look (R6) | Home spotlight with slow idle rotation, quality tags, next-episode action | IMPLEMENTED AND VERIFIED (unit, desktop) | r6.js |
+| Look | Cinema mode (Red on a detail page or in a film / episode: backdrop / picture forward, interface dimmed around it, focused control full, badge, OSD hides sooner, remembered per profile and in Settings > Display; live keeps Red for the last channel) | IMPLEMENTED AND VERIFIED (unit); desktop checks added to player-controls e2e, not run here; look and Red key on a TV DEVICE VALIDATION REQUIRED | test/cinema.test.js; TEST-MATRIX CM-1 to CM-3 |
 | Look | Arabic + RTL (incl. High contrast marker: final RTL-1; LTR code and key keyboards: R10, final RTL-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | i18n.test.js, every e2e suite in ar |
 | Look | Home, Movies, Series, Search, My List, Settings, Sports/Kids, detail pages; Home rows on/off; Magic Remote pointer | IMPLEMENTED AND VERIFIED (desktop); pointer on a Magic Remote DEVICE VALIDATION REQUIRED | walkthrough.js, council-r2.js |
 | Look | Remote-only navigation, Back behaviour, exit confirmation | IMPLEMENTED — DEVICE VALIDATION REQUIRED | keyboard keys in desktop Chromium |
@@ -491,6 +493,45 @@ Nothing here has run on a TV.
   (TEST-MATRIX PC-1 to PC-8).
 
 ---
+
+## Cinema mode (2026-12-16)
+
+Owner request: a cinema mode that dims the interface and focuses on the content on the detail and
+playback screens, toggled from the remote with a clear key that does not clash with the current keys,
+in Arabic and English. Pure logic in `js/core/cinema.js` (Node tests), styling in `css/app.css`,
+wiring in `js/ui/screen-detail.js` and `js/ui/screen-player.js`. Nothing here has run on a TV.
+
+- **Key: Red.** It was the only colour key free in both places: on a detail page Yellow is Favorite /
+  watched, Blue is My List and Green searches (app.js); in a film / episode Yellow and Blue keep those
+  meanings and Green goes to a time. Live channels and catch-up are excluded on purpose: there Red
+  already flips to the last channel (and groups channels in the list over the video), so cinema never
+  takes a live key away and never needs a second way out there. The preference is suspended, not
+  forgotten, while a live channel plays, and applies again on the next film / episode / detail page.
+- **Detail page:** the backdrop comes forward (opacity .6 → .95, lighter shade, mirrored in Arabic,
+  Midnight tint kept) while meta, plot, credits, hints and every non-focused button, season pill and
+  episode row dim to .38 (the chosen season / episode keeps .65). The poster, title and whatever has
+  the focus stay at full strength, so focus is never lost in the dimming; zones, keys and clicks are
+  unchanged. Both hint bars name Red.
+- **Player (film / episode):** turning it on hides the OSD at once; when shown, its gradients are
+  lighter, title / times dim to .6, non-focused controls and hints to .38 (focused control full), and
+  it hides in half the usual time (2.5 s plain, 5 s with the controls row; `cinema.osdMs`). Turning it
+  off shows the OSD once, undimmed. Subtitles, the paused badge, the skip indicator, the episodes
+  panel, Go to time, the error box and Up next are never dimmed, and Red does not toggle while one of
+  them holds the keys. Film / episode hints name Red (films now show four hints, episodes seven).
+- **State, exit, memory:** a "Cinema mode" badge with a red key sits on the end side while it is on
+  (mirrored in Arabic; clicking it toggles too), and the toggle toast names the way out in both
+  languages. The state is the per-profile preference `cinemaMode` (off by default; old saved data
+  reads as off), so it is remembered across titles, restarts and profiles independently, travels in
+  transfer codes and settings backups only when on, and Settings > Display (last row) can turn it off
+  without opening a title. High contrast keeps its faint backdrop, strong shade and .85 floor instead
+  of the dimming, so its contrast ratios hold; Reduce motion removes the fades.
+- **Tests:** `test/cinema.test.js` (9 tests: eligibility incl. live / catch-up exclusion, active /
+  toggle state, OSD timings, class token, preference default / persistence / per-profile / old data /
+  imported type check, transfer codes, en + ar strings, script order and wiring, CSS focus exemption
+  and undimmed panels); hint counts updated in `test/e2e/r6.js` and `test/e2e/player-controls.js`,
+  which also gained Red on / off, badge and focused-opacity checks in a film (desktop Chromium, not
+  run in this environment: Playwright is not installed here). Red on LG / Samsung remotes, the dimmed
+  look on a panel and OLED behaviour are DEVICE VALIDATION REQUIRED (TEST-MATRIX CM-1 to CM-3).
 
 # History
 

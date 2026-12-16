@@ -130,11 +130,11 @@ const shots = process.env.SHOTS || os.tmpdir();
   check('themeKept', await ev(() => /theme-midnight/.test(document.body.className)));
   await ev(() => { ITV.app.lib.setPref('theme', 'oled'); ITV.app.applyTheme(); });
 
-  // Player: context hints (video: pause / seek / controls; live: controls / channel / guide / favorite).
+  // Player: context hints (video: pause / seek / controls / Red cinema; live: controls / channel / guide / favorite).
   await ev(() => ITV.app.play(ITV.app.catalog.kinds.movie[1], { restart: true })); await p.waitForTimeout(1500);
   const vodHints = await ev(() => Array.prototype.map.call(document.querySelectorAll('.osd-hints .hint'), x => x.textContent));
   r.vodHints = vodHints;
-  check('vodHints', vodHints.length === 3 && vodHints[0].indexOf(ITV_T_PAUSE) >= 0);
+  check('vodHints', vodHints.length === 4 && vodHints[0].indexOf(ITV_T_PAUSE) >= 0);
   await shot('player-vod');
   await press('BACK'); await p.waitForTimeout(400);
   await ev(() => ITV.app.play(ITV.app.catalog.kinds.live[1])); await p.waitForTimeout(1500);
