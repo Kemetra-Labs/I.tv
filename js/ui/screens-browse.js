@@ -80,8 +80,12 @@
     box.appendChild(kind);
     var name = D.title(item);
     box.appendChild(D.dirAuto(D.h('div', 'hero-title', name), name));
-    // year · genre · rating · quality (round 6: one meta line for every hero).
-    var meta = item.kind === 'live' ? [] : ITV.featured.metaParts(item, ITV.titles.qualityLabel);
+    // TMDB's Arabic title under the provider's, once a detail visit enriched this title (the hero
+    // itself never asks TMDB: no extra requests); Arabic UI only, only when it differs.
+    var nameAr = ITV.tmdb ? ITV.tmdb.secondaryTitle(item, ITV.i18n.current(), name) : '';
+    if (nameAr) box.appendChild(D.dirAuto(D.h('div', 'hero-title-ar', nameAr), nameAr));
+    // year · genre · rating · quality (round 6: one meta line for every hero; Arabic genre in Arabic).
+    var meta = item.kind === 'live' ? [] : ITV.featured.metaParts(item, ITV.titles.qualityLabel, ITV.i18n.current());
     if (item.kind === 'episode') meta.push(app.subtitleFor(item));
     if (item.kind === 'live') {
       // Labels in the UI's direction; each programme title and the time range are isolated runs, so an

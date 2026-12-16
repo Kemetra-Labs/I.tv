@@ -5,7 +5,8 @@
  * the first movies/series). Only movies, series and episodes that are not unavailable and pass opts.ok
  * (hidden, adult and Kids rules); one per version group and one per series; titles with artwork first
  * (a spotlight without a picture is a poor spotlight), keeping each list's order.
- * metaParts(item, qualityLabel): "year · genre · ★ rating · quality", only parts that exist.
+ * metaParts(item, qualityLabel, lang): "year · genre · ★ rating · quality", only parts that exist.
+ * With lang 'ar' an Arabic TMDB genre (item.genreAr, js/core/tmdb.js) is shown instead of the provider's.
  * Rotator: the spotlight's idle rotation timing (injectable clock and timers).
  */
 (function (root) {
@@ -39,12 +40,13 @@
     return withArt.concat(without).slice(0, max);
   }
 
-  function metaParts(item, qualityLabel) {
+  function metaParts(item, qualityLabel, lang) {
     var out = [];
     if (!item) return out;
     var y = item.year || item._y;
     if (y) out.push(String(y));
-    if (item.genre) out.push(String(item.genre).split(/\s*[,/|]\s*/).slice(0, 2).join(', '));
+    var genre = lang === 'ar' && item.genreAr ? item.genreAr : item.genre;
+    if (genre) out.push(String(genre).split(/\s*[,/|]\s*/).slice(0, 2).join(', '));
     var r = +item.rating;
     if (r > 0 && r <= 10) out.push('★ ' + (Math.round(r * 10) / 10));
     var q = item._q && qualityLabel ? qualityLabel(item._q) : '';

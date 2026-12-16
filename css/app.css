@@ -79,6 +79,7 @@ html .prof-name[dir=auto] { text-align: center; }
 .hero-logo .art-ph { font-size: 96px; }
 .hero-title { font-size: 72px; font-weight: 800; line-height: 1.06; max-height: 154px; overflow: hidden; }
 .iso { unicode-bidi: -webkit-isolate; unicode-bidi: isolate; }
+.hero-title-ar { margin-top: 8px; font-size: 34px; font-weight: 700; line-height: 1.25; color: #c6ccd8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hero-meta { margin-top: 18px; font-size: 28px; color: #c6ccd8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Synopsis: three lines at most. */
 .hero-plot { margin-top: 16px; font-size: 28px; line-height: 1.42; color: #aab2c2; max-height: 120px; overflow: hidden; max-width: 980px; }
@@ -248,6 +249,7 @@ html .prof-name[dir=auto] { text-align: center; }
 .detail-poster .art { width: 300px; height: 450px; box-shadow: 0 20px 50px rgba(0,0,0,.6); }
 .detail-info { -webkit-flex: 1; flex: 1; margin-left: 60px; }
 .detail-title { font-size: 64px; font-weight: 800; line-height: 1.1; max-height: 145px; overflow: hidden; }
+.detail-title-ar { margin-top: 6px; font-size: 32px; font-weight: 700; line-height: 1.25; color: #c6ccd8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .detail-meta { margin-top: 18px; color: #ffb347; font-size: 26px; }
 .detail-warn { margin-top: 14px; color: #ff8a8a; }
 .detail-plot { margin-top: 20px; font-size: 27px; line-height: 1.5; color: #c6ccd8; max-height: 162px; overflow: hidden; max-width: 1200px; }
@@ -783,7 +785,8 @@ body.theme-contrast { color: #fff; }
 .theme-contrast .card-sub, .theme-contrast .browse-sub, .theme-contrast .chan-now, .theme-contrast .set-note, .theme-contrast .ep-meta, .theme-contrast .li-desc,
 .theme-contrast .hints, .theme-contrast .cat-count, .theme-contrast .hero-plot, .theme-contrast .hero-meta, .theme-contrast .detail-plot, .theme-contrast .card-title,
 .theme-contrast .row-title, .theme-contrast .rail-item, .theme-contrast .guide-prog, .theme-contrast .guide-tick, .theme-contrast .zap-prog, .theme-contrast .chan-num,
-.theme-contrast .modal-text, .theme-contrast .empty-state, .theme-contrast .search-msg, .theme-contrast .chip-kind, .theme-contrast .detail-credits { color: #fff; }
+.theme-contrast .modal-text, .theme-contrast .empty-state, .theme-contrast .search-msg, .theme-contrast .chip-kind, .theme-contrast .detail-credits,
+.theme-contrast .hero-title-ar, .theme-contrast .detail-title-ar { color: #fff; }
 .theme-contrast .guide-prog.past { color: #d6d9de; }
 .theme-contrast .chan, .theme-contrast .set-row, .theme-contrast .ep, .theme-contrast .guide-ch, .theme-contrast .guide-prog, .theme-contrast .kb-key, .theme-contrast .mitem,
 .theme-contrast .btn, .theme-contrast .card-chip, .theme-contrast .search-field, .theme-contrast .pin-key { background-color: #000; border-color: #c8ccd4; }
@@ -831,6 +834,16 @@ body.theme-contrast { color: #fff; }
 
 /* Round 11: accessibility. Visually hidden live region (still read by screen readers). */
 .sr-only { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0; margin: -1px; }
+/* Focus reading bar (Settings > Display, off by default): one fixed bar above the 80 px hints,
+   full focused text at 38 px, no layout touched, pointer-transparent, under dialogs and toasts. */
+.focus-readbar { position: absolute; left: 180px; right: 110px; bottom: 88px; z-index: 35; pointer-events: none;
+  padding: 18px 32px; border-radius: 16px; background: rgba(10,12,16,.92); border: 1px solid #2c303a;
+  color: #eef1f6; font-size: 38px; font-weight: 700; line-height: 1.3; }
+.focus-readbar-pos { margin: 0 28px; color: #9aa3b5; font-size: 32px; font-weight: 400; white-space: nowrap; }
+[dir=rtl] .focus-readbar { left: 110px; right: 180px; }
+.theme-midnight .focus-readbar { background: rgba(11,18,32,.94); }
+.theme-contrast .focus-readbar { background: #000; border-color: #fff; color: #fff; }
+.theme-contrast .focus-readbar-pos { color: #fff; }
 /* Reduce motion: no slides, fades or zoom on focus. Positions still change (instantly); the focus ring stays. The
    loading spinners keep turning: a still ring would look like a frozen app. */
 .reduce-motion *, .reduce-motion *:before, .reduce-motion *:after { -webkit-transition: none !important; transition: none !important; -webkit-animation: none !important; animation: none !important; }

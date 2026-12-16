@@ -116,6 +116,8 @@
         var card = row.render ? row.render(item, c) : D.card(item, { wide: type === 'wide', lib: this.o.lib, subtitle: row.sub ? row.sub(item) : '', progress: row.progress ? row.progress(item) : null });
         card.style[side] = (c * pitch) + 'px';
         card.setAttribute('data-c', c);
+        // The true place in the row (the drawn window is smaller): the reading bar / screen readers.
+        card.setAttribute('aria-posinset', c + 1); card.setAttribute('aria-setsize', row.items.length);
         re.cards[c] = card;
         re.strip.appendChild(card);
       }
@@ -208,6 +210,7 @@
         c.style[side] = ((i % this.cols) * this.cellW) + 'px';
         c.style.top = (Math.floor(i / this.cols) * this.cellH) + 'px';
         c.setAttribute('data-i', i);
+        c.setAttribute('aria-posinset', i + 1); c.setAttribute('aria-setsize', this.items.length);
         this.cells[i] = c; this.track.appendChild(c);
       }
       this.cells[i].className = this.cells[i].className.replace(/ focused/g, '') + (this.focused && i === this.i ? ' focused' : '');
@@ -283,6 +286,7 @@
       var row = this.o.render(this.items[i], i, i === this.i);
       row.className += ' vrow' + (i === this.i ? (this.focused ? ' focused' : ' selected') : '');
       row.setAttribute('data-i', i);
+      row.setAttribute('aria-posinset', i + 1); row.setAttribute('aria-setsize', this.items.length);
       this.el.appendChild(row);
     }
     if (this.items.length > this.visible) {
@@ -353,6 +357,7 @@
       var on = i === this.i, cls = this.focused && on ? ' focused' : (!this.focused && on && this.o.sticky ? ' selected' : '');
       var b = D.h('div', 'btn' + (this.list[i].primary ? ' btn-primary' : '') + cls, this.list[i].label);
       b.setAttribute('data-i', i);
+      b.setAttribute('aria-posinset', i + 1); b.setAttribute('aria-setsize', this.list.length);
       // act: a fixed name for the control (player controls), independent of the label's language.
       if (this.list[i].act) b.setAttribute('data-act', this.list[i].act);
       this.el.appendChild(b);

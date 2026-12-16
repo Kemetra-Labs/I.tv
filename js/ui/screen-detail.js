@@ -92,14 +92,19 @@
       var url = U.safeUrl(item.backdrop ? U.artUrl(item.backdrop, 'w1280') : U.artUrl(item.logo, item.kind === 'series' ? 'w1280' : 'w780'));
       bg.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : 'none';
       info.appendChild(D.dirAuto(D.h('div', 'detail-title', name), name));
+      // The provider's title stays the headline; TMDB's Arabic title (same language=ar answer,
+      // js/core/tmdb.js) sits under it, quieter, only in an Arabic UI and only when it differs.
+      var nameAr = ITV.tmdb ? ITV.tmdb.secondaryTitle(item, ITV.i18n.current(), name) : '';
+      if (nameAr) info.appendChild(D.dirAuto(D.h('div', 'detail-title-ar', nameAr), nameAr));
       var meta = [];
       if (item.year || item._y) meta.push(item.year || item._y);
       var vl = versionLabel(item, true);
       if (vl) meta.push(vl);
       if (item.rating) meta.push('★ ' + (Math.round(item.rating * 10) / 10));
       if (item.duration) meta.push(t('common.minutes', { n: Math.round(item.duration / 60) }));
-      if (item.genre) meta.push(item.genre);
-      if (item.group && item.group !== item.genre) meta.push(item.group);
+      var genre = ITV.tmdb ? ITV.tmdb.genreFor(item, ITV.i18n.current()) : item.genre;
+      if (genre) meta.push(genre);
+      if (item.group && item.group !== genre) meta.push(item.group);
       info.appendChild(D.dirAuto(D.h('div', 'detail-meta', meta.join('  ·  ')), meta.join(' ')));
       if (item.unavailable) info.appendChild(D.h('div', 'detail-warn', t('detail.unavailable')));
       var plot = ITV.tmdb ? ITV.tmdb.plotFor(item, ITV.i18n.current()) : item.plot;

@@ -15,7 +15,7 @@ both an old and a new TV where possible: see the platform matrix in docs/REPORT-
 
 Suggested order: 1, FR-1 (does the app start at all on webOS 3), 2, 7, 8, 14, then the rest by round.
 
-Rows: 111 (110 apply to LG webOS, 105 to Samsung Tizen; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR, the 10 CP rows with the phone companion). The CP rows need the Android app from `companion-android/` on a phone on the same Wi-Fi as the TV; record the phone model and Android version too. Ids are stable: earlier notes and the ledger refer to them.
+Rows: 114 (113 apply to LG webOS, 108 to Samsung Tizen; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR, the 10 CP rows with the phone companion). The CP rows need the Android app from `companion-android/` on a phone on the same Wi-Fi as the TV; record the phone model and Android version too. Ids are stable: earlier notes and the ledger refer to them.
 
 | ID | Round | Area | Test | LG webOS | Samsung Tizen |
 | --- | --- | --- | --- | --- | --- |
@@ -148,9 +148,18 @@ Rows: 111 (110 apply to LG webOS, 105 to Samsung Tizen; the 7 BR rows were added
 | CP-8 | Companion | Phone sleep / Wi-Fi | Lock the phone for 5 minutes, toggle its Wi-Fi, or move it out of range: the TV shows "The phone cannot be reached. Trying again in n s" (backoff up to 60 s) and reconnects on its own when the phone listens again; the app stays responsive the whole time | pending | pending |
 | CP-9 | Companion | Revoke | Remove this phone on the TV (asks first, Cancel focused): the phone is disconnected at once, cannot reconnect with its old pairing, and can pair again with a new code | pending | pending |
 | CP-10 | Companion | Secret text locked out | With the TMDB key prompt open, the phone's keyboard screen says a secret field cannot be typed from the phone and its Send buttons are disabled; a forced text/key from a test phone is answered `secret_blocked`, the TV toasts why (en + ar) and nothing is typed; same on the source form's password, username and M3U / EPG link fields, while the source name and server address still take phone text; the phone never sees the field's content | pending | pending |
+| AT-1 | Arabic title | Arabic UI + TMDB on with the owner's key: open a film/series TMDB knows in Arabic -- the provider title stays the headline, TMDB's Arabic title sits under it quieter, and the genre line is Arabic (detail page; back on Home the hero shows the same for that title). A title with no Arabic TMDB name shows no second line and keeps the provider genre; switching to English removes both; TMDB off changes nothing. Record whether the extra line pushes the plot/buttons on the series page | pending | pending |
+| RB-1 | Reading bar | Settings > Display > Focus reading bar on: browse Home rows, a Movies grid, Live channels, a series' seasons/episodes and Settings -- the bar above the hints shows the focused item in full at large size with its true place ("3 of 40"), updates as focus moves (remote and Magic Remote hover), never covers the hints, and layout does not move. Arabic: bar mirrors, "3 من 40" reads correctly beside Arabic and Latin titles. Off again: gone at once | pending | pending |
+| RB-2 | Reading bar guards | With the bar on: play a film (no bar over OSD/subtitles), Red cinema on a detail page and in the film (no bar), open dialogs incl. the TMDB key prompt (no bar, secret never echoed), screensaver (no bar); Back out of each: the bar returns with the focused item. High contrast and Midnight: bar readable | pending | pending |
 | PP-1 | Poster progress | Bars on posters | Start a film and an episode part-way, Back out: their posters show a progress bar at the right ratio on Home (Continue Watching and any other row holding them), in My List and in the Movies / Series grids and Search; the series poster shows its latest started episode's ratio; an unstarted and a finished title show no bar; the bar stays readable over a bright poster from viewing distance and does not cover the title. Arabic: the fill grows from the right. A film played in one quality version shows the bar on its card in Favorites / My List even when that card is another version | pending | pending |
 
 ## Automated evidence available today (not device evidence)
+
+- Arabic secondary title/genre + focus reading bar: `test/arabic-title-readbar.test.js` (Arabic
+  title/genre from the same language=ar answer with the request count unchanged and the cache
+  split by language, no-Arabic and pre-feature cache no-ops, hero/detail wiring, reading-bar
+  position/visibility/full-label logic, off-by-default pref with old data and transfer codes,
+  en + ar strings). Node only; not device evidence for AT-1, RB-1, RB-2.
 
 - Poster progress bars: `test/poster-progress.test.js` (film / episode / series ratios, most recent episode,
   exact-version cards, unstarted and finished show none, card wiring on every row and grid, CSS track and
