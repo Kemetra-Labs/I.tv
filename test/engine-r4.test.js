@@ -4,9 +4,9 @@ var P = require('../js/player/engine.js');
 var test = require('node:test');
 
 function FakeAdapter() { this.loads = []; this.stops = 0; this.pos = 0; this.dur = 0; this.isPaused = false; this.onEvent = function () {}; this.info = {}; }
-FakeAdapter.prototype.load = function (url, start) { this.loads.push({ url: url, start: start }); this.pos = start || 0; };
-FakeAdapter.prototype.play = function () { this.isPaused = false; this.onEvent('playing'); };
-FakeAdapter.prototype.pause = function () { this.isPaused = true; this.onEvent('paused'); };
+FakeAdapter.prototype.load = function (url, start, session) { this.loads.push({ url: url, start: start }); this.session = session; this.pos = start || 0; };
+FakeAdapter.prototype.play = function () { this.isPaused = false; this.onEvent('playing', null, this.session); };
+FakeAdapter.prototype.pause = function () { this.isPaused = true; this.onEvent('paused', null, this.session); };
 FakeAdapter.prototype.seek = function (s) { this.pos = s; };
 FakeAdapter.prototype.stop = function () { this.stops++; };
 FakeAdapter.prototype.position = function () { return this.pos; };
@@ -286,4 +286,65 @@ test('F3 offline flag is not sticky: the platform check clears it, and the wait 
   await wait(60);
   assert.notStrictEqual(e2.state, 'offline'); assert.strictEqual(b.loads.length, 1);
   e2.stop(); assert.strictEqual(timerCount(e2), 0);
+});
+
+// Review fix (2026-12-16): a flapping stream (plays a frame, dies, repeats) must exhaust its
+// retries, move to the alternate source, and finally fail - never reconnect forever.
+test('flapping stream exhausts retries, tries the alternate, then fails', async function () {
+  var a = new FakeAdapter(), e = new P.Engine(a, Object.assign({}, fast, { liveRetries: 2, stableResetMs: 60000 }));
+  var err = null, retries = 0;
+  e.on('error', function (c) { err = c; }); e.on('retry', function () { retries++; });
+  e.play({ id: 'flap', kind: 'live', url: 'u1', alts: ['u2'] });
+  for (var i = 0; i < 12 && e.state !== 'error'; i++) {
+    a.onEvent('playing', null, a.session); // one frame of picture...
+    a.onEvent('error', 'network', a.session); // ...then it dies again
+    await wait(25);
+  }
+  assert.strictEqual(e.state, 'error');
+  assert.strictEqual(err, 'network');
+  assert.deepStrictEqual(a.loads.map(function (l) { return l.url; }), ['u1', 'u1', 'u1', 'u2', 'u2', 'u2'],
+    'bounded: initial + 2 retries per source, then the alternate, then fail');
+  assert.strictEqual(retries, 4);
+  assert.strictEqual(timerCount(e), 0);
+});
+
+// Review fix (2026-12-16): after stableResetMs of continuous playing the counter does reset,
+// so a stream that was healthy for a while gets its full retry budget again.
+test('stable playing resets the retry counter; buffering breaks the stable run', async function () {
+  var a = new FakeAdapter(), e = new P.Engine(a, Object.assign({}, fast, { liveRetries: 2, stableResetMs: 30 }));
+  e.play({ id: 'ok', kind: 'live', url: 'u1', alts: ['u2'] });
+  a.onEvent('error', 'network', a.session); await wait(25);
+  assert.strictEqual(e.attempt, 1);
+  a.onEvent('playing', null, a.session);
+  await wait(50);
+  assert.strictEqual(e.attempt, 0, 'stable run reset the counter');
+  // Buffering inside the window restarts it: no reset while the stream keeps stalling.
+  a.onEvent('error', 'network', a.session); await wait(25);
+  assert.strictEqual(e.attempt, 1);
+  a.onEvent('playing', null, a.session);
+  await wait(15);
+  a.onEvent('waiting', null, a.session); assert.strictEqual(e.state, 'buffering');
+  await wait(40);
+  assert.strictEqual(e.attempt, 1, 'the stall broke the stable run, counter kept');
+  e.stop(); assert.strictEqual(timerCount(e), 0);
+});
+
+// Review fix (2026-12-16): late events tagged with an older load's session are dropped.
+test('stale-session events from a previous item are ignored', async function () {
+  var a = new FakeAdapter(), e = new P.Engine(a, fast), errors = [];
+  e.on('error', function (c) { errors.push(c); });
+  e.play({ id: 'A', kind: 'movie', url: 'a.mp4' });
+  var stale = a.session;
+  a.onEvent('playing', null, stale);
+  e.play({ id: 'B', kind: 'movie', url: 'b.mp4' }, { force: true });
+  assert.notStrictEqual(a.session, stale);
+  a.onEvent('ended', null, stale);   // would end movie B
+  a.onEvent('error', 'network', stale); // would spend a retry on movie B
+  a.onEvent('paused', null, stale);
+  assert.strictEqual(e.state, 'loading'); assert.strictEqual(e.item.id, 'B');
+  assert.strictEqual(e.attempt, 0); assert.deepStrictEqual(errors, []);
+  assert.strictEqual(a.loads.length, 2);
+  a.onEvent('playing', null, a.session);
+  assert.strictEqual(e.state, 'playing', 'current-session events still work');
+  e.stop();
 });

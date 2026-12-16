@@ -2,9 +2,10 @@
  * Playback engine: one player for the whole app (preview and full screen share it, so a preview never
  * opens a second provider connection). UI-independent; talks to a platform adapter (HTML5 video or
  * Samsung AVPlay) through a small interface:
- *   adapter.load(url, startSec) play() pause() seek(sec) stop() position() duration() paused()
+ *   adapter.load(url, startSec, session) play() pause() seek(sec) stop() position() duration() paused()
  *   adapter.audioTracks() textTracks() selectAudio(i) selectText(i) setAspect(mode) setRect(rect|null)
- *   adapter.onEvent = function (type, data) {}   // playing|waiting|paused|ended|error|time|ready|tracks|subtitle
+ *   adapter.onEvent = function (type, data, session) {}   // playing|waiting|paused|ended|error|time|ready|tracks|subtitle;
+ *   the adapter echoes the session it got in load() so late events from an older load are dropped
  *   optional: adapter.streamInfo() -> {width, height, codec, bitrate, audioCodec}  (only what the platform reports)
  *             adapter.canSubtitleDelay() / setSubtitleDelay(sec) / setSubtitleStyle(style)
  *   An 'error' event carries either a class string ('network'|'unsupported'|...) or
@@ -47,6 +48,8 @@
     backoffBaseMs: 1000,
     backoffCapMs: 15000,
     progressEveryMs: 15000,  // how often onProgress fires while playing (persisted by the caller)
+    stableResetMs: 30000,    // continuous playing this long before the retry counter resets (a flapping
+                             // stream that plays a frame then dies must still exhaust its retries)
     offlineWaitMs: 120000,   // longest total wait for the network to come back, per play
     netPollMs: 3000          // while waiting: how often navigator.onLine is asked again (a missed 'online' event)
   };
@@ -54,7 +57,7 @@
   // from a hand-edited backup) are clamped or replaced by the default, never passed to setTimeout.
   var LIMITS = {
     startTimeoutMs: [1, 300000], stallTimeoutMs: [1, 300000], liveRetries: [0, 20, 1], vodRetries: [0, 10, 1],
-    backoffBaseMs: [0, 60000], backoffCapMs: [0, 120000], progressEveryMs: [0, 600000], offlineWaitMs: [0, 900000], netPollMs: [10, 60000]
+    backoffBaseMs: [0, 60000], backoffCapMs: [0, 120000], progressEveryMs: [0, 600000], stableResetMs: [0, 300000], offlineWaitMs: [0, 900000], netPollMs: [10, 60000]
   };
   function validate(base, opts) {
     var out = U.extend({}, base);
@@ -112,7 +115,10 @@
     this.listeners = {};
     this.lastProgressAt = 0;
     var self = this;
-    adapter.onEvent = function (type, data) { self._event(self.session, type, data); };
+    // The adapter tags every event with the session of the load it belongs to; an untagged event
+    // (an older adapter) is taken as current. Reading self.session here instead would make the
+    // stale check in _event compare the session with itself and never drop anything.
+    adapter.onEvent = function (type, data, session) { self._event(session == null ? self.session : session, type, data); };
   }
 
   // Change options at runtime (Settings > Playback). Validated like the constructor's.
@@ -225,12 +231,23 @@
     if (!this._isOnline()) { this._waitNetwork(ERR.OFFLINE, {}); return; }
     this._set('loading');
     try {
-      this.a.load(this.urls[this.urlIdx], this.live ? 0 : this.lastPos);
+      this.a.load(this.urls[this.urlIdx], this.live ? 0 : this.lastPos, this.session);
     } catch (e) {
       this._handleError(ERR.INIT, { exception: String((e && e.name) || 'Error') });
       return;
     }
     this._timer('start', this.o.startTimeoutMs, function () { self._handleError(ERR.TIMEOUT); });
+  };
+
+  // The retry counter resets only after stableResetMs of continuous playing. Resetting on the
+  // first 'playing' frame let a stream that plays a second and dies reconnect forever, never
+  // reaching the alternate source or a final error (and opening a new provider connection each
+  // cycle, which single-connection subscriptions punish).
+  Engine.prototype._armStableReset = function () {
+    if (!this.attempt || this.timers.stable) return;
+    if (!this.o.stableResetMs) { this.attempt = 0; return; }
+    var self = this;
+    this._timer('stable', this.o.stableResetMs, function () { if (self.state === 'playing') self.attempt = 0; });
   };
 
   Engine.prototype._event = function (session, type, data) {
@@ -244,27 +261,28 @@
         break;
       case 'playing':
         this._clear('start'); this._clear('stall');
-        this.attempt = 0;
         this.error = null;
         this.switching = false;
         this._set('playing');
+        this._armStableReset();
         break;
       case 'waiting':
         // A seek while paused also reports buffering (AVPlay); only a player that is really
         // trying to play can stall.
         if ((this.state === 'playing' || this.state === 'paused') && !this.a.paused()) {
+          this._clear('stable'); // buffering breaks the stable run
           this.stats.buffering++;
           this._set('buffering');
           this._timer('stall', this.o.stallTimeoutMs, function () { self._handleError(ERR.TIMEOUT); });
         }
         break;
       case 'paused':
-        if (this.state === 'playing' || this.state === 'buffering') { this._clear('stall'); this._set('paused'); }
+        if (this.state === 'playing' || this.state === 'buffering') { this._clear('stall'); this._clear('stable'); this._set('paused'); }
         break;
       case 'time':
         var pos = this.a.position();
         if (pos > 0) this.lastPos = pos;
-        if (this.state === 'buffering' && !this.a.paused()) { this._clear('stall'); this._set('playing'); }
+        if (this.state === 'buffering' && !this.a.paused()) { this._clear('stall'); this._set('playing'); this._armStableReset(); }
         var now = Date.now();
         if (!this.live && now - this.lastProgressAt >= this.o.progressEveryMs) { this.lastProgressAt = now; this.emit('progress', pos, this.duration()); }
         this.emit('time', pos, this.duration());

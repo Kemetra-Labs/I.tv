@@ -16,6 +16,7 @@
     this.rect = null;
     this.aspect = 'contain';
     this.loadId = 0;
+    this.session = null; // engine session of the current load, echoed with every event
   }
 
   // AVPlayError names from the API reference (onerror). Only the error name is kept, never a URL.
@@ -42,24 +43,25 @@
     try { this.av.setDisplayRect(Math.round(r.x * k), Math.round(r.y * k), Math.round(r.w * k), Math.round(r.h * k)); } catch (e) { /* ignore */ }
   };
 
-  AvplayAdapter.prototype.load = function (url, startSec) {
+  AvplayAdapter.prototype.load = function (url, startSec, session) {
     var self = this, id = ++this.loadId;
     this.stop();
+    this.session = session == null ? null : session;
     this.pos = 0;
     this.isPaused = false;
     var av = this.av;
     try {
       av.open(url);
       av.setListener({
-        onbufferingstart: function () { if (id === self.loadId) self.onEvent('waiting'); },
-        onbufferingcomplete: function () { if (id === self.loadId && !self.isPaused) self.onEvent('playing'); },
-        oncurrentplaytime: function (ms) { if (id === self.loadId) { if (!self.seeking) self.pos = ms / 1000; self.onEvent('time'); } },
-        onstreamcompleted: function () { if (id === self.loadId) self.onEvent('ended'); },
+        onbufferingstart: function () { if (id === self.loadId) self.onEvent('waiting', null, session); },
+        onbufferingcomplete: function () { if (id === self.loadId && !self.isPaused) self.onEvent('playing', null, session); },
+        oncurrentplaytime: function (ms) { if (id === self.loadId) { if (!self.seeking) self.pos = ms / 1000; self.onEvent('time', null, session); } },
+        onstreamcompleted: function () { if (id === self.loadId) self.onEvent('ended', null, session); },
         onerror: function (type) {
           if (id !== self.loadId) return;
-          self.onEvent('error', AvplayAdapter.classify(type));
+          self.onEvent('error', AvplayAdapter.classify(type), session);
         },
-        onsubtitlechange: function (duration, text) { if (id === self.loadId) self.onEvent('subtitle', { text: text, ms: duration }); },
+        onsubtitlechange: function (duration, text) { if (id === self.loadId) self.onEvent('subtitle', { text: text, ms: duration }, session); },
         onevent: function () {}
       });
       this._applyRect();
@@ -70,23 +72,23 @@
           if (startSec > 0) av.seekTo(Math.floor(startSec * 1000));
           self._applyRect();
           av.play();
-          self.onEvent('ready');
-          self.onEvent('tracks');
-          self.onEvent('playing');
-        } catch (e) { self.onEvent('error', { cls: 'network', detail: { avplayError: 'PLAY_' + String((e && e.name) || 'Error') } }); }
+          self.onEvent('ready', null, session);
+          self.onEvent('tracks', null, session);
+          self.onEvent('playing', null, session);
+        } catch (e) { self.onEvent('error', { cls: 'network', detail: { avplayError: 'PLAY_' + String((e && e.name) || 'Error') } }, session); }
       }, function (err) {
-        if (id === self.loadId) self.onEvent('error', AvplayAdapter.classify(err && err.name ? String(err.name) : 'PREPARE_FAILED') /* name only: a message could hold the URL */);
+        if (id === self.loadId) self.onEvent('error', AvplayAdapter.classify(err && err.name ? String(err.name) : 'PREPARE_FAILED'), session); /* name only: a message could hold the URL */
       });
     } catch (e) {
-      this.onEvent('error', { cls: 'network', detail: { avplayError: 'OPEN_' + String((e && e.name) || 'Error') } });
+      this.onEvent('error', { cls: 'network', detail: { avplayError: 'OPEN_' + String((e && e.name) || 'Error') } }, session);
     }
   };
 
   AvplayAdapter.prototype.play = function () {
-    try { this.av.play(); this.isPaused = false; this.onEvent('playing'); } catch (e) { /* wrong state */ }
+    try { this.av.play(); this.isPaused = false; this.onEvent('playing', null, this.session); } catch (e) { /* wrong state */ }
   };
   AvplayAdapter.prototype.pause = function () {
-    try { this.av.pause(); this.isPaused = true; this.onEvent('paused'); } catch (e) { /* wrong state */ }
+    try { this.av.pause(); this.isPaused = true; this.onEvent('paused', null, this.session); } catch (e) { /* wrong state */ }
   };
   // One seek at a time. AVPlay reports the new position only when seekTo's success callback (or the
   // next oncurrentplaytime) arrives, and a seekTo issued while another is still in flight may be refused
@@ -121,6 +123,7 @@
   };
   AvplayAdapter.prototype.stop = function () {
     this.loadId++;
+    this.session = null; // late events after a stop belong to no load
     this.seeking = false; this.seekQueued = null; clearTimeout(this.seekGuard);
     var st = this._state();
     try { if (st !== 'NONE' && st !== 'IDLE') this.av.stop(); } catch (e) { /* ignore */ }

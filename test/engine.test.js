@@ -4,9 +4,9 @@ var test = require('node:test');
 
 test('engine', function () {
   function FakeAdapter() { this.loads = []; this.stops = 0; this.pos = 0; this.dur = 0; this.isPaused = false; this.onEvent = function () {}; }
-  FakeAdapter.prototype.load = function (url, start) { this.loads.push({ url: url, start: start }); this.pos = start || 0; };
-  FakeAdapter.prototype.play = function () { this.isPaused = false; this.onEvent('playing'); };
-  FakeAdapter.prototype.pause = function () { this.isPaused = true; this.onEvent('paused'); };
+  FakeAdapter.prototype.load = function (url, start, session) { this.loads.push({ url: url, start: start }); this.session = session; this.pos = start || 0; };
+  FakeAdapter.prototype.play = function () { this.isPaused = false; this.onEvent('playing', null, this.session); };
+  FakeAdapter.prototype.pause = function () { this.isPaused = true; this.onEvent('paused', null, this.session); };
   FakeAdapter.prototype.seek = function (s) { this.pos = s; };
   FakeAdapter.prototype.stop = function () { this.stops++; };
   FakeAdapter.prototype.position = function () { return this.pos; };
@@ -19,7 +19,7 @@ test('engine', function () {
   FakeAdapter.prototype.setAspect = function () {}; FakeAdapter.prototype.setRect = function () {};
 
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  var fast = { startTimeoutMs: 60, stallTimeoutMs: 60, backoffBaseMs: 5, backoffCapMs: 20, liveRetries: 3, vodRetries: 1, progressEveryMs: 0 };
+  var fast = { startTimeoutMs: 60, stallTimeoutMs: 60, backoffBaseMs: 5, backoffCapMs: 20, liveRetries: 3, vodRetries: 1, progressEveryMs: 0, stableResetMs: 10 };
 
   return (async function () {
     // 1. Live: errors retry with backoff, then the alternate URL, then a final error (bounded).
@@ -32,12 +32,14 @@ test('engine', function () {
     assert.deepStrictEqual(a.loads.map(function (l) { return l.url; }), ['u1', 'u1', 'u1', 'u1', 'u2', 'u2', 'u2', 'u2']);
     assert.strictEqual(retries, 6);
 
-    // 2. Recovery resets the retry counter
+    // 2. Recovery resets the retry counter, but only after stable playing (stableResetMs)
     a = new FakeAdapter(); e = new P.Engine(a, fast);
     e.play({ id: 'l2', kind: 'live', url: 'x' });
     a.onEvent('error', 'network'); await wait(15);
     a.onEvent('playing');
-    assert.strictEqual(e.state, 'playing'); assert.strictEqual(e.attempt, 0);
+    assert.strictEqual(e.state, 'playing'); assert.strictEqual(e.attempt, 1, 'one playing frame does not reset the counter');
+    await wait(25);
+    assert.strictEqual(e.attempt, 0, 'stable playing resets the counter');
 
     // 3. Start timeout -> retry (no picture ever)
     a = new FakeAdapter(); e = new P.Engine(a, fast);
@@ -52,8 +54,12 @@ test('engine', function () {
     var oldEmit = a.onEvent;
     var staleSession = e.session;
     e.play({ id: 'B', kind: 'live', url: 'b' });
-    e._event(staleSession, 'error', 'network');
-    assert.strictEqual(e.state, 'loading'); assert.strictEqual(e.item.id, 'B');
+    // A late event tagged with the previous load's session (what the real adapters now send)
+    // must not touch the current item: no retry spent, no state change.
+    a.onEvent('error', 'network', staleSession);
+    a.onEvent('ended', null, staleSession);
+    assert.strictEqual(e.state, 'loading'); assert.strictEqual(e.item.id, 'B'); assert.strictEqual(e.attempt, 0);
+    assert.strictEqual(a.loads.length, 2, 'no reload was triggered by the stale events');
     e.stop();
 
     // 5. Repeated play requests for the same item are ignored
