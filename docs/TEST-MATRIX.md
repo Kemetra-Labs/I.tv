@@ -99,6 +99,7 @@ Rows: 111 (110 apply to LG webOS, 105 to Samsung Tizen; the 7 BR rows were added
 | R11-2 | R11 | Reduce motion | Settings > Display > Reduce motion: no zoom, no slide, no spotlight rotation, no crossfade; "On (TV setting)" appears when the TV reports prefers-reduced-motion (Chromium 74+ engines only) | pending | pending |
 | R11-3 | R11 | Dialogs | Dialog titles and items are read when a dialog opens; Back closes it | pending | pending |
 | R11-4 | R11 | Background updates | A catalog refresh or guide reload while browsing keeps the focus on the same card | pending | pending |
+| VS-1 | Voice | EXPERIMENTAL voice search | Settings > Experimental: record whether "Speech recognition on this device" says Available; with Voice search on, Search shows a Voice key only then; pressing it and speaking a title (Arabic UI and English UI) fills the field and shows results; a second press and Back stop listening; with it off, or where recognition is unavailable, Search has no Voice key and typing is unchanged | pending | pending |
 | FR-1 | Final | Start | webOS 3.x (Chromium 38) TV: the app starts at all (a duplicate string key used to stop js/ui/i18n.js from loading on ES5-strict engines) | pending | n/a |
 | FR-2 | Final | Offline | Turn Wi-Fi off, press Home, turn Wi-Fi on, return to the app: channels play again without restarting the app | pending | pending |
 | FR-3 | Final | Lazy modules | Settings > Health Center and Settings > Personal > transfer codes open on first use without a visible delay | pending | pending |

@@ -604,7 +604,8 @@
     ip: ['123', '456', '789', '.0:']
   };
   // opts: {layout, layouts: ['en', 'ar'] (the language key cycles them), caps: show a Caps key,
-  //        done: label of a Done key (onDone), space: false to leave out Space}
+  //        done: label of a Done key (onDone), space: false to leave out Space,
+  //        voice: show a Voice key (onVoice; EXPERIMENTAL voice search, Search screen only)}
   function Keyboard(el, opts) {
     this.el = el; this.o = opts || {}; this.layout = this.o.layout || 'en'; this.r = 0; this.c = 0; this.text = ''; this.focused = false;
     this.layouts = this.o.layouts || ['en', 'ar']; this.upper = false;
@@ -615,6 +616,7 @@
     var last = [];
     if (this.o.space !== false) last.push({ k: 'space', l: t('search.space') });
     last.push({ k: 'del', l: t('search.del') }, { k: 'clear', l: this.clearArmed ? t('kb.clearAgain') : t('search.clear') });
+    if (this.o.voice) last.push({ k: 'voice', l: this.voiceBusy ? t('search.listening') : t('search.voice') });
     if (this.layouts.length > 1) last.push({ k: 'lang', l: t('search.lang') });
     if (this.o.caps) last.push({ k: 'caps', l: t('kb.caps') });
     if (this.o.done) last.push({ k: 'done', l: this.o.done });
@@ -629,7 +631,9 @@
       var re = D.h('div', 'kb-row');
       for (var c = 0; c < rows[r].length; c++) {
         var key = rows[r][c];
-        var ke = D.h('div', 'kb-key' + (typeof key === 'object' ? ' kb-wide' : '') + (this.focused && r === this.r && c === this.c ? ' focused' : ''), typeof key === 'object' ? key.l : key);
+        var ke = D.h('div', 'kb-key' + (typeof key === 'object' ? ' kb-wide' : '') +
+          (typeof key === 'object' && key.k === 'voice' && this.voiceBusy ? ' voice-busy' : '') +
+          (this.focused && r === this.r && c === this.c ? ' focused' : ''), typeof key === 'object' ? key.l : key);
         ke.setAttribute('data-r', r); ke.setAttribute('data-c', c);
         re.appendChild(ke);
       }
@@ -649,6 +653,7 @@
         if (this.clearArmed) { this.clearArmed = false; this.render(); }
         this.text = '';
       }
+      else if (key.k === 'voice') { if (this.o.onVoice) this.o.onVoice(); return; }
       else if (key.k === 'lang') { var i = this.layouts.indexOf(this.layout); this.layout = this.layouts[(i + 1) % this.layouts.length]; this.render(); return; }
       else if (key.k === 'caps') { this.upper = !this.upper; this.render(); return; }
       else if (key.k === 'done') { if (this.o.onDone) this.o.onDone(this.text); return; }
@@ -675,6 +680,8 @@
     this.render(); return true;
   };
   Keyboard.prototype.setText = function (s) { this.text = s; };
+  // While recognition runs the Voice key says so; the Search screen owns the session.
+  Keyboard.prototype.setVoiceBusy = function (b) { this.voiceBusy = !!b; this.render(); };
 
   /* ---------------- Text entry dialog (on-screen keyboard) ---------------- */
   // prompt({title, value, note, layout, layouts, caps, maxLen, onDone(text), onCancel}): the remote types

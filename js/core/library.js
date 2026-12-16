@@ -19,6 +19,9 @@
     lang: '', audioLang: '', subLang: '', subtitles: 'auto', autoNext: true, autoNextSec: 10, preview: true,
     refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home', pinHash: '', homeHidden: '',
     textSize: 'normal', saverMin: 10, stillHours: 4, tipsSeen: false,
+    // EXPERIMENTAL voice search (Settings > Experimental): off by default, and the Search voice key
+    // appears only where the engine offers speech recognition (js/core/voice.js).
+    voiceSearch: false,
     // Round 5: show titles without tags ("Clean titles"), match Arabic and Latin spellings in Search.
     cleanTitles: false, searchTranslit: false,
     // Playback reliability (round 4). Defaults equal the engine's previous fixed values.
