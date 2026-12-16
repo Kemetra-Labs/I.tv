@@ -43,10 +43,12 @@
       if (m === hintsMode) return;
       hintsMode = m;
       D.clear(osdHints);
-      // From the one registry (js/core/keyhelp.js), the same entries the INFO panel reads.
-      // Episodes add CH+/CH- (next / previous episode), Blue (the list) and Green (go to a time);
-      // films keep the basic hints plus Red cinema (Go to time is in the controls row).
-      osdHints.appendChild(D.hintsFor('player', m));
+      var vod = [['ok', t('player.hintPause')], ['lr', t('player.hintSeek')], ['ud', t('player.hintControls')], ['red', t('hint.cinema')], ['green', t('player.goto')]];
+      // Episodes add CH+/CH- (and the remote's next / previous keys) and Blue for the list.
+      // Green goes to a time in a film and an episode alike, so it is in the shared vod hints.
+      osdHints.appendChild(D.hints(m === 'buttons' ? [['ok', t('player.hintChoose')], ['back', t('player.hintHide')]]
+        : m === 'live' ? [['ok', t('player.hintControls')], ['ud', t('player.hintZap')], ['blue', t('hint.guide')], ['yellow', t('hint.fav')]]
+          : m === 'ep' ? vod.concat([['ch', t('player.hintEpisode')], ['blue', t('player.episodes')]]) : vod));
     }
     osd.appendChild(osdTop); osd.appendChild(osdBottom);
     var spinner = D.h('div', 'player-spinner');
@@ -135,8 +137,8 @@
       var hasNum = it.num && new RegExp('(^|\\D)' + it.num + '(\\D|$)').test(String(it.title));
       titleEl.textContent = (it.kind === 'live' && it.num && !hasNum ? it.num + '  ' : '') + it.title;
       D.dirAuto(titleEl, it.title);
-      D.clear(logoEl);
-      if (it.kind === 'live') logoEl.appendChild(D.art(it.logo, it.title, 'art-logo'));
+      D.release(logoEl); D.clear(logoEl);
+      if (it.kind === 'live') logoEl.appendChild(D.art(it.logo, it.title, 'art-logo', { priority: ITV.imgqueue.FOCUSED }));
       var sub = '';
       if (it.kind === 'episode') sub = app.subtitleFor(it);
       else if (it.kind === 'live') {
@@ -481,7 +483,7 @@
     function errorText(code) {
       // The connection budget stopped this play: name the cap, not just the last failure.
       var diag = E.lastDiag;
-      if (diag && diag.capped) return t('err.attempts', { n: diag.maxTotalAttempts });
+      if (diag && diag.capped) return ITV.i18n.plural('err.attempts', diag.maxTotalAttempts);
       if (code === 'offline' || !ITV.platform.online()) return t('err.offline');
       if (code !== 'unsupported') return t('err.' + code);
       // Name the format only when the platform really decoded and refused it: an HTML5 error 4 before
@@ -594,12 +596,12 @@
     var epSeasonBtns = new UI.Buttons(epSeasons, { sticky: true });
     var epList = new UI.VList(epBody, {
       rowH: 136, height: 816,
-      render: function (ep) {
+      render: function (ep, idx, focused) {
         var playing = item && ep.id === item.id;
         var r = D.h('div', 'epp-row' + (playing ? ' playing' : ''));
         var th = D.h('div', 'epp-thumb');
         // A still only when the provider gives one; otherwise the episode number.
-        if (ep.logo) th.appendChild(D.art(U.artUrl(ep.logo, 'w300'), ep.title || '', ''));
+        if (ep.logo) th.appendChild(D.art(U.artUrl(ep.logo, 'w300'), ep.title || '', '', { priority: focused ? ITV.imgqueue.FOCUSED : ITV.imgqueue.NEXT }));
         else th.appendChild(D.h('span', 'epp-num', String(ep.episode || '')));
         r.appendChild(th);
         var txt = D.h('div', 'epp-text');
@@ -609,8 +611,8 @@
         if (playing) meta.push(t('player.epPlaying'));
         if (ep.duration) meta.push(t('common.minutes', { n: Math.round(ep.duration / 60) }));
         var p = app.lib.progressOf(ep.id);
-        if (p && !playing) meta.push(t('common.minLeft', { n: Math.max(1, Math.round((p.dur - p.pos) / 60)) }));
-        if (meta.length) txt.appendChild(D.dirAuto(D.h('div', 'epp-meta', meta.join(' \u00B7 ')), meta.join(' ')));
+        if (p && !playing) meta.push(ITV.i18n.plural('common.minLeft', Math.max(1, Math.round((p.dur - p.pos) / 60))));
+        if (meta.length) txt.appendChild(D.metaLine('epp-meta', meta));
         var pct = playing && E.duration() ? E.position() / E.duration() : app.lib.percent(ep.id);
         if (pct > 0 && pct < 1) txt.appendChild(D.progressBar(pct));
         r.appendChild(txt);
@@ -903,7 +905,6 @@
 
     return {
       el: el,
-      helpVariant: function () { return mode === 'buttons' ? 'buttons' : live ? 'live' : item && item.kind === 'episode' ? 'ep' : 'vod'; },
       // A reminder switched channel while the player was open (live or a movie).
       switchTo: function (ch) { app.lib.flush(); app.lib.addHistory(ch); start({ item: ch }); },
       enter: function (p, isBack) {

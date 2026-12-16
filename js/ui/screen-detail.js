@@ -5,7 +5,14 @@
 
   ITV.screens.detail = function (app) {
     var el = D.h('div', 'scr scr-detail');
-    var bg = D.h('div', 'detail-bg'); var shade = D.h('div', 'detail-shade');
+    // Backdrop: two layers inside the dimmed .detail-bg frame, crossfading like the hero
+    // (js/ui/screens-browse.js). The frame keeps the geometry and dimming (series full
+    // screen, cinema, high contrast); the layers only fade.
+    var bg = D.h('div', 'detail-bg');
+    var bgFront = D.h('div', 'detail-bg-layer detail-bg-on'), bgBack = D.h('div', 'detail-bg-layer');
+    bgBack.style.opacity = '0';
+    bg.appendChild(bgFront); bg.appendChild(bgBack);
+    var shade = D.h('div', 'detail-shade');
     var head = D.h('div', 'detail-head');
     var poster = D.h('div', 'detail-poster');
     var info = D.h('div', 'detail-info');
@@ -21,8 +28,8 @@
     cinemaBadge.appendChild(document.createTextNode(t('cinema.label')));
     el.appendChild(cinemaBadge);
     // Yellow marks an episode watched in the episode list and favorites the title elsewhere: the hint follows.
-    var hintsFav = D.hintsFor('detail', 'fav');
-    var hintsEp = D.hintsFor('detail', 'eps');
+    var hintsFav = D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['red', t('hint.cinema')], ['green', t('hint.search')], ['back', '']]);
+    var hintsEp = D.hints([['ok', t('common.play')], ['yellow', t('hint.watched')], ['blue', t('hint.list')], ['red', t('hint.cinema')], ['green', t('hint.search')], ['back', '']]);
     hintsEp.className += ' hidden';
     el.appendChild(hintsFav); el.appendChild(hintsEp);
 
@@ -31,13 +38,13 @@
     var seasonBtns = new UI.Buttons(seasonEl, { sticky: true });
     var eps = new UI.VList(epEl, {
       rowH: 104, height: 416,
-      render: function (ep) {
+      render: function (ep, idx, focused) {
         // Round 6: the episode to watch next is marked; a still from the provider is shown when there is one.
         var isNext = nextEpId && ep.id === nextEpId;
         var r = D.h('div', 'ep ep-thumbed' + (isNext ? ' ep-next' : ''));
         // Episode still when the provider sends one, else the series poster, else a clean placeholder.
         var th = D.h('div', 'ep-thumb');
-        th.appendChild(D.art(U.artUrl(ep.logo || ep._fallbackLogo || (item && item.logo), 'w300'), ep.title || '', ''));
+        th.appendChild(D.art(U.artUrl(ep.logo || ep._fallbackLogo || (item && item.logo), 'w300'), ep.title || '', '', { priority: focused ? ITV.imgqueue.FOCUSED : ITV.imgqueue.NEXT }));
         r.appendChild(th);
         var num = D.h('div', 'ep-num', String(ep.episode || ''));
         var txt = D.h('div', 'ep-text');
@@ -48,8 +55,8 @@
         var meta = [];
         if (ep.duration) meta.push(t('common.minutes', { n: Math.round(ep.duration / 60) }));
         var p = app.lib.progressOf(ep.id);
-        if (p) meta.push(t('common.minLeft', { n: Math.max(1, Math.round((p.dur - p.pos) / 60)) }));
-        if (meta.length) txt.appendChild(D.dirAuto(D.h('div', 'ep-meta', meta.join(' · ')), meta.join(' ')));
+        if (p) meta.push(ITV.i18n.plural('common.minLeft', Math.max(1, Math.round((p.dur - p.pos) / 60))));
+        if (meta.length) txt.appendChild(D.metaLine('ep-meta', meta));
         r.appendChild(num); r.appendChild(txt);
         if (app.lib.isWatched(ep.id)) r.appendChild(D.h('div', 'ep-done', '✓ ' + t('detail.watched')));
         var pct = app.lib.percent(ep.id);
@@ -85,22 +92,61 @@
       app.toast(t(syncCinema() ? 'cinema.on' : 'cinema.off'));
     }
 
+    // The detail backdrop joins the hero's scheduler (js/core/homeart.js): the picture is
+    // loaded before it is shown and crossfades in, so opening a title never pops a
+    // half-decoded backdrop over the text, and a backdrop that arrives late (provider
+    // details, TMDB) fades over the old one instead of replacing it in one frame. A page
+    // open is deliberate, so there is no focus-settle delay; the load still goes through
+    // the image queue at the focused tier with the backdrop size cap, and leaving the
+    // page cancels it.
+    var bgClearTimer = null, bgSwapGen = 0;
+    function swapBg(url) {
+      var old = bgFront, next = bgBack;
+      clearTimeout(bgClearTimer);
+      next.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : '';
+      next.className = 'detail-bg-layer detail-bg-on';
+      old.className = 'detail-bg-layer';
+      bgFront = next; bgBack = old;
+      var gen = ++bgSwapGen;
+      setTimeout(function () { if (gen === bgSwapGen) { next.style.opacity = ''; old.style.opacity = '0'; } }, 30);
+      bgClearTimer = setTimeout(function () {
+        if (bgBack !== old) return; // a newer swap already reused it
+        old.style.backgroundImage = '';
+      }, ITV.homeart.FADE_MS + 80);
+    }
+    var bgArt = new ITV.homeart.Scheduler({
+      settleMs: 0,
+      load: function (url, done) {
+        return D.loadImage(url, ITV.imgqueue.FOCUSED, ITV.imgqueue.BACKDROP_MAX_PX, ITV.imgqueue.BACKDROP_MAX_EDGE,
+          function (ok) { done(ok); });
+      },
+      onCommit: swapBg
+    });
+
     function renderInfo() {
-      D.clear(info); D.clear(poster);
+      D.clear(info); D.release(poster); D.clear(poster);
       var name = D.title(item);
-      poster.appendChild(D.art(item.logo, name, 'art-poster'));
+      // The poster is fetched near its shown size, like the cards (300 px wide here), not
+      // at the provider's raw size. A series page hides the poster (the backdrop is the
+      // picture), so its artwork is not loaded at all.
+      if (item.kind !== 'series') poster.appendChild(D.art(U.artUrl(item.logo, 'w500'), name, 'art-poster', { priority: ITV.imgqueue.FOCUSED }));
       var url = U.safeUrl(item.backdrop ? U.artUrl(item.backdrop, 'w1280') : U.artUrl(item.logo, item.kind === 'series' ? 'w1280' : 'w780'));
-      bg.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : 'none';
+      bgArt.show(url);
       info.appendChild(D.dirAuto(D.h('div', 'detail-title', name), name));
+      // The provider's title stays the headline; TMDB's Arabic title (same language=ar answer,
+      // js/core/tmdb.js) sits under it, quieter, only in an Arabic UI and only when it differs.
+      var nameAr = ITV.tmdb ? ITV.tmdb.secondaryTitle(item, ITV.i18n.current(), name) : '';
+      if (nameAr) info.appendChild(D.dirAuto(D.h('div', 'detail-title-ar', nameAr), nameAr));
       var meta = [];
       if (item.year || item._y) meta.push(item.year || item._y);
       var vl = versionLabel(item, true);
       if (vl) meta.push(vl);
       if (item.rating) meta.push('★ ' + (Math.round(item.rating * 10) / 10));
       if (item.duration) meta.push(t('common.minutes', { n: Math.round(item.duration / 60) }));
-      if (item.genre) meta.push(item.genre);
-      if (item.group && item.group !== item.genre) meta.push(item.group);
-      info.appendChild(D.dirAuto(D.h('div', 'detail-meta', meta.join('  ·  ')), meta.join(' ')));
+      var genre = ITV.tmdb ? ITV.tmdb.genreFor(item, ITV.i18n.current()) : item.genre;
+      if (genre) meta.push(genre);
+      if (item.group && item.group !== genre) meta.push(item.group);
+      if (meta.length) info.appendChild(D.metaLine('detail-meta', meta));
       if (item.unavailable) info.appendChild(D.h('div', 'detail-warn', t('detail.unavailable')));
       var plot = ITV.tmdb ? ITV.tmdb.plotFor(item, ITV.i18n.current()) : item.plot;
       if (plot) info.appendChild(D.dirAuto(D.h('div', 'detail-plot', plot), plot));
@@ -210,7 +256,7 @@
         for (var e = 0; e < seasons[s].episodes.length; e++) if (seasons[s].episodes[e].id === focusEpisodeId) sIdx = s;
       }
       seasonBtns.set(seasons.map(function (se, i) {
-        return { label: (se.name || t('detail.season', { n: se.season })) + ' · ' + t('detail.episodesCount', { n: se.episodes.length }), action: function () { sIdx = i; showEpisodes(); setZone('eps'); } };
+        return { label: (se.name || t('detail.season', { n: se.season })) + ' · ' + ITV.i18n.plural('detail.episodesCount', se.episodes.length), action: function () { sIdx = i; showEpisodes(); setZone('eps'); } };
       }));
       seasonBtns.i = sIdx; seasonBtns.render();
       showEpisodes(focusEpisodeId);
@@ -257,9 +303,9 @@
       if (ep.duration) meta.push(t('common.minutes', { n: Math.round(ep.duration / 60) }));
       if (ep.added) { var d = new Date(ep.added * 1000); meta.push(d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2)); }
       var p = app.lib.progressOf(ep.id);
-      if (p) meta.push(t('common.minLeft', { n: Math.max(1, Math.round((p.dur - p.pos) / 60)) }));
+      if (p) meta.push(ITV.i18n.plural('common.minLeft', Math.max(1, Math.round((p.dur - p.pos) / 60))));
       if (app.lib.isWatched(ep.id)) meta.push('✓ ' + t('detail.watched'));
-      if (meta.length) synEl.appendChild(D.h('div', 'syn-meta', meta.join('  ·  ')));
+      if (meta.length) synEl.appendChild(D.metaLine('syn-meta', meta));
       var own = ITV.tmdb ? ITV.tmdb.plotFor(ep, ITV.i18n.current()) : ep.plot;
       var plot = own || t('detail.noPlot');
       synEl.appendChild(D.dirAuto(D.h('div', 'syn-plot' + (own ? '' : ' syn-none'), plot), plot));
@@ -363,8 +409,7 @@
         }
         open(params);
       },
-      leave: function (next) { reqId++; leftTo = next; },
-      helpVariant: function () { return zone === 'eps' ? 'eps' : 'fav'; },
+      leave: function (next) { reqId++; leftTo = next; bgArt.stop(); clearTimeout(bgClearTimer); },
       focus: function () { setZone(zone); },
       key: function (k) {
         if (k === CIN.KEY) { toggleCinema(); return true; }

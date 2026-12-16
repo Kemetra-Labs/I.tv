@@ -40,6 +40,54 @@
   }
   app.hz = hz;
 
+  /* ---------------- visual capability: classify + measure, raise nothing ----------------
+     UX council idea 5 with its strict timing (js/core/visualcap.js): the modern/compat
+     tier is detected from the engine and can be forced in Settings > Display, but every
+     artwork ceiling stays exactly as it was in both tiers until a real-device session
+     produces numbers. Measurement runs once on the first session that browses (60 s
+     window) and again on demand from the Health Center (30 s); results are stored
+     locally in the Health record and shown there. Diagnostics never break input:
+     every entry point is guarded and the frame loop only runs around arrow keys. */
+  var visualSampler = null;
+  function nowMs() { return root.performance && root.performance.now ? root.performance.now() : Date.now(); }
+  app.visualCap = function () {
+    var info = P.info();
+    return ITV.visualcap.resolve({ ua: info.ua, override: app.lib ? app.lib.pref('visualMode') : 'auto' });
+  };
+  app.visualCeilings = function () { return ITV.visualcap.ceilings(app.visualCap().tier); };
+  app.measureVisual = function (trigger, done) {
+    try {
+      if (visualSampler && visualSampler.active) return false;
+      var cap = app.visualCap();
+      visualSampler = new ITV.visualcap.Sampler({
+        now: nowMs,
+        raf: root.requestAnimationFrame ? function (f) { return root.requestAnimationFrame(f); } : null,
+        durationMs: trigger === 'manual' ? 30000 : 60000,
+        onDone: function (r) {
+          // A first window with almost no browsing proves nothing and is not stored,
+          // so the next launch measures again; a manual run always stores its result.
+          if (trigger === 'manual' || ITV.visualcap.enough(r)) {
+            hz('visualResult', U.extend({}, r, cap));
+            hz('flush');
+          }
+          if (done) done(r);
+        }
+      });
+      return visualSampler.start(trigger);
+    } catch (e) { visualSampler = null; return false; }
+  };
+  app.visualMeasuring = function () { return !!(visualSampler && visualSampler.active); };
+  // Artwork loads report their decoded size here (js/ui/dom.js, hero in screens-browse.js);
+  // outside a measurement window this is one boolean check.
+  ITV.visualNoteImage = function (w, h) {
+    if (visualSampler && visualSampler.active) { try { visualSampler.noteImage(w, h); } catch (e) { /* ignore */ } }
+  };
+  function visualKey(k, t0) {
+    if (!visualSampler || !visualSampler.active) return;
+    if (k !== 'LEFT' && k !== 'RIGHT' && k !== 'UP' && k !== 'DOWN') return;
+    try { visualSampler.noteArrow(); visualSampler.noteKey(t0); } catch (e) { /* ignore */ }
+  }
+
   /* ---------------- toast & busy overlay ---------------- */
   var toastTimer;
   app.toast = function (msg, ms) {
@@ -92,6 +140,7 @@
   function renderRail() {
     var rail = $('rail');
     D.clear(rail);
+    rail.appendChild(D.h('div', 'rail-bg')); // the sliding panel behind the icons (css: transform only)
     // Zezo T.V: the mark always, the wordmark beside it when the rail opens (our own SVG files, as <img>).
     var brand = D.h('div', 'rail-brand');
     brand.appendChild(ITV.brand.img('mark', 'rail-mark'));
@@ -106,6 +155,7 @@
       var label = id === 'profiles' ? app.profileName(app.profile) : t('nav.' + id);
       it.appendChild(D.dirAuto(D.h('span', 'rail-label', label), label));
       it.setAttribute('data-i', i);
+      it.setAttribute('aria-posinset', i + 1); it.setAttribute('aria-setsize', items.length);
       rail.appendChild(it);
     }
     rail.setAttribute('aria-label', t('a11y.nav'));
@@ -176,6 +226,7 @@
     s.enter(s.params, !!isBack);
     renderRail();
     if (app.isPrivate()) syncPrivateBadge();
+    app.a11yPoke(); // the focused item changed with the screen (spoken focus + reading bar)
   }
 
   // go(name, params): push a screen. Root destinations replace the stack (one level, like a TV app),
@@ -318,7 +369,7 @@
       var rpos = app.lib.resumePosition(item.id), prog = app.lib.progressOf(item.id);
       if (rpos > 10) {
         var left = prog && prog.dur > rpos ? Math.max(1, Math.round((prog.dur - rpos) / 60)) : 0;
-        var rlabel = left ? t('resume.from', { t: U.formatDuration(rpos), n: left }) : t('resume.fromNoLeft', { t: U.formatDuration(rpos) });
+        var rlabel = left ? I18N.plural('resume.from', left, { t: U.formatDuration(rpos) }) : t('resume.fromNoLeft', { t: U.formatDuration(rpos) });
         var rtitle = item.kind === 'episode' ? app.subtitleFor(item) + (item.title ? ' · ' + item.title : '') : item.title;
         UI.menu({ title: rtitle, focus: 0, items: [
           { label: rlabel, value: 'resume' }, { label: t('common.restart'), value: 'restart' }, { label: t('common.cancel'), value: 'cancel' }
@@ -1074,7 +1125,7 @@
           hz('timing', 'catalogBuild', app.perf.catalogMs);
           if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceResult', s, res.status[s.id]); });
           loadGuide(res.epgUrls, !!opts.cacheOnly, !!opts.forceGuide && !opts.cacheOnly);
-          if (!opts.quiet && !opts.cacheOnly) app.toast(t('toast.loaded', { n: app.catalog.count() }));
+          if (!opts.quiet && !opts.cacheOnly) app.toast(I18N.plural('toast.loaded', app.catalog.count()));
           if (done) done(res);
           refreshScreens();
           setTimeout(maybeTips, 600);
@@ -1168,7 +1219,9 @@
     app.lastInput = Date.now();
     // The first key only wakes the screen from the screensaver.
     if (saverOn) { hideSaver(); e.preventDefault(); e.stopPropagation(); return; }
+    var t0 = nowMs();
     var handled = dispatch(k);
+    visualKey(k, t0);
     if (handled) { e.preventDefault(); e.stopPropagation(); }
     app.a11yPoke();
   }
@@ -1185,45 +1238,14 @@
     return handled;
   };
 
-  // The INFO panel, "What can I do here?": generated from the one hint registry
-  // (js/core/keyhelp.js) -- where you are, what the colours do here, and where
-  // Back goes. It is a plain menu dialog, so Back / OK on Close dismisses it
-  // and focus returns to the screen untouched underneath.
-  app.showKeyHelp = function (name) {
-    var cur = app.top();
-    name = name || (cur && cur.name);
-    var KH = ITV.keyhelp;
-    if (!KH || !KH.entry(name)) return false;
-    var variant = cur && cur.name === name && cur.helpVariant ? cur.helpVariant() : '';
-    var title = name === 'collection' && cur && cur.params && cur.params.topic
-      ? t('topic.' + cur.params.topic) : t(KH.titleKey(name));
-    var items = KH.panelHints(name, variant).map(function (x) {
-      return { label: t('help.key.' + x[0]) + ' \u2014 ' + t(x[1]), value: x[0] };
-    });
-    items.push({ label: t('common.close'), value: 'close' });
-    UI.menu({ title: t('help.title'), tag: 'keyhelp',
-      text: t('help.where', { s: title }) + '\n' + t('help.backLine', { s: t(KH.backKey(name)) }),
-      items: items, focus: items.length - 1 });
-    return true;
-  };
-
+  // The key contract, frozen (docs/LEDGER.md "Back and colour-key contract"): a dialog layer
+  // takes every key first, then the player, then the rail, then the screen (its zones first),
+  // then Back, then the rail again from a root screen's start edge, then Green for Search.
+  // Back itself walks one step out at a time: layer -> zone -> screen -> rail / Home -> exit.
   function dispatch(k) {
-    if (UI.modalOpen()) {
-      // INFO already owns the programme card (Live TV, guide, live player):
-      // pressing it again while that card is open asks what else can be done here.
-      var mi = k === 'INFO' && UI.modalInfo ? UI.modalInfo() : null;
-      if (mi && mi.tag === 'programme') { UI.closeModal(); return app.showKeyHelp(); }
-      return UI.modalKey(k);
-    }
+    if (UI.modalOpen()) return UI.modalKey(k);
     var cur = app.top();
     if (!cur) return false;
-    if (k === 'INFO') {
-      if (app.zone === 'rail' && cur.root) return app.showKeyHelp('rail');
-      // Only where INFO was unhandled: Live TV / guide / player keep their own
-      // INFO (programme card, OSD) -- see js/core/keyhelp.js info modes.
-      if (ITV.keyhelp && ITV.keyhelp.infoMode(cur.name) === 'panel' &&
-          !(cur.helpBlocked && cur.helpBlocked())) return app.showKeyHelp();
-    }
     if (cur.name === 'player') { if (!cur.key(k)) { if (k === 'BACK') app.back(); } return true; }
     if (app.zone === 'rail') return railKey(k);
     if (cur.key(k)) return true;
@@ -1350,7 +1372,7 @@
   // Final review (F4): after settings arrive from outside (a settings backup code, a transfer code), make
   // every stored setting take effect now, as the individual Settings rows do.
   app.applyPrefs = function () {
-    app.applyTheme(); app.applyMotion(); app.applySpeech(); app.applyTextSize(); app.applySubStyle(); app.applyEngineOptions(); app.homeBgSync();
+    app.applyTheme(); app.applyMotion(); app.applySpeech(); app.applyTextSize(); app.applySubStyle(); app.applyEngineOptions(); app.homeBgSync(); app.applyReadBar();
     ITV.dom.cleanTitles = !!app.lib.pref('cleanTitles');
   };
   app.applyTextSize = function () {
@@ -1400,8 +1422,32 @@
     var live = $('a11yLive');
     if (live && !on) live.textContent = '';
   };
+  // Focus reading bar (pref focusReadBar, off by default): the visible twin of the Announcer.
+  // It updates at once on every poke (the spoken text still waits for focus to settle), shows the
+  // focused item's full labelOf text with its position, and touches no layout: one fixed bar
+  // above the hints, pointer-transparent. Hidden in the player, in cinema mode, under any dialog
+  // (a secret field is never echoed big) and on the screensaver (A11Y.readBarVisible).
+  function syncReadBar() {
+    var bar = $('focusReadBar');
+    if (!bar) return;
+    var cur = app.top();
+    var on = A11Y.readBarVisible({ pref: !!(app.lib && app.lib.pref('focusReadBar')), screen: cur && cur.name,
+      modal: UI.modalOpen(), saver: saverOn,
+      cinema: !!(cur && cur.el && /(^| )cinema( |$)/.test(cur.el.className || '')) });
+    var el = on ? focusedEl() : null;
+    var text = el ? A11Y.labelOf(el, 1000) : '';
+    if (!text) { bar.className = 'focus-readbar hidden'; return; }
+    var pos = A11Y.positionOf(el);
+    $('focusReadText').textContent = text;
+    var posEl = $('focusReadPos');
+    posEl.textContent = pos ? t('a11y.position', { n: pos.n, total: pos.total }) : '';
+    posEl.style.display = pos ? '' : 'none';
+    D.dirAuto(bar, text);
+    bar.className = 'focus-readbar';
+  }
+  app.applyReadBar = syncReadBar;
   // Called after keys, pointer moves and background updates: speaks once focus has settled.
-  app.a11yPoke = function () { if (announcer) announcer.poke(); };
+  app.a11yPoke = function () { if (announcer) announcer.poke(); syncReadBar(); };
   function initA11y() {
     var live = $('a11yLive');
     if (!live) return;
@@ -1502,7 +1548,7 @@
       app.liveContext = app.visibleLive();
       if (top && top.name === 'player' && top.switchTo) top.switchTo(ch);
       else app.play(ch, { context: app.liveContext });
-    }, t('remind.switch'), { noLabel: t('remind.dismiss'), onNo: done });
+    }, t('remind.switch'), { noLabel: t('remind.dismiss'), onNo: done, safe: true }); // Dismiss focused first: a stray OK must never switch channel
   }
   app.checkReminders = checkReminders;
 
@@ -1607,6 +1653,8 @@
     app.applyTextSize();
     app.applyTheme();
     app.applyMotion();
+    // First session with no stored measurement: measure while the viewer browses.
+    try { if (!app.health || !app.health.d.visual) app.measureVisual('first'); } catch (e) { /* ignore */ }
     initA11y();
     startIntro();
     setInterval(upkeep, 15 * 60000);
