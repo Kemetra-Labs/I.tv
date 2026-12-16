@@ -19,6 +19,9 @@
     lang: '', audioLang: '', subLang: '', subtitles: 'auto', autoNext: true, autoNextSec: 10, preview: true,
     refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home', pinHash: '', homeHidden: '',
     textSize: 'normal', saverMin: 10, stillHours: 4, tipsSeen: false,
+    // EXPERIMENTAL voice search (Settings > Experimental): off by default, and the Search voice key
+    // appears only where the engine offers speech recognition (js/core/voice.js).
+    voiceSearch: false,
     // Round 5: show titles without tags ("Clean titles"), match Arabic and Latin spellings in Search.
     cleanTitles: false, searchTranslit: false,
     // Playback reliability (round 4). Defaults equal the engine's previous fixed values.
@@ -34,9 +37,6 @@
     // Round 11 (Settings > Display): no slides, fades or zoom on focus; speak the focused item through a
     // live region for TV screen readers (inert without one). Old saved data has neither key: the defaults.
     reduceMotion: false, a11ySpeak: true,
-    // EXPERIMENTAL voice search (Settings > Experimental): off by default, and the Search voice key
-    // appears only where the engine offers speech recognition (js/core/voice.js).
-    voiceSearch: false,
     // Cinema mode (Red on a detail page or in a film / episode): dim the interface around the
     // artwork or picture. Remembered per profile; old saved data has no key and reads as off.
     cinemaMode: false
