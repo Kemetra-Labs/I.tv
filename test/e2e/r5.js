@@ -205,13 +205,17 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   await pickMenu(resRow);
   const k4 = await ev(() => ITV.titles.qualityLabel(4));
   check('res4kOffered', await pickMenu((await labels('.modal .mitem-label')).filter(x => x.indexOf(k4) === 0)[0] || '\u0000'));
-  r.emptyZone = await ev(() => ({ opts: /focused/.test(document.querySelector('.scr-browse:not(.hidden) .browse-opts').className),
+  // Lens bar: the empty grid hands focus to the chips, and Back removes the last lens (res),
+  // leaving the language lens and its four titles; Down then returns to the grid.
+  r.emptyZone = await ev(() => ({ lens: !!document.querySelector('.scr-browse:not(.hidden) .lens-chip.focused'),
     cards: document.querySelectorAll('.scr-browse:not(.hidden) .browse-grid .card').length, none: !/hidden/.test(document.querySelector('.scr-browse:not(.hidden) .browse-none').className) }));
-  check('emptyGridLeavesFocus', r.emptyZone.opts && r.emptyZone.cards === 0 && r.emptyZone.none);
+  check('emptyGridLeavesFocus', r.emptyZone.lens && r.emptyZone.cards === 0 && r.emptyZone.none);
   await p.screenshot({ path: shots + '/r5-' + lang + '-filter-empty.png' });
+  await press('BACK'); await p.waitForTimeout(100);
+  check('backPopsLastLens', (await ev(() => document.querySelector('.scr-browse:not(.hidden) .browse-sub').textContent)).indexOf(await ev(n => ITV.i18n.plural('common.items', n), 4)) >= 0);
   await press('DOWN'); await p.waitForTimeout(100);
-  check('downGoesToCats', await ev(() => !!document.querySelector('.scr-browse:not(.hidden) .browse-cats .vrow.focused, .scr-browse:not(.hidden) .browse-cats .focused')));
-  await press('UP'); await press('OK'); await p.waitForTimeout(150);
+  check('downGoesToGrid', await ev(() => !!document.querySelector('.scr-browse:not(.hidden) .browse-grid .card.focused')));
+  await press('RED'); await p.waitForTimeout(150);
   check('clearFromEmpty', await pickMenu(await t('filter.clear')));
   // Continue Watching: progress on the Arabic copy, then 4K chosen as the version to open.
   await ev(a => { const L = ITV.app.lib, C = ITV.app.catalog, ar = C.get(a.incAr); L.saveProgress(ar, 1200, 8000); L.setVersion(ar._g, a.inc4k); ITV.app.go('home'); }, ids);

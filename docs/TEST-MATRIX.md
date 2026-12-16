@@ -263,3 +263,6 @@ Rows: 134 (133 apply to LG webOS, 128 to Samsung Tizen; the UX/UI council rounds
   no TV screen reader and a much faster CPU, so these runs say nothing about the rows above.
 - `npm run bench` (Node, server CPU) and `test/e2e/perf-dom.js`, `r6-perf.js`, `zap-perf.js` (desktop Chromium):
   timings for comparison between versions, not TV timings.
+| LENS-1 | Lens bar | Movies and Series, English and Arabic: chips above the grid only for lenses the category has data for (no duration chip on a fresh list payload); Up from the first row reaches the bar, Left/Right move chips the way the eye sees, OK cycles a lens and the grid + count update at once, Down returns to the grid | pending | pending |
+| LENS-2 | Lens bar | Combine three lenses (e.g. genre + decade + 7+), then Back three times: each press removes the last lens switched on, the next Back returns to the categories / Home; a combination with no matches keeps focus on the bar, never an empty grid | pending | pending |
+| LENS-3 | Lens bar | Watch part of a film, return to Movies: Unwatched appears and excludes it (and its other versions); a series started by one episode is excluded too; High contrast / Large text / Reduce motion keep chips readable with the focus ring visible | pending | pending |
