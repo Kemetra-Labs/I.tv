@@ -33,7 +33,10 @@
     theme: 'oled',
     // Round 11 (Settings > Display): no slides, fades or zoom on focus; speak the focused item through a
     // live region for TV screen readers (inert without one). Old saved data has neither key: the defaults.
-    reduceMotion: false, a11ySpeak: true
+    reduceMotion: false, a11ySpeak: true,
+    // Cinema mode (Red on a detail page or in a film / episode): dim the interface around the
+    // artwork or picture. Remembered per profile; old saved data has no key and reads as off.
+    cinemaMode: false
   };
   var LIVE_SORTS = ['number', 'name', 'most', 'recent'], LIVE_MERGES = ['strict', 'all', 'off'];
   // Choices offered in Settings > Playback; anything else (old or hand-edited data) means the default.
