@@ -107,6 +107,17 @@ html .prof-name[dir=auto] { text-align: center; }
 .hero-plot { margin-top: 16px; font-size: 28px; line-height: 1.42; color: #aab2c2; max-height: 120px; overflow: hidden; max-width: 980px; }
 /* Featured spotlight (Home, Up from the first row): a full-width picture, actions, and the rows lowered to a peek. */
 .hero-actions { margin-top: 30px; height: 92px; padding: 6px 8px 0; margin-left: -8px; white-space: nowrap; }
+/* One-decision hero (js/core/decision.js): one huge card -- bigger title, the written reason,
+   a big Play and two "Or this?" alternatives; the synopsis gives way to the reason. */
+.hero-text.hero-decision { width: 1500px; }
+.hero-decision .hero-title { font-size: 84px; line-height: 1.04; max-height: 176px; max-width: 1180px; }
+.hero-decision .hero-plot { display: none; }
+.hero-reason { margin-top: 16px; font-size: 36px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-decision .hero-reason { max-width: 1180px; }
+.hero-decision .hero-actions { height: 104px; }
+.hero-decision .hero-actions .btn { vertical-align: top; }
+.btn-big { height: 92px; line-height: 86px; padding: 0 54px; border-radius: 46px; font-size: 34px; font-weight: 700; }
+.btn-alt { max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
 .hero-dots { height: 12px; margin-top: 10px; }
 .hero-dot { display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin-right: 10px; background: rgba(255,255,255,.32); }
 .hero-dot.on { width: 36px; background: #fff; }
@@ -1254,6 +1265,8 @@ html .osd-pause-times[dir=auto] { text-align: center; }
 .text-large .health-report { font-size: 28px; line-height: 34px; }
 .text-large .cinema-badge { font-size: 28px; }
 .text-large .hero-title-ar { font-size: 40px; }
+.text-large .hero-reason { font-size: 40px; }
+.text-large .btn-big { font-size: 38px; }
 .text-large .detail-title-ar { font-size: 38px; }
 .text-large .focus-readbar { font-size: 44px; }
 .text-large .focus-readbar-pos { font-size: 38px; }

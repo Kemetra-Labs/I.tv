@@ -15,7 +15,7 @@ both an old and a new TV where possible: see the platform matrix in docs/REPORT-
 
 Suggested order: 1, FR-1 (does the app start at all on webOS 3), 2, 7, 8, 14, then the rest by round.
 
-Rows: 134 (133 apply to LG webOS, 128 to Samsung Tizen; the UX/UI council rounds added the VG, AR, VC, FV-3/KC, IP, AT/RB and CAL/INFO rows; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR, the 10 CP rows with the phone companion). The CP rows need the Android app from `companion-android/` on a phone on the same Wi-Fi as the TV; record the phone model and Android version too. Ids are stable: earlier notes and the ledger refer to them.
+Rows: 135 (134 apply to LG webOS, 129 to Samsung Tizen; the UX/UI council rounds added the VG, AR, VC, FV-3/KC, IP, AT/RB and CAL/INFO rows; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR, the 10 CP rows with the phone companion). The CP rows need the Android app from `companion-android/` on a phone on the same Wi-Fi as the TV; record the phone model and Android version too. Ids are stable: earlier notes and the ledger refer to them.
 
 | ID | Round | Area | Test | LG webOS | Samsung Tizen |
 | --- | --- | --- | --- | --- | --- |
@@ -185,6 +185,7 @@ Rows: 134 (133 apply to LG webOS, 128 to Samsung Tizen; the UX/UI council rounds
 | CAL-2 | Calibration | Black and sharpness | Same screen in a dark room: record how many near-black ramp steps stay distinguishable from their neighbours (merged steps = crushed black) in the OLED / Midnight / High contrast themes; fine lines and caption text over the gradient stay legible and do not shimmer; palette swatches match their names (brand pink, warm amber, OK green distinct). Back returns to Settings with the Display section as it was | pending | pending |
 | INFO-1 | INFO panel | Every screen | Press INFO on Home (rows and spotlight), My List, Movies, Series, Search, a detail page (buttons and episode list), Settings, Profiles and with the side menu open: the panel names the screen, lists what the colours do there (Green searches the category in Movies / Series, everywhere else it searches; Red's row meanings) and where Back goes; Back or Close dismisses it with focus exactly where it was. Arabic: panel reads right to left, key names in Arabic. Record whether the LG remote's INFO key reaches the app at all | pending | pending |
 | INFO-2 | INFO panel | Existing INFO kept | Live TV and the guide: INFO still opens the programme card first; INFO again with the card open shows the panel; on a channel / programme with no guide data INFO shows the panel at once. Live player: INFO shows the programme card, INFO again the panel. Film / episode: INFO still only shows / hides the OSD. Source form with the TV keyboard up: INFO does not open the panel over it | pending | pending |
+| DH-1 | One-decision hero | Decision card | With a film 18 minutes from the end, a finished episode with a next one, and a favorite channel whose next programme starts within 30 minutes: Up from Home's first row shows ONE huge card (not five cycling titles) naming the reminder / soonest programme first, with the reason written under the title (minutes left, next episode, starts in N minutes), a big Play/Resume and two named "Or this?" alternatives; choosing an alternative makes it the card and the old one becomes an alternative; past the last button the card does not change, and leaving it focused 60 s changes nothing. Arabic: reason and "أو ده؟" read right to left, minutes agree (دقيقة واحدة / دقيقتين / 10 دقائق), buttons fit the 56-inch panel without a cut-edge chip. With no progress, no reminders and no favorite-channel programme soon, the plain spotlight with dots returns. Record which decision was proposed each time and whether Play was pressed from the hero or the rows were searched instead | pending | pending |
 
 ## Automated evidence available today (not device evidence)
 
@@ -216,6 +217,9 @@ Rows: 134 (133 apply to LG webOS, 128 to Samsung Tizen; the UX/UI council rounds
   focus ring, Arabic letter-spacing reset, core contrast pairs >= 4.5:1, Large-text and
   High-contrast coverage with shrinking exception lists). Node only; reference screenshots are a
   device-session step (VG-1), not desktop evidence.
+- One-decision hero: `test/decision.test.js` (declared priority, dishonest facts dropped,
+  alternatives and dedupe, spotlight fallback, Arabic minute agreement, wiring and no
+  cycling while focused). Node only; not device evidence for DH-1.
 - Auto quality: `test/autoq.test.js` (controller safeguards with a fake clock, movie-ladder
   language/codec exclusion, preferences, and the real engine stepping down / climbing back
   with position kept, floor, manual pin, seek grace, preview vs promotion). Node only; not
