@@ -562,18 +562,36 @@
     if (g && !CH.merges(g, view.merge === 'all' ? 'all' : 'strict')) alts = null;
     var others = CH.order(ch, alts, pref, function (x) { return x.url && !app.isBlocked(x, h); });
     if (!others.length) return null;
-    var urls = [], labels = [];
+    var urls = [], labels = [], levels = [];
     function add(x, own) {
       var list = [x.url].concat(x.alts || []);
       for (var i = 0; i < list.length; i++) if (list[i] && urls.indexOf(list[i]) < 0) {
         var q = ITV.titles.qualityLabel(CH.quality(x)), s = app.sourceOf(x), multi = app.sources.length > 1;
         labels.push(x.title + (q && x.title.indexOf(q) < 0 ? '  \u00B7  ' + q : '') + (multi && s ? '  \u00B7  ' + s.name : '') + (i ? '  \u00B7  ' + t('player.backup') : ''));
         urls.push(list[i]);
+        levels.push(CH.quality(x)); // known quality per URL, for auto quality (autoq.js)
       }
     }
     add(ch, true);
     for (var j = 0; j < others.length; j++) add(others[j]);
-    return { urls: urls, labels: labels };
+    return { urls: urls, labels: labels, levels: levels };
+  };
+
+  // A film's quality ladder for the player (autoq.movieLadder over its version group):
+  // same language tags and codec only, one copy per level. Null when the provider gave
+  // no real ladder — the film then plays exactly as before. Episodes get none: series
+  // versions would need the same episode mapped across copies, which the catalog does
+  // not prove, so auto quality honestly does not touch them.
+  app.movieLadder = function (item) {
+    if (!item || item.kind !== 'movie') return null;
+    return ITV.autoq.movieLadder(item, app.versionsOf(item));
+  };
+  // The quality options every full-screen play carries (Settings > Playback).
+  app.qualityOpts = function (levels) {
+    if (!levels) return null;
+    var floor = app.lib.pref('autoQualityFloor');
+    return { levels: levels, auto: app.lib.pref('autoQuality') !== false,
+      floor: [1, 2, 3].indexOf(floor) >= 0 ? floor : 2 };
   };
 
   // Own channel numbers; lists and zapping follow at once.
@@ -1482,6 +1500,15 @@
     try { starts = new ITV.health.StartTracker(); } catch (e) { starts = null; }
     function startSample(r) { if (r) hz('started', r.ms, r.kind, r.play); }
     app.engine.on('diag', function (d) { var it = app.engine.item; hz('diag', d, it ? app.sourceOf(it) : null); });
+    // Auto quality never changes in silence: every step (and the floor holding, and a
+    // manual pin) is toasted with the quality it landed on.
+    app.engine.on('quality', function (d) {
+      var q = d && ITV.titles.qualityLabel(d.q);
+      if (!q) return;
+      var key = d.action === 'down' ? 'quality.down' : d.action === 'up' ? 'quality.up'
+        : d.action === 'floor' ? 'quality.floor' : d.action === 'manual' ? 'quality.manual' : 'quality.autoOn';
+      app.toast(t(key, { q: q }), d.action === 'floor' ? 6000 : 4000);
+    });
     app.engine.on('load', function (item, info) { if (starts) { try { startSample(starts.load(item ? item.kind : '', info)); } catch (e) { /* ignore */ } } });
     app.engine.on('state', function (s) {
       if (starts) { try { startSample(starts.state(s)); } catch (e) { /* ignore */ } }

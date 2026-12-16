@@ -165,10 +165,15 @@
       subEl.textContent = sub; D.dirAuto(subEl, sub);
       updateSource();
     }
-    // "Source 2 of 3" only when the item has alternates. Never the URL.
+    // "Source 2 of 3" only when the item has alternates. Never the URL. When the copies
+    // have known qualities, the current one is named too (auto or pinned), so a quality
+    // change is visible in the OSD as well as in the toast that announced it.
     function updateSource() {
-      var si = E.sourceInfo();
-      srcEl.textContent = E.item && si.count > 1 ? t('player.source', { n: si.index, m: si.count }) : '';
+      var si = E.sourceInfo(), parts = [];
+      if (E.item && si.count > 1) parts.push(t('player.source', { n: si.index, m: si.count }));
+      var qi = E.qualityInfo();
+      if (qi && qi.q) parts.push(t('player.quality') + ': ' + ITV.titles.qualityLabel(qi.q) + (qi.auto ? ' (' + t('quality.auto') + ')' : ''));
+      srcEl.textContent = parts.join('  \u00B7  ');
     }
 
     function updateTime() {
@@ -223,7 +228,9 @@
     // What the video controls row depends on, in one string: the row is rebuilt only when it changes.
     var rowSig = '';
     function rowSignature() {
+      var qi = E.qualityInfo();
       return [item ? item.id : '', live ? 1 : 0, E.state === 'paused' ? 1 : 0, E.seekable() ? 1 : 0, E.item && E.urls.length > 1 ? 1 : 0,
+        qi ? qi.q + (qi.auto ? 'a' : 'm') : '',
         item && item.liveOf ? 1 : 0, app.sleepAt ? app.sleepLeft() : 0, ITV.i18n.current(),
         item && item.kind === 'episode' ? (adjacentEp(item, -1) ? 'p' : '') + (adjacentEp(item, 1) ? 'n' : '') : ''].join('|');
     }
@@ -248,6 +255,10 @@
       list.push({ label: t('player.aspect'), action: aspectMenu });
       // Backup streams (item.alts): one at a time, the current connection closes first.
       if (E.item && E.urls.length > 1) list.push({ label: t('player.switchSource'), action: function () { switchSource(); } });
+      // Quality: only when copies of known quality exist. Pinning one turns auto off for
+      // this play; Auto hands it back (unless auto quality is off in Settings).
+      var qi = E.qualityInfo();
+      if (qi) list.push({ label: t('player.quality') + ': ' + (qi.auto ? t('quality.auto') + ' \u00B7 ' : '') + (ITV.titles.qualityLabel(qi.q) || t('player.backup')), action: qualityMenu });
       list.push({ label: t('player.streamInfo'), action: streamInfo });
       if (item && item.liveOf) list.push({ label: '● ' + t('player.backToLive'), primary: true, action: backToLive });
       if (live) {
@@ -405,6 +416,21 @@
       updateSource(); setStatus();
       if (mode === 'buttons') buildButtons();
     }
+    function qualityMenu() {
+      var qi = E.qualityInfo();
+      if (!qi) return;
+      var items = [];
+      if (app.lib.pref('autoQuality') !== false) items.push({ label: t('quality.auto'), value: 'auto', active: qi.auto });
+      qi.choices.forEach(function (c) {
+        items.push({ label: ITV.titles.qualityLabel(c.q), value: c.idx, active: !qi.auto && qi.q === c.q });
+      });
+      UI.menu({ title: t('player.quality'), items: items, onPick: function (it) {
+        if (it.value === 'auto') E.setQualityAuto();
+        else E.setQuality(it.value);
+        updateSource();
+        if (mode === 'buttons') buildButtons();
+      } });
+    }
     // Only what the platform actually reported; empty fields are left out.
     function streamInfo() {
       var si = E.streamInfo(), rows = [];
@@ -416,6 +442,7 @@
       if (si.sources > 1) rows.push(t('info.source') + ': ' + t('player.source', { n: si.source, m: si.sources }));
       if (si.live != null) rows.push(t('info.type') + ': ' + (si.live ? t('info.live') : t('info.vod')));
       if (si.buffering != null) rows.push(t('info.buffering') + ': ' + si.buffering);
+      if (si.quality) rows.push(t('info.quality') + ': ' + ITV.titles.qualityLabel(si.quality) + (si.qualityAuto ? ' (' + t('quality.auto') + ')' : ''));
       UI.menu({ title: t('player.streamInfo'), text: rows.length ? '' : t('info.none'),
         items: rows.map(function (r) { return { label: r, value: r }; }).concat([{ label: t('common.close'), value: '' }]) });
     }
@@ -803,7 +830,22 @@
       var urls = p.urls, ls = live && !urls ? app.liveSources(item) : null;
       srcLabels = ls ? ls.labels : null;
       if (ls) urls = ls.urls;
-      E.play(item, { startAt: live ? 0 : (p.startAt || 0), urls: urls, force: !(E.item && E.item.id === item.id && E.state !== 'error' && E.state !== 'idle') });
+      // Auto quality ladder: the station copies' known qualities (live), or a film's
+      // same-language, same-codec versions. Anything else (episodes, catch-up, a single
+      // copy) gets none and plays exactly as before.
+      var levels = ls ? ls.levels : null, startIdx = 0;
+      if (!live && !urls) {
+        var lad = app.movieLadder(item);
+        if (lad) {
+          urls = lad.urls; levels = lad.levels; startIdx = lad.startIdx;
+          srcLabels = lad.items.map(function (v, i) {
+            return ITV.titles.qualityLabel(lad.levels[i]) || t('player.backup');
+          });
+        }
+      }
+      E.play(item, { startAt: live ? 0 : (p.startAt || 0), urls: urls, urlIdx: startIdx,
+        quality: app.qualityOpts(levels),
+        force: !(E.item && E.item.id === item.id && E.state !== 'error' && E.state !== 'idle') });
       showOsd(false);
       setStatus();
     }
@@ -854,6 +896,15 @@
       subsText.textContent = s && s.text ? String(s.text).replace(/<[^>]*>/g, '') : '';
       clearT('subs');
       if (s && s.ms) timers.subs = setTimeout(function () { subsText.textContent = ''; }, s.ms);
+    });
+    E.on('quality', function (d) {
+      if (!active()) return;
+      if (d && (d.action === 'down' || d.action === 'up' || d.action === 'manual')) {
+        subsText.textContent = ''; langApplied = false; // a different copy: tracks may differ
+      }
+      updateSource();
+      if (mode === 'buttons') buildButtons();
+      else if (mode === 'osd') refreshRow();
     });
     E.on('error', function (code, it) { if (active() && it === item) showError(code); });
     E.on('ended', function (it) {

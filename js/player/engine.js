@@ -16,6 +16,9 @@
  *   state(state, errorClass)   idle|loading|playing|paused|buffering|retrying|offline|error|ended (+ 'suspended')
  *   retry(attempt, max)  error(class, item)  ended(item)  ready(duration)  progress(pos, dur)  time(pos, dur)
  *   tracks()  subtitle({text, ms})
+ *   quality({action, q, fromQ, idx})  auto quality (js/core/autoq.js): 'down' / 'up' after an
+ *            auto switch between known-quality copies, 'floor' when the floor held, 'manual'
+ *            when the viewer pinned a quality, 'auto' when they handed it back. q is 1-4.
  *   load(item, {preview, again, promoted})  a new play (play(), restore(), retry(), replay after the end)
  *            or {again: true} for a source switch of the same play; {promoted: true} when a preview
  *            (play(item, {preview: true})) becomes the real play of the same item (the repeated call
@@ -39,6 +42,7 @@
   'use strict';
   var isNode = typeof module !== 'undefined' && module.exports;
   var U = isNode ? require('../core/util.js') : root.ITV.util;
+  var AQ = isNode ? require('../core/autoq.js') : root.ITV.autoq;
 
   var DEFAULTS = {
     startTimeoutMs: 20000,   // no picture after this long -> treat as failure
@@ -98,6 +102,9 @@
     this.offlineSpent = 0;
     this.offlineSince = 0;
     this.switching = false;
+    this.quality = null;     // autoq Controller for this play, or null (no known-quality copies)
+    this.startIdx = 0;       // source index the viewer started at (retry returns here)
+    this.lastSeekAt = 0;     // buffering right after a seek is not network evidence
     this.lastDiag = null;
     this.stats = { buffering: 0 };
     this.subDelay = 0;
@@ -172,14 +179,22 @@
       // The backup list may have grown since the stream started (Live preview started before the station's
       // sources were known, or with fewer): take the new list, keeping the source that is playing.
       if (opts.urls) this._adoptUrls(opts.urls);
+      // A preview promoted to full screen gains its quality ladder here; a source list
+      // adopted without levels drops the ladder rather than switching on stale qualities.
       if (this.preview && !opts.preview) { this.preview = false; this.emit('load', item, { promoted: true }); }
+      if (opts.quality) this.quality = this._makeQuality(opts, this.urlIdx);
+      else if (opts.urls) this.quality = null;
+      this._armQualityUp();
       return false;
     }
     this.item = item;
     this.preview = !!opts.preview; // Live TV's preview box: the same player, but not a play the viewer chose
     this.live = opts.live != null ? opts.live : item.kind === 'live';
     this.urls = (opts.urls || [item.url].concat(item.alts || [])).filter(Boolean);
-    this.urlIdx = 0;
+    this.startIdx = Math.max(0, Math.min(this.urls.length - 1, Math.round(Number(opts.urlIdx) || 0)));
+    this.urlIdx = this.startIdx;
+    this.quality = this._makeQuality(opts, this.urlIdx);
+    this.lastSeekAt = 0;
     this.attempt = 0;
     this.lastPos = opts.startAt || 0;
     this.error = null;
@@ -192,6 +207,64 @@
     this.emit('load', item, { preview: this.preview });
     this._start();
     return true;
+  };
+
+  // Auto quality for one play (opts.quality: {levels, auto, floor, ...}, see autoq.js).
+  // A preview never steps quality by itself: nobody chose it, and no badge would be seen.
+  Engine.prototype._makeQuality = function (opts, idx) {
+    var q = opts && opts.quality;
+    if (!q || !q.levels || !AQ) return null;
+    var c = new AQ.Controller({ levels: q.levels, idx: idx, ceilingQ: q.ceilingQ || q.levels[opts.urlIdx || 0],
+      floor: q.floor, auto: q.auto !== false && !this.preview, manual: q.manual,
+      stalls: q.stalls, windowMs: q.windowMs, stableMs: q.stableMs, cooldownMs: q.cooldownMs });
+    return c.choices().length ? c : null;
+  };
+  // What the player shows: current quality, auto or pinned, and the menu choices.
+  Engine.prototype.qualityInfo = function () {
+    var c = this.quality;
+    if (!c || !this.item) return null;
+    var choices = c.choices();
+    if (!choices.length) return null;
+    return { q: c.currentQ(), auto: c.auto && !c.manual, manual: c.manual, floor: c.floor, choices: choices };
+  };
+  // The viewer pinned a quality level (its first source index): auto is off for this
+  // play, and only picking Auto again hands control back. Manual always wins.
+  Engine.prototype.setQuality = function (idx) {
+    var c = this.quality;
+    if (!c || !this.item || idx == null || idx < 0 || idx >= this.urls.length) return false;
+    var fromQ = c.currentQ();
+    c.setManual(idx);
+    this._clear('qup');
+    if (idx !== this.urlIdx) this._switchTo(idx);
+    this.emit('quality', { action: 'manual', q: c.currentQ(), fromQ: fromQ, idx: idx });
+    return true;
+  };
+  Engine.prototype.setQualityAuto = function () {
+    var c = this.quality;
+    if (!c || !this.item) return false;
+    c.setAuto(Date.now());
+    this.emit('quality', { action: 'auto', q: c.currentQ(), fromQ: c.currentQ(), idx: this.urlIdx });
+    this._armQualityUp();
+    return true;
+  };
+  // An auto decision from the controller: switch (closing the current connection first,
+  // like every source switch), then report it — never in silence.
+  Engine.prototype._qualitySwitch = function (d) {
+    var c = this.quality;
+    if (!c || !d) return;
+    if (d.action === 'floor') { this.emit('quality', d); return; }
+    c.applied(d.idx, Date.now(), d.action);
+    this._switchTo(d.idx);
+    this.emit('quality', d);
+  };
+  // After stableWait of continuous playing, one step back up. Any buffering or pause
+  // cancels the wait (the 'waiting' / 'paused' handlers clear the timer).
+  Engine.prototype._armQualityUp = function () {
+    var c = this.quality, self = this;
+    if (!c || this.state !== 'playing' || this.timers.qup || c.higherIdx() < 0 || !c.active()) return;
+    this._timer('qup', c.stableMs(), function () {
+      if (self.state === 'playing') self._qualitySwitch(c.onStable());
+    });
   };
 
   // Replace the source list without restarting: the playing URL keeps playing and keeps its place
@@ -210,8 +283,19 @@
   Engine.prototype.switchSource = function (idx) {
     if (!this.item || this.urls.length < 2) return false;
     if (idx != null && (idx < 0 || idx >= this.urls.length || idx === this.urlIdx)) return false;
+    var to = idx != null ? idx : (this.urlIdx + 1) % this.urls.length;
+    // Switching source by hand is a manual choice: auto quality stands down for this play.
+    var c = this.quality, wasAuto = !!(c && c.auto && !c.manual), fromQ = c ? c.currentQ() : 0;
+    if (c) c.setManual(to);
+    this._switchTo(to);
+    if (wasAuto && c.currentQ()) this.emit('quality', { action: 'manual', q: c.currentQ(), fromQ: fromQ, idx: to });
+    return true;
+  };
+  // The switch itself, shared by the manual and auto paths: position kept for VOD, the
+  // current connection closed first, late events from the old source dropped by session.
+  Engine.prototype._switchTo = function (idx) {
     if (!this.live) { var p = this.position(); if (p > 0) this.lastPos = p; }
-    this.urlIdx = idx != null ? idx : (this.urlIdx + 1) % this.urls.length;
+    this.urlIdx = idx;
     this.attempt = 0;
     this.error = null;
     this.switching = true;
@@ -219,7 +303,6 @@
     try { this.a.stop(); } catch (e) { /* ignore */ }
     this.emit('load', this.item, { preview: this.preview, again: true });
     this._start();
-    return true;
   };
 
   Engine.prototype._start = function () {
@@ -265,24 +348,32 @@
         this.switching = false;
         this._set('playing');
         this._armStableReset();
+        this._armQualityUp();
         break;
       case 'waiting':
         // A seek while paused also reports buffering (AVPlay); only a player that is really
         // trying to play can stall.
         if ((this.state === 'playing' || this.state === 'paused') && !this.a.paused()) {
           this._clear('stable'); // buffering breaks the stable run
+          this._clear('qup');    // ...and the climb back up starts over
           this.stats.buffering++;
           this._set('buffering');
           this._timer('stall', this.o.stallTimeoutMs, function () { self._handleError(ERR.TIMEOUT); });
+          // Auto quality evidence: one buffering episode. Buffering the viewer caused
+          // by seeking is not evidence about the network, so it never counts.
+          if (this.quality && Date.now() - this.lastSeekAt > 3000) {
+            var d = this.quality.onStall(Date.now());
+            if (d) this._qualitySwitch(d);
+          }
         }
         break;
       case 'paused':
-        if (this.state === 'playing' || this.state === 'buffering') { this._clear('stall'); this._clear('stable'); this._set('paused'); }
+        if (this.state === 'playing' || this.state === 'buffering') { this._clear('stall'); this._clear('stable'); this._clear('qup'); this._set('paused'); }
         break;
       case 'time':
         var pos = this.a.position();
         if (pos > 0) this.lastPos = pos;
-        if (this.state === 'buffering' && !this.a.paused()) { this._clear('stall'); this._set('playing'); this._armStableReset(); }
+        if (this.state === 'buffering' && !this.a.paused()) { this._clear('stall'); this._set('playing'); this._armStableReset(); this._armQualityUp(); }
         var now = Date.now();
         if (!this.live && now - this.lastProgressAt >= this.o.progressEveryMs) { this.lastProgressAt = now; this.emit('progress', pos, this.duration()); }
         this.emit('time', pos, this.duration());
@@ -342,7 +433,9 @@
     }
     if (this.urlIdx < this.urls.length - 1) {
       this._diag(code, raw, 'next-source');
-      this.urlIdx++; this.attempt = 0; this.switching = true; this._start(); return;
+      this.urlIdx++; this.attempt = 0; this.switching = true;
+      if (this.quality) this.quality.noteExternal(this.urlIdx);
+      this._start(); return;
     }
     this._diag(code, raw, 'fail');
     this._fail(code);
@@ -410,7 +503,11 @@
 
   Engine.prototype.retry = function () {
     if (!this.item) return;
-    this.attempt = 0; this.urlIdx = 0; this.error = null; this.offlineSpent = 0; this.switching = false;
+    // Back to where the viewer started — or to their pinned quality, which still wins.
+    this.attempt = 0;
+    this.urlIdx = this.quality && this.quality.manual ? this.quality.idx : this.startIdx;
+    if (this.quality) this.quality.resetTo(this.urlIdx);
+    this.error = null; this.offlineSpent = 0; this.switching = false;
     this.emit('load', this.item, { preview: this.preview });
     this._start();
   };
@@ -428,6 +525,7 @@
     if (item && wasActive && !this.live) this.emit('progress', pos, dur);
     this.item = null;
     this.preview = false;
+    this.quality = null;
   };
 
   Engine.prototype.togglePause = function () {
@@ -443,11 +541,12 @@
   Engine.prototype.seekBy = function (deltaSec) {
     if (!this.seekable()) return false;
     var t = U.clamp(this.position() + deltaSec, 0, Math.max(0, this.duration() - 2));
+    this.lastSeekAt = Date.now();
     this.a.seek(t);
     this.lastPos = t;
     return true;
   };
-  Engine.prototype.seekTo = function (sec) { if (!this.seekable()) return false; this.a.seek(sec); this.lastPos = sec; return true; };
+  Engine.prototype.seekTo = function (sec) { if (!this.seekable()) return false; this.lastSeekAt = Date.now(); this.a.seek(sec); this.lastPos = sec; return true; };
 
   Engine.prototype.position = function () { try { var p = this.a.position(); return p > 0 ? p : this.lastPos; } catch (e) { return this.lastPos; } };
   Engine.prototype.duration = function () { try { var d = this.a.duration(); return isFinite(d) && d > 0 ? d : 0; } catch (e) { return 0; } };
@@ -456,7 +555,8 @@
   // A failed or finished stream stays as it is (its error box or next-episode prompt is on screen).
   Engine.prototype.suspend = function () {
     if (!this.item || this.state === 'idle' || this.state === 'error' || this.state === 'ended') return;
-    this.suspended = { item: this.item, pos: this.position(), live: this.live, urls: this.urls, preview: this.preview };
+    this.suspended = { item: this.item, pos: this.position(), live: this.live, urls: this.urls, preview: this.preview,
+      urlIdx: this.urlIdx, quality: this.quality ? this.quality.snapshot() : null };
     if (!this.live) this.emit('progress', this.suspended.pos, this.duration());
     this._clear();
     this.session++;
@@ -471,7 +571,8 @@
     if (!s) return false;
     if (stillValid && !stillValid(s.item)) { this.item = null; this.emit('state', 'idle'); return false; }
     this.item = null;
-    this.play(s.item, { startAt: s.pos, live: s.live, urls: s.urls, force: true, preview: s.preview });
+    this.play(s.item, { startAt: s.pos, live: s.live, urls: s.urls, force: true, preview: s.preview,
+      urlIdx: s.urlIdx || 0, quality: s.quality });
     return true;
   };
 
@@ -493,6 +594,8 @@
       out.source = this.urlIdx + 1; out.sources = this.urls.length;
       out.live = !!this.live;
       out.buffering = this.stats.buffering;
+      var qi = this.qualityInfo();
+      if (qi && qi.q) { out.quality = qi.q; out.qualityAuto = qi.auto; }
     }
     return out;
   };

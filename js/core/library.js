@@ -35,6 +35,11 @@
     cleanTitles: false, searchTranslit: false,
     // Playback reliability (round 4). Defaults equal the engine's previous fixed values.
     liveRetries: 5, startTimeoutSec: 20,
+    // Auto quality (js/core/autoq.js): step to a known lighter copy only after repeated
+    // buffering, climb back when stable, never below autoQualityFloor (2 = HD) by itself.
+    // Old saved data has neither key: on, with the HD floor. A quality pinned by hand in
+    // the player always wins over this for that play.
+    autoQuality: true, autoQualityFloor: 2,
     // Subtitle look (see js/player/subs.js); the defaults are the look I.tv always had.
     subSize: 'm', subColor: 'white', subBg: 'shadow', subPos: 'bottom',
     // Round 7 (Live TV): channel sort, filters, merging duplicate channels, preferred quality for backups.
@@ -66,7 +71,7 @@
     lang: ['', 'en', 'ar'], audioLang: AUDIO_LANGS, subLang: SUB_LANGS, subtitles: ['auto'], autoNextSec: [10],
     refreshHours: REFRESH_CHOICES, liveFormat: ['ts'], aspect: ['contain', 'cover', 'fill'], startup: ['home', 'last'],
     textSize: ['normal', 'large'], saverMin: SAVER_CHOICES, stillHours: STILL_CHOICES,
-    liveRetries: RETRY_CHOICES, startTimeoutSec: START_TIMEOUT_CHOICES,
+    liveRetries: RETRY_CHOICES, startTimeoutSec: START_TIMEOUT_CHOICES, autoQualityFloor: [1, 2, 3],
     // Same lists as js/player/subs.js CHOICES (checked in test/transfer.test.js).
     subSize: ['s', 'm', 'l'], subColor: ['white', 'yellow'], subBg: ['none', 'shadow', 'box'], subPos: ['bottom', 'raised'],
     liveSort: LIVE_SORTS, liveQuality: [0, 1, 2, 3, 4], liveMerge: LIVE_MERGES, altQuality: [0, 1, 2, 3, 4], theme: THEMES
