@@ -92,13 +92,13 @@
       variants: {
         fav: {
           bar: [['ok', 'common.play'], ['yellow', 'hint.fav'], ['blue', 'hint.list'],
-            ['red', 'hint.cinema'], ['back', '']],
+            ['red', 'hint.cinema'], ['green', 'hint.search'], ['back', '']],
           panel: [['ok', 'common.play'], ['yellow', 'hint.fav'], ['blue', 'hint.list'],
             ['red', 'hint.cinema'], ['green', 'help.searchAnywhere'], ['info', 'help.title']]
         },
         eps: {
           bar: [['ok', 'common.play'], ['yellow', 'hint.watched'], ['blue', 'hint.list'],
-            ['red', 'hint.cinema'], ['back', '']],
+            ['red', 'hint.cinema'], ['green', 'hint.search'], ['back', '']],
           panel: [['ok', 'common.play'], ['yellow', 'hint.watched'], ['blue', 'hint.list'],
             ['red', 'hint.cinema'], ['green', 'help.searchAnywhere'], ['info', 'help.title']]
         }
@@ -106,7 +106,7 @@
     },
     live: {
       title: 'nav.live', back: 'help.back.live', info: 'programme',
-      bar: [['ok', 'common.play'], ['yellow', 'hint.fav'], ['blue', 'hint.guide'], ['green', 'hint.search']],
+      bar: [['ok', 'common.play'], ['yellow', 'hint.fav'], ['red', 'remind.set'], ['blue', 'hint.guide'], ['green', 'hint.search']],
       panel: [['ok', 'common.play'], ['yellow', 'hint.fav'], ['blue', 'hint.guide'],
         ['green', 'help.searchCategory'], ['red', 'help.remindNext'], ['digits', 'help.channelNumber'],
         ['info', 'help.infoProgramme']]
@@ -141,7 +141,7 @@
         },
         vod: {
           bar: [['ok', 'player.hintPause'], ['lr', 'player.hintSeek'], ['ud', 'player.hintControls'],
-            ['red', 'hint.cinema']],
+            ['red', 'hint.cinema'], ['green', 'player.goto']],
           panel: [['ok', 'player.hintPause'], ['lr', 'player.hintSeek'], ['ud', 'player.hintControls'],
             ['red', 'hint.cinema'], ['green', 'player.goto'], ['info', 'help.infoOsd']]
         }

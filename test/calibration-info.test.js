@@ -65,11 +65,11 @@ test('hint bars keep their exact lists, now from the registry', function () {
   assert.deepStrictEqual(KH.barHints('home', 'hero'),
     [['ok', 'player.hintChoose'], ['yellow', 'hint.fav'], ['blue', 'hint.list'], ['green', 'hint.search']]);
   assert.deepStrictEqual(KH.barHints('detail', 'fav'),
-    [['ok', 'common.play'], ['yellow', 'hint.fav'], ['blue', 'hint.list'], ['red', 'hint.cinema'], ['back', '']]);
+    [['ok', 'common.play'], ['yellow', 'hint.fav'], ['blue', 'hint.list'], ['red', 'hint.cinema'], ['green', 'hint.search'], ['back', '']]);
   assert.deepStrictEqual(KH.barHints('detail', 'eps'),
-    [['ok', 'common.play'], ['yellow', 'hint.watched'], ['blue', 'hint.list'], ['red', 'hint.cinema'], ['back', '']]);
+    [['ok', 'common.play'], ['yellow', 'hint.watched'], ['blue', 'hint.list'], ['red', 'hint.cinema'], ['green', 'hint.search'], ['back', '']]);
   assert.deepStrictEqual(KH.barHints('live'),
-    [['ok', 'common.play'], ['yellow', 'hint.fav'], ['blue', 'hint.guide'], ['green', 'hint.search']]);
+    [['ok', 'common.play'], ['yellow', 'hint.fav'], ['red', 'remind.set'], ['blue', 'hint.guide'], ['green', 'hint.search']]);
   assert.deepStrictEqual(KH.barHints('guide'),
     [['ok', 'common.play'], ['yellow', 'hint.now'], ['blue', 'common.close']]);
   assert.deepStrictEqual(KH.barHints('movies'),
@@ -84,7 +84,7 @@ test('hint bars keep their exact lists, now from the registry', function () {
     [['ok', 'player.hintPause'], ['lr', 'player.hintSeek'], ['ud', 'player.hintControls'], ['red', 'hint.cinema'],
       ['ch', 'player.hintEpisode'], ['blue', 'player.episodes'], ['green', 'player.goto']]);
   assert.deepStrictEqual(KH.barHints('player', 'vod'),
-    [['ok', 'player.hintPause'], ['lr', 'player.hintSeek'], ['ud', 'player.hintControls'], ['red', 'hint.cinema']]);
+    [['ok', 'player.hintPause'], ['lr', 'player.hintSeek'], ['ud', 'player.hintControls'], ['red', 'hint.cinema'], ['green', 'player.goto']]);
   assert.deepStrictEqual(KH.barHints('player', 'buttons'),
     [['ok', 'player.hintChoose'], ['back', 'player.hintHide']]);
   // Rows screens share the bar but keep their own title / Back line.
