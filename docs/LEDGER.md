@@ -2,7 +2,8 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-16: Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-16: everyday Arabic (UX/UI council recommendation 3; see "Everyday Arabic"
+below). Before that, Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
@@ -14,7 +15,6 @@ The top half of this file is current: architecture, the one capability table, th
 limitations, blockers, owner actions and next tasks. The "History" half below keeps each round's notes as written
 at the time (stale statements there are marked); where the two differ, the top half wins.
 
-Also 2026-12-16: focus stays visible (UI.Buttons windows overflowing rows / the seasons column so the chosen button is always inside its container; see the Look capability row). Also 2026-12-16: auto quality (step to a known lighter copy only after repeated buffering, climb back when stable, HD floor, manual pin wins; see "Auto quality").
 
 Also 2026-12-16: image priority and detail backdrop (UX council recommendations 6-7: one priority
 queue for all artwork, detail backdrop through the hero scheduler, raw-artwork size cap, rail slides by
@@ -33,6 +33,13 @@ cannot be spelled out on the TV keyboard. Still working from the phone: keys, se
 My List, and text into non-secret fields (search, names, the source name and server address, the transfer
 code, the companion address). Full encryption is deferred until after the real-device gate, as a designed
 session-key scheme. DEVICE VALIDATION REQUIRED (TEST-MATRIX CP-10).
+
+Also 2026-12-16: visual freeze and drift guards (UX/UI council recommendations 4-5; see "Visual
+freeze" below). The three 22 px texts are at the 24 px floor, amber #ffb347 means favorite or next
+episode only, the focus exceptions carry the one 4 px ring, Arabic letter-spacing is reset, safe
+edges are 40 px top / 44 px bottom, Large-text and High-contrast coverage is widened, and
+`test/visual-freeze.test.js` guards all of it. IMPLEMENTED AND VERIFIED (unit); the look on a TV
+panel and the reference screenshot set remain DEVICE VALIDATION REQUIRED (TEST-MATRIX VG-1).
 
 ## Objective
 
@@ -188,6 +195,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Look (R6) | Home spotlight with slow idle rotation, quality tags, next-episode action | IMPLEMENTED AND VERIFIED (unit, desktop) | r6.js |
 | Look | Cinema mode (Red on a detail page or in a film / episode: backdrop / picture forward, interface dimmed around it, focused control full, badge, OSD hides sooner, remembered per profile and in Settings > Display; live keeps Red for the last channel) | IMPLEMENTED AND VERIFIED (unit); desktop checks added to player-controls e2e, not run here; look and Red key on a TV DEVICE VALIDATION REQUIRED | test/cinema.test.js; TEST-MATRIX CM-1 to CM-3 |
 | Look | Focus stays visible (UI.Buttons windows an overflowing row or column -- long seasons column, extra detail actions, player controls, episode-panel seasons -- so the chosen button and its ring stay inside the container, in Arabic RTL too; the window only moves when the choice leaves it and resets at the first button; replaces the player-only slide) | IMPLEMENTED AND VERIFIED (unit); look and remote feel on a TV DEVICE VALIDATION REQUIRED | test/focusview.test.js; TEST-MATRIX FV-1 to FV-2 |
+| Look | Visual freeze (declared system in the css/app.css header: no new colour/size/radius outside it until after the device session; amber = favorite/next only; one 4 px focus ring; 24 px floor; Arabic letter-spacing reset; 40/44 px safe edges; widened Large-text and High-contrast coverage) | IMPLEMENTED AND VERIFIED (unit); panel look and reference screenshots DEVICE VALIDATION REQUIRED | test/visual-freeze.test.js; TEST-MATRIX VG-1 |
 | Look | Live Home background (last / current channel, with sound, behind Home while browsing; same one engine as preview and full screen, adopted without a reload, handed over to the player / Live TV, stopped anywhere else; badge names the channel; hidden / adult / Kids channels never play; per profile, Settings > Playback) | EXPERIMENTAL (off by default: it spends the subscription's one connection on the first screen); IMPLEMENTED AND VERIFIED (unit, incl. the real engine never holding two loads); picture, sound and AVPlay rect behaviour on a TV DEVICE VALIDATION REQUIRED | test/homebg.test.js; TEST-MATRIX HB-1 to HB-3 |
 | Look | Home artwork background (the focused title's backdrop / poster behind the whole Home screen while browsing, dimmed under reading-side and bottom scrims so row and card text stays readable; the hero's own picture stretched full-frame, so no extra download or decode; 400 ms settle + load-before-show + 450 ms opacity crossfade, hidden layer emptied at rest; channels / chips without a backdrop fall back to the brand backdrop; suspended while the live channel background plays -- the channel wins; per profile, Settings > Display, on by default) | IMPLEMENTED AND VERIFIED (unit); the dimmed look, crossfade smoothness and browsing speed on an old TV DEVICE VALIDATION REQUIRED | test/homeart.test.js; TEST-MATRIX HA-1 to HA-3 |
 | Look | Arabic + RTL (incl. High contrast marker: final RTL-1; LTR code and key keyboards: R10, final RTL-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | i18n.test.js, every e2e suite in ar |
@@ -452,6 +460,49 @@ session's evidence; this decision is recorded now so the difference is deliberat
 6. Xtream per-category lazy loading, only if TV measurements show the download or JSON parse is the bottleneck.
 7. Phone companion: IMPLEMENTED (see "Phone companion" below); next is TEST-MATRIX CP-1 to CP-10 on a phone and a TV.
 
+Also 2026-12-16: focus signal and key contract (cut-edge "more" counts on windowed buttons, the frozen Back / colour-key contract with honest tips and hints, reminder confirm starting on Dismiss, no idle hero rotation; see "Focus signal, Back and colour-key contract"). Also 2026-12-16: focus stays visible (UI.Buttons windows overflowing rows / the seasons column so the chosen button is always inside its container; see the Look capability row). Also 2026-12-16: auto quality (step to a known lighter copy only after repeated buffering, climb back when stable, HD floor, manual pin wins; see "Auto quality").
+
+## Focus signal, Back and colour-key contract (2026-12-16, UX/UI council recommendations 1-2)
+
+IMPLEMENTED AND VERIFIED (unit; desktop e2e r6 updated, not run here); the look and the keys
+on a real remote are DEVICE VALIDATION REQUIRED (TEST-MATRIX FV-3, KC-1 to KC-3). The owner's
+TV is a 56-inch LG from 2024, so these are judged on a large modern panel first, with the
+oldest supported platform (webOS 3 / Chromium 38) as the floor.
+
+- **"More" signal on windowed buttons.** `UI.Buttons` already kept the chosen button inside
+  its container; now each cut edge also says how many buttons lie beyond it ("‹ +2" /
+  "+3 ›", "▲ +n" / "+n ▼" for the seasons column), from `focusview.more(win, n)`. The chip
+  overlays the edge corner in the existing focus fill, takes no pointer, carries no words
+  (no new strings), and follows the themes and cinema dimming. Measuring now reads offsets
+  instead of a viewport rect per button (only the container and the first button are
+  rect-measured, for the start padding), so the focused button's scale cannot move the
+  window.
+- **The Back contract, in one line: Back walks layer -> zone -> screen -> rail / Home -> exit, one step per press.** A dialog / panel / OSD / channel list closes first, then the
+  screen's inner zone returns to its start zone (Settings rows to sections, Live channels
+  to categories, player controls to hidden), then the screen stack pops, then a root screen
+  goes Home or to the rail, and only Home's rail asks to exit (Cancel focused). Named
+  exceptions that predate the contract and stay: the live banner's first Back right after
+  zapping only hides the banner; Back in Live / Movies with an in-category search typed
+  clears the search first; Settings opened from the Health Center returns there; Back stops
+  voice listening in Search. Dispatch order is frozen with it: dialog, player, rail, screen,
+  Back, rail edge, Green search.
+- **The colour-key map is frozen as it is; the teaching now matches it.** The tips no longer
+  claim Green searches "from anywhere" (in a film it goes to a time; browsing and Settings
+  search), the Arabic tip opens the channel list with Right (the start side), and the empty
+  My List text names Blue, not Yellow. Hint bars gained the three they were missing: Red
+  "Remind me" in Live TV, Green "Go to time" for a film (episodes already said it), Green
+  "Search" in Settings (beside the title; the lists run to the bottom edge) and on the
+  detail page. No strings were added or removed, so en/ar parity is unchanged.
+- **Two surfaces no longer move under the hand.** The reminder confirm focuses Dismiss
+  first (`safe: true`), so a stray OK cannot switch channel. The Home spotlight no longer
+  rotates by itself while it has the focus and never resets its chosen button; the next
+  title is one forward press past the last action, by hand only. (`featured.Rotator` stays
+  as a tested core helper, now unused by the spotlight.)
+- **Tests:** `test/key-contract.test.js` (dispatch order, the Back walk, the colour matrix
+  per screen, the hint bars, tip truth in en + ar, reminder safety, hero stillness) and
+  `test/focusview.test.js` (`more` counts, chip wiring, offset measuring); `test/e2e/r6.js`
+  now checks no idle rotation and the kept hero button instead of the old rotation.
+
 ## Owner decisions (2026-12-15)
 
 - **Launcher name:** the app is listed as **"Zezo T.V"** on both TVs (`appinfo.json` title, `tizen/config.xml`
@@ -627,6 +678,54 @@ Nothing here has run on a TV.
   (TEST-MATRIX PC-1 to PC-8).
 
 ---
+
+## Visual capability layer: classify and measure, raise nothing (2026-12-16)
+
+UX council idea 5, at the council's strict timing: measurement preparation only, no blind
+ceiling raise before a real-device session with numbers. The owner's TV is a modern 2024
+56-inch LG; the oldest supported platform (webOS 3 / Chromium 38, Tizen 2017 / Chromium 47)
+stays the floor and loses nothing.
+
+- **Tier gate.** `js/core/visualcap.js` classifies modern/compat from the Chromium engine
+  major already in the user agent (`ITV.platform.info`): engine >= 85 is modern (roughly
+  2022-and-later TV engines), the floor and any unknown engine are compat. Settings >
+  Display > Visual capability (appended last, per profile, pref `visualMode`) offers
+  Automatic / Modern / Compatibility; forcing a mode is explicit and reversible, and the
+  note says plainly that nothing else changes yet. Imported settings accept only the
+  three offered values.
+- **Ceilings unchanged, by construction.** `visualcap.ceilings()` returns today's sizes
+  for both tiers and for a manual Modern override alike: backdrop w1280, poster w342,
+  wide w780, no neighbour prefetch, `raised: false`. No call site was repointed, so
+  backdrop/poster sharpness, prefetch and effects behave exactly as before this PR.
+  Raising any of them for the modern tier is a later change that must cite device-session
+  numbers (TEST-MATRIX VC-2/VC-3), not this classification.
+- **Measurement.** A sampler window runs on the first session that actually browses
+  (60 s; an idle window stores nothing and the next launch retries) and on demand from
+  Health Center > App > Measure visual performance now (30 s). It records key-press to
+  painted focus (dispatch start to the next rAF frame; median/p95/max over arrow
+  presses), frame intervals and an estimated dropped-frame count while an arrow is held
+  (intervals past two 60 Hz frames), and the count plus decoded pixel sizes of artwork
+  loaded in the window (largest picture, total megapixels). Download bytes are not
+  claimed: they are not honestly measurable for cross-origin provider artwork, and the
+  Health row says so. The frame loop runs only around arrow keys inside a window;
+  outside one, artwork notes are a single boolean check. Every entry point is guarded
+  so diagnostics cannot break input.
+- **Storage and display.** The last measurement (numbers and enums only, bounded and
+  rebuilt field by field) persists in the existing local Health record, shows in Health
+  Center > App next to the detected/forced tier and engine, is cleared with the other
+  diagnostics, and rides in the sanitized report as `visual.current` (with
+  `ceilingsRaised: false`) and `visual.lastMeasurement`. Nothing leaves the TV.
+- **Deferred by measurement, not implemented:** a UHD-panel (3840-wide canvas) experiment
+  and blur / Ken Burns touches. Both are separate, later experiments gated on VC-2/VC-3
+  numbers, modern tier only, off under Reduce motion, compat untouched; see TEST-MATRIX
+  VC-4. The A/B session plan (ambient artwork background, live Home background, w1280
+  backdrop sharpness on the 56-inch panel) is TEST-MATRIX VC-3.
+- **Tests:** `test/visualcap.test.js` (8 tests: detection incl. floor/unknown, override
+  resolution, ceilings identical in both tiers, sampler with a fake clock/rAF incl. a
+  100 ms stall, auto-stop and idle-window rule, preference default/per-profile/import
+  check, Health persistence/sanitization/report, en + ar strings and wiring). Tier
+  accuracy, measurement overhead and every number on real hardware are DEVICE
+  VALIDATION REQUIRED (TEST-MATRIX VC-1 to VC-4).
 
 ## Cinema mode (2026-12-16)
 
@@ -808,6 +907,44 @@ dipped through black), and an off switch for the effect.
   geometry); the browser checks now read the visible layer (`.hero-bg-on`). The dimmed look
   over a bright poster, crossfade smoothness and browsing speed on an old TV are DEVICE
   VALIDATION REQUIRED (TEST-MATRIX HA-1 to HA-3).
+
+## Visual freeze and drift guards (2026-12-16)
+
+UX/UI council recommendations 4-5, before the real-device session. The freeze is declared in the
+`css/app.css` header: no new colour, font size or border radius outside the declared system until
+after the session; a change that needs one amends the header in the same commit and says why.
+
+- **24 px floor:** the three 22 px texts (`.key-ch`, `.te-unit`, `.te-note`) are 24 px.
+- **Amber means one thing:** `#ffb347` stays on favorites (`.badge.fav`, `.chan-fav`) and the next
+  episode (`.next-count`, `.ep-next`, `.ep-tag`) only. Everything else took an existing semantic:
+  hero kind and settings values are text `#eef1f6`; programme/guide/synopsis times and meta, OSD
+  status and the recommendation reason are secondary `#c6ccd8`; form messages are error `#ff8a8a`
+  (success stays green); the Kids badge is brand-button `#e0245a` with white text; a Health problem
+  row is brand `#ff3d6e` (an error row stays `#ff6b6b`); a selected Sports chip and the live now-bar
+  are brand `#ff3d6e`, like every other selection and progress fill. No new colours.
+- **One focus ring:** form fields, profile tiles and chips (and the health report, found with them)
+  now carry the same 4 px white ring; High contrast gives them the 6 px yellow ring.
+- **Arabic joining:** `letter-spacing` is reset in RTL for the hero kind, private badge and LIVE
+  badge; the classes that keep it carry Latin/digits/codes only, pinned by the guard test.
+- **Safe edges:** text and controls stay at least 40 px from the top and 44 px from the bottom
+  (badges 16/36 -> 40 px top; hints bar 80 -> 96 px with rows/guide ending above it; rail clock,
+  zap hint, health report and transfer position lifted; zap body 960 -> 880 px, matching its
+  list height in JS). Backgrounds and video still bleed; the guide picture window is picture, not
+  text, and keeps its corner. Nothing moves on the primary LG 56-inch 2024 target beyond a few px.
+- **Coverage:** Large text and High contrast now cover the reading classes that were outside them
+  (hints, meta lines, form labels/notes, guide/live/detail secondary text, badges, titles that fit).
+- **Guards:** `test/visual-freeze.test.js` fails on any font under 24 px, amber outside
+  favorite/next, a focus ring under 4 px, letter-spacing without an Arabic reset, a core
+  text/background pair under 4.5:1, or a text class outside Large text / High contrast. Coverage
+  exceptions are documented in the test with reasons (display sizes in fixed boxes, fixed badges
+  and row glyphs, subtitles with their own setting, the fixed-line transfer code, hero plot and
+  channel name in fixed-height boxes) and capped, so the lists only shrink.
+- **Reference screenshots:** DEFERRED to the device session (TEST-MATRIX VG-1). The repo's only
+  screenshot script (`test/e2e/r6-shots.js`) is desktop Chromium for review, not a simulator
+  baseline, so no screenshot infrastructure was invented here.
+
+IMPLEMENTED AND VERIFIED (unit: `test/visual-freeze.test.js`, full suite). DEVICE VALIDATION
+REQUIRED for the panel look, overscan and the reference set (VG-1).
 
 # History
 
@@ -1616,3 +1753,27 @@ language's forward arrow, and companion en + ar were rerun and pass). The Androi
 Noticed, not changed: `js/core/transfer.js` keeps reserved ids in an object literal with a `'__proto__'` key,
 which sets the prototype instead of adding a key; its check still refuses `__proto__` only because
 `RESERVED['__proto__']` is then truthy. The companion uses an array for the same list.
+
+## Everyday Arabic (2026-12-16, UX/UI council recommendation 3)
+
+The CLDR plural engine (`I18N.plural`, already correct) now serves every counted noun instead of
+collections / sources / transfer counts only: titles, channels, loaded toast, catch-up days,
+episodes per season, minutes left and the resume label, refresh / still-watching hours, guide
+channels, source-test entries, collection and channel-group limits, the capped-connection
+message, and three Health problem lines gained `.one/.two/.few/.many` forms in English and
+Arabic (928 -> 1001 keys, parity still guarded; the test that pinned the wrong Arabic
+"5 عنوان" now pins "5 عناوين"). `test/arabic-daily.test.js` guards the counted-key list: each
+key has all forms in both languages and no call site may use plain `t()` for one. Large counters
+carry thousands separators (`I18N.formatCount`, applied inside `plural()` and at the catalog /
+guide / versions / transfer-length counters; years, channel numbers and percents never pass
+through it). Meta lines (Home hero, detail, episode rows, synopsis, player episodes, guide
+header) are built by `D.metaLine`: the line keeps the UI's direction and reading order and each
+part is an isolated run (`D.iso`), so a Latin provider genre no longer flips the whole line
+against an Arabic one. Search keyboard: each layout reads in its own script's direction whatever
+the UI language (Latin left to right, as the Latin code prompts and the PIN pad already were;
+Arabic right to left), Left/Right move focus the way the eye sees it on that layout, and the
+Arabic layout gained ؤ / ئ (seven keys a row; the old nine-key digit row overflowed the Search
+panel). Search folding already treated ؤ / ئ as و / ي (`titles.searchKey`, now pinned by test);
+`U.normalize` is deliberately unchanged because content ids derive from it and must never move.
+IMPLEMENTED AND VERIFIED (unit, `test/arabic-daily.test.js`); reading the meta lines and the
+cross-language keyboard on a real TV is DEVICE VALIDATION REQUIRED (TEST-MATRIX AR-1 to AR-3).

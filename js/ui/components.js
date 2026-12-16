@@ -388,28 +388,56 @@
     this.keepInView(els);
   };
   // Measure in flow coordinates (start edge first, so an Arabic row measures like an English
-  // one), ask focusview for the visible window, hide the buttons outside it. A container that
-  // is not laid out (its screen is hidden) shows everything; the next render fixes the window.
+  // one), ask focusview for the visible window, hide the buttons outside it, and mark each cut
+  // edge with how many buttons lie beyond it. A container that is not laid out (its screen is
+  // hidden) shows everything; the next render fixes the window.
+  // Only the container and the first button need a viewport rect (for the start padding); the
+  // rest are offset reads, which ignore the focused button's scale, so the window cannot shift
+  // just because the ring grew. Offsets share one offsetParent, so their differences are the
+  // flow positions whichever ancestor that is.
   Buttons.prototype.keepInView = function (els) {
     if (els.length < 2 || !this.el.getBoundingClientRect) return;
     var c = this.el.getBoundingClientRect();
     if (!c.width || !c.height) return;
-    var r0 = els[0].getBoundingClientRect(), r1 = els[1].getBoundingClientRect();
-    var column = r1.top > r0.top + r0.height / 2; // stacked buttons: the seasons column
-    var pos = [], sizes = [], k, r;
+    var r0 = els[0].getBoundingClientRect();
+    var column = els[1].offsetTop > els[0].offsetTop + els[0].offsetHeight / 2; // stacked: the seasons column
+    var pos = [], sizes = [], k, b;
     for (k = 0; k < els.length; k++) {
-      r = els[k].getBoundingClientRect();
-      if (column) { pos.push(r.top - c.top); sizes.push(r.height); }
-      else if (rtl()) { pos.push(c.right - r.right); sizes.push(r.width); }
-      else { pos.push(r.left - c.left); sizes.push(r.width); }
+      b = els[k];
+      if (column) { pos.push(b.offsetTop - els[0].offsetTop); sizes.push(b.offsetHeight); }
+      else if (rtl()) { pos.push((els[0].offsetLeft + els[0].offsetWidth) - (b.offsetLeft + b.offsetWidth)); sizes.push(b.offsetWidth); }
+      else { pos.push(b.offsetLeft - els[0].offsetLeft); sizes.push(b.offsetWidth); }
     }
-    var start = pos[0], pad = Math.max(0, start);
-    for (k = 0; k < pos.length; k++) pos[k] -= start;
+    // The first button's inset from the container's start edge is the padding on that side.
+    var pad = Math.max(0, column ? r0.top - c.top : rtl() ? c.right - r0.right : r0.left - c.left);
     // 8px for the focus ring's shadow, so the ring itself stays inside the container.
     var limit = (column ? c.height : c.width) - 2 * pad - 8;
     var win = ITV.focusview.windowSlice(pos, sizes, limit, this.i, this.winLo);
     this.winLo = win.lo;
     for (k = 0; k < els.length; k++) if (k < win.lo || k > win.hi) els[k].style.display = 'none';
+    this.moreMark(column, ITV.focusview.more(win, els.length));
+  };
+  // "‹ +2" / "+3 ›" at a cut edge (▲ / ▼ for the seasons column): the focus staying visible is
+  // not enough if nothing says more buttons exist beyond the edge. The chip overlays the edge
+  // corner, never takes the pointer, and carries no words, so it needs no translation.
+  Buttons.prototype.moreMark = function (column, more) {
+    if (!more.before && !more.after) return;
+    // The chips are positioned against the container; a static one becomes the anchor (an
+    // already-positioned container, like the detail rows, keeps its own positioning).
+    if (typeof getComputedStyle !== 'undefined' && getComputedStyle(this.el).position === 'static') {
+      this.el.style.position = 'relative';
+    }
+    var self = this;
+    function chip(side, n) {
+      var label = column ? (side === 'start' ? '▲ +' + n : '+' + n + ' ▼')
+        : side === 'start' ? (rtl() ? '+' + n + ' ›' : '‹ +' + n)
+        : (rtl() ? '‹ +' + n : '+' + n + ' ›');
+      var el = D.h('div', 'btn-more btn-more-' + side + (column ? ' btn-more-col' : ''), label);
+      el.setAttribute('aria-hidden', 'true');
+      self.el.appendChild(el);
+    }
+    if (more.before) chip('start', more.before);
+    if (more.after) chip('end', more.after);
   };
   Buttons.prototype.setFocused = function (f) { this.focused = f; this.render(); };
   Buttons.prototype.key = function (k) {
@@ -654,7 +682,9 @@
   /* ---------------- On-screen keyboard ---------------- */
   var LAYOUTS = {
     en: ['abcdefg', 'hijklmn', 'opqrstu', 'vwxyz12', '3456789', '0.-\'&:'],
-    ar: ['ابتثجحخ', 'دذرزسشص', 'ضطظعغفق', 'كلمنهوي', 'ءةىأإآ1', '234567890'],
+    // ؤ / ئ included (search folding already treats them as و / ي, js/core/titles.js searchKey);
+    // seven keys a row, so no row runs wider than the Search panel.
+    ar: ['ابتثجحخ', 'دذرزسشص', 'ضطظعغفق', 'كلمنهوي', 'ءةىأإآؤ', 'ئ123456', '7890'],
     // Keys and tokens (TMDB): letters, digits and the symbols a key can hold; Caps switches case.
     key: ['abcdefghij', 'klmnopqrst', 'uvwxyz0123', '456789._-'],
     // Round 10 transfer codes (Crockford base32): digits, the 22 letters a code body can hold (no l, o, u)
@@ -685,6 +715,10 @@
     return rows;
   };
   Keyboard.prototype.render = function () {
+    // Each layout reads in its own script's direction, whatever the UI language: Latin layouts
+    // left to right (as the Latin code prompts and the PIN pad already are), Arabic right to
+    // left. Mirroring the English alphabet inside an Arabic UI only made it unfindable.
+    this.el.setAttribute('dir', this.layout === 'ar' ? 'rtl' : 'ltr');
     D.clear(this.el);
     var rows = this.rows();
     this.r = U.clamp(this.r, 0, rows.length - 1); this.c = U.clamp(this.c, 0, rows[this.r].length - 1);
@@ -726,7 +760,10 @@
   };
   Keyboard.prototype.key = function (k) {
     if (this.clearArmed && k !== 'OK') { this.clearArmed = false; this.render(); }
-    var rows = this.rows(), d = hdir(k);
+    var rows = this.rows();
+    // Left / Right move the focus the way the eye sees it on this layout (see render): on the
+    // Arabic layout Right steps to the previous key, on Latin layouts to the next.
+    var d = (k === 'RIGHT' ? 1 : k === 'LEFT' ? -1 : 0) * (this.layout === 'ar' ? -1 : 1);
     if (d) { var c = this.c + d; if (c < 0 || c >= rows[this.r].length) return false; this.c = c; this.render(); return true; }
     if (k === 'UP') { if (this.r === 0) return false; this.r--; this.c = Math.min(this.c, rows[this.r].length - 1); this.render(); return true; }
     if (k === 'DOWN') { if (this.r === rows.length - 1) return false; this.r++; this.c = Math.min(this.c, rows[this.r].length - 1); this.render(); return true; }

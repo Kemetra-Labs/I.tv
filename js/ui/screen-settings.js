@@ -107,7 +107,7 @@
         busy = false;
         if (!r.ok) { msg(I18N.srcError(r.error || 'network')); return; }
         var extra = ITV.sources.insecure(v.source) ? '  ' + t('src.insecure') : '';
-        msg((r.detail && r.detail.channels ? t('src.okChannels', { n: r.detail.channels }) : t('src.ok')) + extra, true);
+        msg((r.detail && r.detail.channels ? I18N.plural('src.okChannels', r.detail.channels) : t('src.ok')) + extra, true);
         if (then) then(v.source);
       });
     }
@@ -188,6 +188,10 @@
     var head = D.h('div', 'browse-title', t('nav.settings'));
     var secEl = D.h('div', 'set-sections'), rowsEl = D.h('div', 'set-rows');
     el.appendChild(head); el.appendChild(secEl); el.appendChild(rowsEl);
+    // Green searches from Settings too (app dispatch); it was the one screen that never said so.
+    var setHints = D.hints([['ok', t('player.hintChoose')], ['green', t('hint.search')], ['back', '']]);
+    setHints.className += ' settings-hints';
+    el.appendChild(setHints);
     var zone = 'sec';
     // New sections go last, so the positions of the existing ones never change.
     var returnTo = null;
@@ -244,7 +248,7 @@
       if (sec === 'sources') {
         app.sources.forEach(function (s) {
           var st = app.status[s.id] || {};
-          var stateTxt = st.ok ? t('common.items', { n: st.count }) : st.fromCache ? t('src.cached', { d: fmtDate(st.cachedAt) }) : st.error && st.error !== 'none' ? I18N.srcError(st.error) : '';
+          var stateTxt = st.ok ? I18N.plural('common.items', st.count) : st.fromCache ? t('src.cached', { d: fmtDate(st.cachedAt) }) : st.error && st.error !== 'none' ? I18N.srcError(st.error) : '';
           var notes = [s.lastRefresh ? t('set.lastRefresh', { d: fmtDate(s.lastRefresh) }) : t('set.never')];
           if (st.unsupported && st.unsupported.length) notes.push(t('src.partial', { k: st.unsupported.map(function (k) { return t('nav.' + (k === 'live' ? 'live' : k === 'movie' ? 'movies' : 'series')); }).join(', ') }));
           if (st.info && st.info.expDate) notes.push('⏳ ' + fmtDate(st.info.expDate));
@@ -286,7 +290,7 @@
         out.push({ label: t('set.chnum'), value: L.channelNumberCount() ? t('set.chnumReset', { n: L.channelNumberCount() }) : t('set.chnumNone'), action: function () {
           if (L.channelNumberCount()) UI.confirm(t('set.chnum'), function () { app.resetChannelNumbers(); refill(); }, t('set.chnumReset', { n: L.channelNumberCount() }), { safe: true });
         } });
-        out.push({ label: t('set.refreshEvery'), value: pref('refreshHours') ? t('set.hours', { n: pref('refreshHours') }) : t('set.manualOnly'), action: function () { setPref('refreshHours', cycle(REFRESH, pref('refreshHours'))); } });
+        out.push({ label: t('set.refreshEvery'), value: pref('refreshHours') ? I18N.plural('set.hours', pref('refreshHours')) : t('set.manualOnly'), action: function () { setPref('refreshHours', cycle(REFRESH, pref('refreshHours'))); } });
       } else if (sec === 'home') {
         out.push({ label: t('set.homeHint'), info: true });
         HOME_ROWS.forEach(function (r) {
@@ -299,7 +303,7 @@
         } });
         out.push({ label: t('set.saver'), value: pref('saverMin') ? t('common.minutes', { n: pref('saverMin') }) : t('common.off'), note: t('set.saverHint'),
           action: function () { setPref('saverMin', cycle(ITV.library.SAVER_CHOICES, pref('saverMin'))); } });
-        out.push({ label: t('set.still'), value: pref('stillHours') ? t('set.hours', { n: pref('stillHours') }) : t('common.off'), note: t('set.stillHint'),
+        out.push({ label: t('set.still'), value: pref('stillHours') ? I18N.plural('set.hours', pref('stillHours')) : t('common.off'), note: t('set.stillHint'),
           action: function () { setPref('stillHours', cycle(ITV.library.STILL_CHOICES, pref('stillHours'))); } });
         out.push({ label: t('set.tips'), action: function () { app.showTips(0); } });
         // Round 6 (last, so the earlier rows keep their places): colour theme (true black by default; applied at once as a body class).
@@ -322,6 +326,14 @@
         out.push({ label: t('set.homeAmbientBg'), value: pref('homeAmbientBg') !== false ? t('common.on') : t('common.off'), note: t('set.homeAmbientBgNote'), action: function () {
           setPref('homeAmbientBg', pref('homeAmbientBg') === false);
         } });
+        // Visual capability (appended last): auto/modern/compat classification and measurement
+        // only; no artwork ceiling moves in any mode yet (js/core/visualcap.js).
+        var vc = app.visualCap ? app.visualCap() : { override: 'auto', tier: 'compat' };
+        out.push({ label: t('set.visualMode'),
+          value: vc.override === 'auto' ? t('visual.auto') + ' (' + t('visual.' + vc.tier) + ')' : t('visual.' + vc.override),
+          note: t('set.visualModeNote'), action: function () {
+            setPref('visualMode', cycle(['auto', 'modern', 'compat'], vc.override));
+          } });
       } else if (sec === 'language') {
         [['', t('set.langAuto')], ['en', 'English'], ['ar', 'العربية']].forEach(function (l) {
           out.push({ label: l[1], value: (pref('lang') || '') === l[0] ? '✓' : '', action: function () { setLanguage(app, l[0]); } });
@@ -391,7 +403,7 @@
         } });
         out.push({ label: t('set.collections'), value: L.collections().length ? String(L.collections().length) : t('set.collectionsNone'), note: L.collections().length ? '' : t('coll.none'),
           action: function () { ITV.collections.manage(app, refill); } });
-        if (app.catalog.variantGroups) out.push({ label: t('set.versions'), value: t('set.versionsVal', { g: app.catalog.variantGroups, n: app.catalog.variantExtra }), info: true });
+        if (app.catalog.variantGroups) out.push({ label: t('set.versions'), value: t('set.versionsVal', { g: I18N.formatCount(app.catalog.variantGroups), n: I18N.formatCount(app.catalog.variantExtra) }), info: true });
         // TMDB: the user's own key, kept on this TV only (not in the profile, not in the backup code).
         var tc = app.tmdbConf();
         out.push({ label: t('set.tmdb'), value: tc.on ? t('common.on') : t('common.off'), note: t('set.tmdbHint'), action: function () {
@@ -425,9 +437,9 @@
         // The list goes in the note, which wraps; a long value would be cut off.
         out.push({ label: t('set.caps'), value: fm.length ? '' : t('set.capsNone'), note: fm.length ? '\u202A' + fm.join(' · ') + '\u202C' : '', info: true });
         if (caps.avplay) out.push({ label: t('set.capsAvplay'), info: true });
-        out.push({ label: t('set.items'), value: t('nav.live') + ' ' + app.catalog.count('live') + ' · ' + t('nav.movies') + ' ' + app.catalog.count('movie') + ' · ' + t('nav.series') + ' ' + app.catalog.count('series'), info: true });
+        out.push({ label: t('set.items'), value: t('nav.live') + ' ' + I18N.formatCount(app.catalog.count('live')) + ' · ' + t('nav.movies') + ' ' + I18N.formatCount(app.catalog.count('movie')) + ' · ' + t('nav.series') + ' ' + I18N.formatCount(app.catalog.count('series')), info: true });
         var gc = 0; for (var k in app.guide.programmes) if (app.guide.programmes.hasOwnProperty(k)) gc++;
-        out.push({ label: t('set.guide'), value: gc ? t('set.guideCount', { n: gc }) : t('set.guideNone'), info: true });
+        out.push({ label: t('set.guide'), value: gc ? I18N.plural('set.guideCount', gc) : t('set.guideNone'), info: true });
         if (app.perf) out.push({ label: 'Catalog build', value: app.perf.catalogMs + ' ms / ' + app.perf.items, info: true });
         out.push({ label: t('set.updateCheck'), value: pref('updateCheck') !== false ? t('common.on') : t('common.off'), note: t('set.updateCheckNote'), action: function () {
           setPref('updateCheck', pref('updateCheck') === false);

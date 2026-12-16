@@ -6,7 +6,8 @@
  * (hidden, adult and Kids rules); one per version group and one per series; titles with artwork first
  * (a spotlight without a picture is a poor spotlight), keeping each list's order.
  * metaParts(item, qualityLabel): "year · genre · ★ rating · quality", only parts that exist.
- * Rotator: the spotlight's idle rotation timing (injectable clock and timers).
+ * Rotator: idle-rotation timing (injectable clock and timers). The spotlight no longer uses
+ * it: while it has the focus its title must not change by itself (key contract, LEDGER).
  */
 (function (root) {
   'use strict';

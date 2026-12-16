@@ -16,6 +16,10 @@
  * its focus ring. The window only moves when the choice leaves it (hovering with
  * the Magic Remote never scrolls), and it slides back to the first button when
  * the choice returns there or everything fits again.
+ *
+ * more(win, n) is the position signal that goes with the window: how many buttons
+ * are cut off before it and after it, so the component can mark each cut edge
+ * ("‹ +2" / "+3 ›") instead of leaving the viewer to guess that more exist.
  */
 (function (root) {
   'use strict';
@@ -47,7 +51,14 @@
     return { lo: lo, hi: hi };
   }
 
-  var api = { windowSlice: windowSlice };
+  // Buttons hidden on each side of the window: { before, after }, both >= 0.
+  // An empty or whole-list window has nothing cut off on either side.
+  function more(win, n) {
+    if (!win || !(n > 0) || win.hi < win.lo) return { before: 0, after: 0 };
+    return { before: Math.max(0, win.lo), after: Math.max(0, n - 1 - win.hi) };
+  }
+
+  var api = { windowSlice: windowSlice, more: more };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.focusview = api; }
 })(this);

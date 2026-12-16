@@ -40,6 +40,54 @@
   }
   app.hz = hz;
 
+  /* ---------------- visual capability: classify + measure, raise nothing ----------------
+     UX council idea 5 with its strict timing (js/core/visualcap.js): the modern/compat
+     tier is detected from the engine and can be forced in Settings > Display, but every
+     artwork ceiling stays exactly as it was in both tiers until a real-device session
+     produces numbers. Measurement runs once on the first session that browses (60 s
+     window) and again on demand from the Health Center (30 s); results are stored
+     locally in the Health record and shown there. Diagnostics never break input:
+     every entry point is guarded and the frame loop only runs around arrow keys. */
+  var visualSampler = null;
+  function nowMs() { return root.performance && root.performance.now ? root.performance.now() : Date.now(); }
+  app.visualCap = function () {
+    var info = P.info();
+    return ITV.visualcap.resolve({ ua: info.ua, override: app.lib ? app.lib.pref('visualMode') : 'auto' });
+  };
+  app.visualCeilings = function () { return ITV.visualcap.ceilings(app.visualCap().tier); };
+  app.measureVisual = function (trigger, done) {
+    try {
+      if (visualSampler && visualSampler.active) return false;
+      var cap = app.visualCap();
+      visualSampler = new ITV.visualcap.Sampler({
+        now: nowMs,
+        raf: root.requestAnimationFrame ? function (f) { return root.requestAnimationFrame(f); } : null,
+        durationMs: trigger === 'manual' ? 30000 : 60000,
+        onDone: function (r) {
+          // A first window with almost no browsing proves nothing and is not stored,
+          // so the next launch measures again; a manual run always stores its result.
+          if (trigger === 'manual' || ITV.visualcap.enough(r)) {
+            hz('visualResult', U.extend({}, r, cap));
+            hz('flush');
+          }
+          if (done) done(r);
+        }
+      });
+      return visualSampler.start(trigger);
+    } catch (e) { visualSampler = null; return false; }
+  };
+  app.visualMeasuring = function () { return !!(visualSampler && visualSampler.active); };
+  // Artwork loads report their decoded size here (js/ui/dom.js, hero in screens-browse.js);
+  // outside a measurement window this is one boolean check.
+  ITV.visualNoteImage = function (w, h) {
+    if (visualSampler && visualSampler.active) { try { visualSampler.noteImage(w, h); } catch (e) { /* ignore */ } }
+  };
+  function visualKey(k, t0) {
+    if (!visualSampler || !visualSampler.active) return;
+    if (k !== 'LEFT' && k !== 'RIGHT' && k !== 'UP' && k !== 'DOWN') return;
+    try { visualSampler.noteArrow(); visualSampler.noteKey(t0); } catch (e) { /* ignore */ }
+  }
+
   /* ---------------- toast & busy overlay ---------------- */
   var toastTimer;
   app.toast = function (msg, ms) {
@@ -319,7 +367,7 @@
       var rpos = app.lib.resumePosition(item.id), prog = app.lib.progressOf(item.id);
       if (rpos > 10) {
         var left = prog && prog.dur > rpos ? Math.max(1, Math.round((prog.dur - rpos) / 60)) : 0;
-        var rlabel = left ? t('resume.from', { t: U.formatDuration(rpos), n: left }) : t('resume.fromNoLeft', { t: U.formatDuration(rpos) });
+        var rlabel = left ? I18N.plural('resume.from', left, { t: U.formatDuration(rpos) }) : t('resume.fromNoLeft', { t: U.formatDuration(rpos) });
         var rtitle = item.kind === 'episode' ? app.subtitleFor(item) + (item.title ? ' · ' + item.title : '') : item.title;
         UI.menu({ title: rtitle, focus: 0, items: [
           { label: rlabel, value: 'resume' }, { label: t('common.restart'), value: 'restart' }, { label: t('common.cancel'), value: 'cancel' }
@@ -1075,7 +1123,7 @@
           hz('timing', 'catalogBuild', app.perf.catalogMs);
           if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceResult', s, res.status[s.id]); });
           loadGuide(res.epgUrls, !!opts.cacheOnly, !!opts.forceGuide && !opts.cacheOnly);
-          if (!opts.quiet && !opts.cacheOnly) app.toast(t('toast.loaded', { n: app.catalog.count() }));
+          if (!opts.quiet && !opts.cacheOnly) app.toast(I18N.plural('toast.loaded', app.catalog.count()));
           if (done) done(res);
           refreshScreens();
           setTimeout(maybeTips, 600);
@@ -1169,7 +1217,9 @@
     app.lastInput = Date.now();
     // The first key only wakes the screen from the screensaver.
     if (saverOn) { hideSaver(); e.preventDefault(); e.stopPropagation(); return; }
+    var t0 = nowMs();
     var handled = dispatch(k);
+    visualKey(k, t0);
     if (handled) { e.preventDefault(); e.stopPropagation(); }
     app.a11yPoke();
   }
@@ -1186,6 +1236,10 @@
     return handled;
   };
 
+  // The key contract, frozen (docs/LEDGER.md "Back and colour-key contract"): a dialog layer
+  // takes every key first, then the player, then the rail, then the screen (its zones first),
+  // then Back, then the rail again from a root screen's start edge, then Green for Search.
+  // Back itself walks one step out at a time: layer -> zone -> screen -> rail / Home -> exit.
   function dispatch(k) {
     if (UI.modalOpen()) return UI.modalKey(k);
     var cur = app.top();
@@ -1468,7 +1522,7 @@
       app.liveContext = app.visibleLive();
       if (top && top.name === 'player' && top.switchTo) top.switchTo(ch);
       else app.play(ch, { context: app.liveContext });
-    }, t('remind.switch'), { noLabel: t('remind.dismiss'), onNo: done });
+    }, t('remind.switch'), { noLabel: t('remind.dismiss'), onNo: done, safe: true }); // Dismiss focused first: a stray OK must never switch channel
   }
   app.checkReminders = checkReminders;
 
@@ -1573,6 +1627,8 @@
     app.applyTextSize();
     app.applyTheme();
     app.applyMotion();
+    // First session with no stored measurement: measure while the viewer browses.
+    try { if (!app.health || !app.health.d.visual) app.measureVisual('first'); } catch (e) { /* ignore */ }
     initA11y();
     startIntro();
     setInterval(upkeep, 15 * 60000);
