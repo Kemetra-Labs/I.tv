@@ -1469,6 +1469,21 @@
     initA11y();
     startIntro();
     setInterval(upkeep, 15 * 60000);
+    // Update notice (js/core/update.js): one quiet check a few seconds after boot, never blocking
+    // startup and silent on any failure. The toast waits while the full-screen player is on top.
+    setTimeout(function () {
+      try {
+        ITV.update.check({ current: VERSION, enabled: app.lib.pref('updateCheck') !== false }, function (r) {
+          if (!r) return;
+          var tries = 0, show = function () {
+            var top = app.top();
+            if (top && top.name === 'player' && ++tries <= 10) { setTimeout(show, 60000); return; }
+            app.toast(t('update.available', { v: r.version }), 12000);
+          };
+          show();
+        });
+      } catch (e) { /* the check must never break boot */ }
+    }, 8000);
 
     // Sources (migrating the v1.0 single-source setting).
     app.sources = app.store.get('sources', null);

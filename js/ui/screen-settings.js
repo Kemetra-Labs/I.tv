@@ -417,6 +417,9 @@
         var gc = 0; for (var k in app.guide.programmes) if (app.guide.programmes.hasOwnProperty(k)) gc++;
         out.push({ label: t('set.guide'), value: gc ? t('set.guideCount', { n: gc }) : t('set.guideNone'), info: true });
         if (app.perf) out.push({ label: 'Catalog build', value: app.perf.catalogMs + ' ms / ' + app.perf.items, info: true });
+        out.push({ label: t('set.updateCheck'), value: pref('updateCheck') !== false ? t('common.on') : t('common.off'), note: t('set.updateCheckNote'), action: function () {
+          setPref('updateCheck', pref('updateCheck') === false);
+        } });
         out.push({ label: t('set.privacy'), info: true });
         out.push({ label: t('set.remindNote'), info: true });
         out.push({ label: t('set.tmdbAttr'), note: t('set.tmdbLogo'), info: true });
