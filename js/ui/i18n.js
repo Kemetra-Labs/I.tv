@@ -286,7 +286,9 @@
       'lang.EL': 'Greek', 'lang.HE': 'Hebrew', 'lang.JA': 'Japanese', 'lang.KO': 'Korean', 'lang.ZH': 'Chinese', 'lang.IR': 'Iran',
       // Round 6: featured spotlight, themes, next-episode highlight
       'feat.label': 'Featured', 'feat.new': 'Recently added', 'feat.info': 'More info', 'feat.nextEp': 'Next episode {e}',
-      'row.sportsLive': 'Sports on now', 'set.theme': 'Theme', 'set.themeNote': 'Colours for the whole app',
+      'row.sportsLive': 'Sports on now', 'row.top10': 'Top 10 (highest rated)',
+      'row.top10Provider': 'Top 10 \u00b7 provider ratings', 'row.top10Tmdb': 'Top 10 \u00b7 TMDB ratings',
+      'top10.hero': '#{n} of 10 \u00b7 \u2605 {r} ({src})', 'top10.srcProvider': 'provider rating', 'top10.srcTmdb': 'TMDB rating', 'set.theme': 'Theme', 'set.themeNote': 'Colours for the whole app',
       // Round 11: accessibility.
       'a11y.nav': 'Main menu', 'set.reduceMotion': 'Reduce motion', 'set.motionSystem': 'On (TV setting)',
       'set.reduceMotionNote': 'No sliding, fading, zooming on focus or rotating spotlight',
@@ -710,7 +712,9 @@
       'lang.HI': 'الهندية', 'lang.UR': 'الأردية', 'lang.SV': 'السويدية', 'lang.NO': 'النرويجية', 'lang.DA': 'الدنماركية', 'lang.FI': 'الفنلندية',
       'lang.EL': 'اليونانية', 'lang.HE': 'العبرية', 'lang.JA': 'اليابانية', 'lang.KO': 'الكورية', 'lang.ZH': 'الصينية', 'lang.IR': 'إيران',
       'feat.label': 'مختارات لك', 'feat.new': 'أُضيف حديثًا', 'feat.info': 'مزيد من المعلومات', 'feat.nextEp': 'الحلقة التالية {e}',
-      'row.sportsLive': 'رياضة تُعرض الآن', 'set.theme': 'المظهر', 'set.themeNote': 'ألوان التطبيق بالكامل',
+      'row.sportsLive': 'رياضة تُعرض الآن', 'row.top10': 'أعلى 10 (الأعلى تقييمًا)',
+      'row.top10Provider': 'أعلى 10 \u00b7 تقييم المزوّد', 'row.top10Tmdb': 'أعلى 10 \u00b7 تقييم TMDB',
+      'top10.hero': 'رقم {n} من 10 \u00b7 \u2605 {r} ({src})', 'top10.srcProvider': 'تقييم المزوّد', 'top10.srcTmdb': 'تقييم TMDB', 'set.theme': 'المظهر', 'set.themeNote': 'ألوان التطبيق بالكامل',
       'a11y.nav': 'القائمة الرئيسية', 'set.reduceMotion': 'تقليل الحركة', 'set.motionSystem': 'مفعّل (من إعدادات التلفاز)',
       'set.reduceMotionNote': 'بلا انزلاق أو تلاشٍ أو تكبير عند التحديد، وبلا تبديل تلقائي للعرض المميز',
       'set.a11ySpeak': 'قراءة العنصر المحدد', 'set.a11ySpeakNote': 'لقارئ الشاشة في التلفاز (الإرشاد الصوتي، الدليل الصوتي) عند تشغيله',

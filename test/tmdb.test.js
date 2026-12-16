@@ -62,7 +62,7 @@ test('lookup: only title, year and kind go to api.themoviedb.org; clear matches 
   w.tick(1000);
   assert.strictEqual(got[0], null);
   assert.deepStrictEqual(got[1], { id: 27205, title: 'Inception', poster: 'https://image.tmdb.org/t/p/w342/p.jpg', backdrop: 'https://image.tmdb.org/t/p/w1280/b.jpg',
-    plot: 'Dreams within dreams.', year: 2010, genre: 'Action, Science Fiction', rating: 8.4, cast: 'Leonardo DiCaprio, Joseph Gordon-Levitt', collection: null, similar: [5, 6] });
+    plot: 'Dreams within dreams.', year: 2010, genre: 'Action, Science Fiction', rating: 8.4, voteCount: 3000, cast: 'Leonardo DiCaprio, Joseph Gordon-Levitt', collection: null, similar: [5, 6] });
   assert.strictEqual(w.sent.length, 2);
   w.sent.forEach(function (r) {
     assert.strictEqual(r.url.indexOf('https://api.themoviedb.org/3/'), 0);

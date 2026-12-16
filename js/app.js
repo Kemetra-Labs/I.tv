@@ -506,6 +506,71 @@
     }, { cacheOnly: app.isPrivate() });
   };
 
+  /*
+   * The honest Top 10 (js/core/top10.js): Home asks, this answers from a cache and, when the
+   * user brought a TMDB key, verifies at most POOL (30) provider-rated candidates in the
+   * background -- never the catalog. The row shows at once by the provider's rating, labelled
+   * as such; if ten or more verify on TMDB (vote_count >= 5) it re-ranks by TMDB alone and
+   * relabels, refreshing Home once. Fewer than ten eligible titles: null, and no row.
+   * Adult-named categories are refused even when "Hide adult" is off (the row is a showcase,
+   * not the library), on top of the hidden / Kids / blocked rules recOk already applies.
+   * A private session reads saved TMDB answers only, exactly like enrich(). The cache is keyed
+   * by the catalog object, the visibility rules, the key (hashed, never shown) and the language,
+   * so a refresh, a hidden-category change or a fixed key recomputes and nothing loops.
+   */
+  var top10Cache = { cat: null, sig: '', val: null };
+  var ADULT_GROUP = /(\b(adult|xxx|porn)|18\+|\u0644\u0644\u0643\u0628\u0627\u0631)/i;
+  app.top10 = function () {
+    if (!ITV.top10 || !app.catalog) return null;
+    var conf = app.tmdbConf(), cl = tmdbClient();
+    var sig = JSON.stringify(app.hidden()) + '|' + (cl ? U.hash(conf.key) : 'off') + '|' +
+      I18N.current() + '|' + (app.isPrivate() ? 'priv' : '');
+    if (top10Cache.cat === app.catalog && top10Cache.sig === sig) return top10Cache.val;
+    var ok = app.recOk();
+    var pool = ITV.top10.candidates(app.catalog.kinds.movie.concat(app.catalog.kinds.series), {
+      ok: function (it) { return ok(it) && !ADULT_GROUP.test(it.group || ''); }
+    });
+    var top = ITV.top10.providerTop(pool);
+    var entry = { cat: app.catalog, sig: sig, val: top.length ? { entries: top, source: 'provider' } : null };
+    top10Cache = entry;
+    if (!entry.val || !cl) return entry.val;
+    // Verify the pool a few at a time: the TMDB queue holds QUEUE_MAX requests and drops the
+    // oldest, so thirty lookups at once would drop their own answers. Four in flight, each a
+    // search then a details request, stays far under it; cached answers cost no quota.
+    var found = {}, next = 0, flying = 0, stopped = false, finished = false;
+    var finish = function () {
+      if (finished || top10Cache !== entry) return;
+      finished = true; // a newer catalog or rule set owns the row now
+      var verified = ITV.top10.verifiedTop(pool, found);
+      if (!verified.length) return; // not ten verified: the provider row stands, unmixed
+      entry.val = { entries: verified, source: 'tmdb' };
+      refreshScreens();
+    };
+    var pump = function () {
+      while (!stopped && flying < 4 && next < pool.length) {
+        (function (e) {
+          flying++;
+          var p = ITV.titles.parse(e.item.title);
+          cl.lookup({ kind: e.item.kind, title: p.base || e.item.title, year: p.year || e.year },
+            function (err, data) {
+              flying--;
+              if (err && (err.code === 'auth' || err.code === 'rate')) stopped = true; // a refused key or a 429 ends the batch
+              else if (!err && data && data.rating > 0) {
+                // Answers cached before voteCount was stored carry none; a stored rating above
+                // zero already proves five votes (tmdb.js has always zeroed thinner averages).
+                found[e.item.id] = { rating: data.rating, voteCount: data.voteCount == null ? ITV.top10.MIN_VOTES : data.voteCount };
+              }
+              if (stopped || next >= pool.length) { if (!flying) finish(); }
+              else pump();
+            }, { cacheOnly: app.isPrivate() });
+        })(pool[next++]);
+      }
+      if (!flying) finish();
+    };
+    pump();
+    return entry.val;
+  };
+
   // The search word index is built in small slices while nothing else runs, so the first search with
   // a typo does not pause the TV (about 85 ms at 100,000 titles on a desktop CPU, far more on a TV).
   var prepTimer = null;

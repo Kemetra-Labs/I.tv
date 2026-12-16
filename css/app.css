@@ -9,6 +9,9 @@
  *     warm #ffb347 (favorites and next episode ONLY), ok #5fd38d, error #ff8a8a / #ff6b6b.
  *   Type scale (px): 24 caption/meta (the floor) · 28 body · 32 subhead · 40 section · 52 screen title ·
  *     72 hero title. Weights 400 / 700 / 800.
+ *     One display exception, added 2026-12-17 for the honest Top 10 (council idea 7): the rank
+ *     numeral is 200 px, outlined, overlapping the poster's reading-start edge; it is a picture
+ *     of a number, not reading text, and the position is also aria-posinset. Nothing else grows.
  *   Spacing: multiples of 8 (8, 16, 24, 32, 48, 64); screen edge 180 px beside the rail, 110 px without.
  *   Radii: 8 tags and badges · 14 cards and rows · 20 panels · pills (half the height) for buttons.
  *   Elevation: none on lists (flat surfaces); one soft shadow for dialogs and the detail poster only.
@@ -660,6 +663,30 @@ html .prof-name[dir=auto] { text-align: center; }
 .priv-badge.hidden { display: none; }
 [dir=rtl] .card-chip { margin-left: 0; margin-right: 20px; }
 [dir=rtl] .priv-badge { right: auto; left: 40px; }
+
+/* Top 10, honestly (creative-motion council idea 7): the poster card shifted to the reading
+   end, a huge outlined rank numeral overlapping its reading-start edge, and the rating badge
+   on the art's lower reading-start corner (the quality tag moves with the art). No new colour:
+   ink fill, text-colour outline; the star is white, never the favorite amber. */
+.card-top10 { width: 352px; }
+.card-top10 .art { margin-left: 112px; }
+.card-top10 .card-cap { margin-left: 112px; }
+.card-top10 .qbadge { left: 122px; }
+.card-top10 .pbar { left: 126px; }
+.top10-rank { position: absolute; left: 0; top: 168px; z-index: 2; font-size: 200px; font-weight: 800;
+  line-height: .95; color: rgba(0,0,0,.55); -webkit-text-stroke: 3px #eef1f6; pointer-events: none; }
+.top10-rating { position: absolute; left: 124px; top: 306px; z-index: 2; height: 42px; line-height: 42px;
+  padding: 0 12px; border-radius: 8px; font-size: 28px; font-weight: 700; color: #fff; background: rgba(0,0,0,.78); }
+[dir=rtl] .card-top10 .art { margin-left: 0; margin-right: 112px; }
+[dir=rtl] .card-top10 .card-cap { margin-left: 0; margin-right: 112px; }
+[dir=rtl] .card-top10 .qbadge { left: auto; right: 122px; }
+[dir=rtl] .card-top10 .pbar { left: 14px; right: 126px; }
+[dir=rtl] .top10-rank { left: auto; right: 0; }
+[dir=rtl] .top10-rating { left: auto; right: 124px; }
+.text-large .top10-rank { font-size: 220px; }
+.text-large .top10-rating { font-size: 32px; }
+.theme-contrast .top10-rank { color: #000; -webkit-text-stroke-color: #fff; }
+.theme-contrast .top10-rating { background: #000; border: 1px solid #fff; }
 
 /* Round 7: Live TV Sort & filter, station sources, catch-up marks, Sports Center chips */
 /* Beside the Live title (toasts are centred at the top of the screen and would cover a button there). */
