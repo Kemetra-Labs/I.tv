@@ -260,6 +260,8 @@
         out.push({ label: t('set.startup'), value: pref('startup') === 'last' ? t('set.startLast') : t('set.startHome'), action: function () { setPref('startup', pref('startup') === 'last' ? 'home' : 'last'); } });
         out.push({ label: t('set.autoNext'), value: pref('autoNext') ? t('common.on') : t('common.off'), action: function () { setPref('autoNext', !pref('autoNext')); } });
         out.push({ label: t('set.preview'), value: pref('preview') ? t('common.on') : t('common.off'), action: function () { setPref('preview', !pref('preview')); } });
+        // Live Home background (off by default; the note says why: it spends the one connection).
+        out.push({ label: t('set.homeLiveBg'), value: pref('homeLiveBg') ? t('common.on') : t('common.off'), note: t('set.homeLiveBgNote'), action: function () { setPref('homeLiveBg', !pref('homeLiveBg')); } });
         out.push({ label: t('set.audioLang'), value: langName(pref('audioLang')), action: function () { setPref('audioLang', cycle(AUDIO_LANGS, pref('audioLang'))); } });
         out.push({ label: t('set.subLang'), value: langName(pref('subLang')), action: function () { setPref('subLang', cycle(SUB_LANGS, pref('subLang'))); } });
         out.push({ label: t('set.aspect'), value: t('aspect.' + pref('aspect')), action: function () { var a = cycle(ITV.library.PREF_CHOICES.aspect, pref('aspect')); app.engine.setAspect(a); setPref('aspect', a); } });

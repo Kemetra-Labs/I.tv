@@ -2,7 +2,8 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-16: cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-16: live Home background (last channel behind Home, off by default; see "Live Home
+background"), after experimental voice search and cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
@@ -51,6 +52,7 @@ js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EP
            transfer  (R10, lazy) transfer codes: encode/decode/validate/merge
            playctl   (player controls PR) FF/RW skip ramp, Go to time fields and checks, previous/next episode
            cinema    (cinema mode) Red-key eligibility, OSD timings and the class token (pure logic)
+           homebg    (live Home background) adopt / start / hand-over / stop decisions over the one engine
 js/m3u.js       M3U parser (HLS-manifest detection, catch-up attributes behind one cheap test: final TV-3)
 js/storage.js   Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
 js/player/ engine (state machine, retries, offline wait, diag events, suspend/restore) · subs (R4: subtitle look,
@@ -158,6 +160,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Look (R6) | Visual system, OLED black default, Midnight and High contrast themes, one focus style, 24 px text floor | IMPLEMENTED AND VERIFIED (unit, desktop); look on a TV panel DEVICE VALIDATION REQUIRED | r6.test.js, r6.js |
 | Look (R6) | Home spotlight with slow idle rotation, quality tags, next-episode action | IMPLEMENTED AND VERIFIED (unit, desktop) | r6.js |
 | Look | Cinema mode (Red on a detail page or in a film / episode: backdrop / picture forward, interface dimmed around it, focused control full, badge, OSD hides sooner, remembered per profile and in Settings > Display; live keeps Red for the last channel) | IMPLEMENTED AND VERIFIED (unit); desktop checks added to player-controls e2e, not run here; look and Red key on a TV DEVICE VALIDATION REQUIRED | test/cinema.test.js; TEST-MATRIX CM-1 to CM-3 |
+| Look | Live Home background (last / current channel, with sound, behind Home while browsing; same one engine as preview and full screen, adopted without a reload, handed over to the player / Live TV, stopped anywhere else; badge names the channel; hidden / adult / Kids channels never play; per profile, Settings > Playback) | EXPERIMENTAL (off by default: it spends the subscription's one connection on the first screen); IMPLEMENTED AND VERIFIED (unit, incl. the real engine never holding two loads); picture, sound and AVPlay rect behaviour on a TV DEVICE VALIDATION REQUIRED | test/homebg.test.js; TEST-MATRIX HB-1 to HB-3 |
 | Look | Arabic + RTL (incl. High contrast marker: final RTL-1; LTR code and key keyboards: R10, final RTL-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | i18n.test.js, every e2e suite in ar |
 | Look | Home, Movies, Series, Search, My List, Settings, Sports/Kids, detail pages; Home rows on/off; Magic Remote pointer | IMPLEMENTED AND VERIFIED (desktop); pointer on a Magic Remote DEVICE VALIDATION REQUIRED | walkthrough.js, council-r2.js |
 | Look | Remote-only navigation, Back behaviour, exit confirmation | IMPLEMENTED — DEVICE VALIDATION REQUIRED | keyboard keys in desktop Chromium |
@@ -533,6 +536,53 @@ wiring in `js/ui/screen-detail.js` and `js/ui/screen-player.js`. Nothing here ha
   which also gained Red on / off, badge and focused-opacity checks in a film (desktop Chromium, not
   run in this environment: Playwright is not installed here). Red on LG / Samsung remotes, the dimmed
   look on a panel and OLED behaviour are DEVICE VALIDATION REQUIRED (TEST-MATRIX CM-1 to CM-3).
+
+## Live Home background (2026-12-16)
+
+Owner request: a live Home screen — the last or current channel keeps playing behind Home while
+browsing, muting / stopping cleanly on the way to other screens or into content, respecting a
+one-connection provider limit, and switchable in Settings. Pure controller in `js/core/homebg.js`
+(Node tests), wiring in `js/app.js` (controller, last channel, blocked check), the Home wrapper in
+`js/ui/screens-browse.js` (badge, class, enter / leave / resumed / idleStop), hand-overs in
+`js/ui/screen-player.js` and `js/ui/screen-live.js`, styling in `css/app.css`. Nothing here has
+run on a TV.
+
+- **Off by default, on purpose.** The per-profile preference `homeLiveBg` (old saved data reads
+  as off; transfer codes and settings backups carry it only when on; Settings > Playback, next
+  to the Live TV preview row, with the reason in the note). Home is the first screen: starting a
+  stream there unasked would spend a one-connection subscription's only connection — and
+  bandwidth, with sound — before the viewer chose anything, and could block another device.
+- **One connection, by construction.** The background is the same single engine (and video
+  surface) as the Live TV preview, the guide corner window and full screen. A channel already
+  playing is adopted with no `play()` call and no reload (Back from full screen, from the
+  preview, from the guide); a cold start plays the last channel as a preview (not counted as a
+  chosen play, no history write) with its backup sources; opening content or Live TV hands the
+  stream over (promotion of the same channel, adoption into the preview box, or replacement
+  through the same engine, whose load closes the previous source first); leaving Home for
+  anywhere else — detail, Movies, Series, Search, My List, Settings, profiles, guide — stops
+  the engine. Stopping is also the mute: AVPlay has no per-player mute, so it is the only clean
+  silence on both platforms. A film already playing is never hijacked.
+- **Guards.** A hidden, adult or Kids-blocked channel never starts and is never adopted (no PIN
+  prompt on Home; if it becomes blocked while playing, it stops); a private session never starts
+  it; a stream that failed for good is not restarted by a data refresh (leaving and returning
+  tries once more, bounded as usual); "Still watching?" unanswered stops it and a refresh does
+  not undo that on the same visit; a suspension releases it and resuming Home starts it again;
+  the screensaver does not cover a playing background, as with any playing stream.
+- **Look.** Home goes transparent under reading-side and bottom scrims (mirrored in Arabic,
+  Midnight tint kept, High contrast shade stronger), the hero artwork steps aside, rows and
+  hints keep dark ground, and a badge names the channel with its connection state (connecting,
+  buffering, could not play); clicking the badge watches it full screen. Cinema mode is
+  untouched: it still applies only to detail pages and films / episodes, and live Red still
+  flips to the last channel.
+- **Tests:** `test/homebg.test.js` (15 tests: start as preview with backups, adoption in every
+  active state with no play call, no hijacking a film, off / on / off through sync, the full
+  leave matrix, blocked start / adopt / mid-play, no-channel then catalog arrival, failed
+  stream not restarted by refresh, still-watching hold, the real engine never holding two
+  loads across start / adopt / promote / replace / stop, preference default / persistence /
+  per-profile / old data / imported type check, transfer codes, en + ar strings naming the
+  one-connection cost, wiring, CSS scrims / badge / contrast). Picture and sound behind Home,
+  the badge look, and AVPlay full-frame rect behaviour are DEVICE VALIDATION REQUIRED
+  (TEST-MATRIX HB-1 to HB-3).
 
 # History
 

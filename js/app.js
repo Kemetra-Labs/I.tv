@@ -269,6 +269,34 @@
   };
   app.applyEngineOptions = function () { if (app.engine) app.engine.setOptions(app.lib.engineOptions()); };
 
+  /* Live Home background (js/core/homebg.js): the last channel behind Home, through the same
+     one engine as preview and full screen, so it never opens a second provider connection.
+     Off by default (it spends that connection, with sound, on the first screen); a private
+     session never starts it, and a hidden / adult / Kids-blocked channel never plays there. */
+  var homeBg = null;
+  app.homeBgWanted = function () { return !!(app.lib && app.lib.pref('homeLiveBg') && !app.isPrivate()); };
+  app.homeBgEnter = function () { if (homeBg) homeBg.enter(); };
+  app.homeBgLeave = function (next) { if (homeBg) homeBg.leave(next); };
+  app.homeBgSync = function () { if (homeBg && app.top() && app.top().name === 'home') homeBg.sync(); };
+  app.homeBgHold = function () { if (homeBg) homeBg.hold(); };
+  function initHomeBg() {
+    homeBg = new ITV.homebg.Controller({
+      engine: app.engine,
+      enabled: app.homeBgWanted,
+      // The most recent channel still in the catalog; if it is blocked, homebg plays nothing
+      // (it does not fall back to an older channel the viewer did not ask for).
+      lastChannel: function () {
+        var ids = app.lib.recentLiveIds();
+        for (var i = 0; i < ids.length; i++) { var ch = app.catalog.get(ids[i]); if (ch && ch.kind === 'live') return ch; }
+        return null;
+      },
+      blocked: function (ch) { return !ch || !app.catalog.get(ch.id) || app.isBlocked(ch); },
+      sources: function (ch) { var ls = app.liveSources(ch); return ls ? ls.urls : null; },
+      onChange: function (ch, state) { var s = app.screens.home; if (s && s.setLiveBg) s.setLiveBg(ch, state); }
+    });
+    app.engine.on('state', function () { homeBg.stateChanged(); });
+  }
+
   // play(item, {startAt, context: [channels], restart})
   app.play = function (item, opts) {
     opts = opts || {};
@@ -1132,7 +1160,7 @@
   // Final review (F4): after settings arrive from outside (a settings backup code, a transfer code), make
   // every stored setting take effect now, as the individual Settings rows do.
   app.applyPrefs = function () {
-    app.applyTheme(); app.applyMotion(); app.applySpeech(); app.applyTextSize(); app.applySubStyle(); app.applyEngineOptions();
+    app.applyTheme(); app.applyMotion(); app.applySpeech(); app.applyTextSize(); app.applySubStyle(); app.applyEngineOptions(); app.homeBgSync();
     ITV.dom.cleanTitles = !!app.lib.pref('cleanTitles');
   };
   app.applyTextSize = function () {
@@ -1327,6 +1355,7 @@
     // Retry count and start timeout come from Settings > Playback; the engine validates them again.
     app.engine = new ITV.player.Engine(P.createAdapter($('video'), $('avplay')), U.extend({ isOnline: P.online }, app.lib.engineOptions()));
     app.engine.setAspect(app.lib.pref('aspect'));
+    initHomeBg();
     app.applySubStyle();
     // Offline: the engine waits for the network instead of spending its retries.
     P.onNetwork(function (on) { app.engine.setOnline(on); });

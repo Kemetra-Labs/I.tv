@@ -890,7 +890,9 @@
         osd.className = 'osd'; mode = 'none'; seekTarget = null; zapItem = null; epPending = null; previewTarget = null;
         skipEl.className = 'osd-skip'; pauseEl.className = 'osd-pause'; ramp.reset();
         if (next === 'guide') { if (!live) E.stop(); } // live keeps playing in the guide's corner window
-        else if (!(next === 'live' && live && app.lib.pref('preview'))) E.stop();
+        else if (next === 'live' && live && app.lib.pref('preview')) { /* keeps playing in the preview box */ }
+        else if (next === 'home' && live && item && app.homeBgWanted() && !app.isBlocked(item)) { /* keeps playing behind Home */ }
+        else E.stop();
         app.lib.flush();
         // A catalog or guide refresh held back during playback runs shortly after leaving.
         setTimeout(app.upkeep, 3000);

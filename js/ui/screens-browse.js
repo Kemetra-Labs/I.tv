@@ -540,8 +540,38 @@
     });
   }
   ITV.screens.home = function (app) {
-    return rowsScreen(app, 'scr-home', homeRows, { emptyAction: function () { app.go('settings'); }, featured: homeFeatured,
+    var s = rowsScreen(app, 'scr-home', homeRows, { emptyAction: function () { app.go('settings'); }, featured: homeFeatured,
       empty: function () { return app.catalog.count() ? t('empty.homeHidden') : t('empty.noSource'); } });
+    // Live Home background (Settings > Playback, off by default): the last channel plays behind
+    // the rows through the one shared engine (js/core/homebg.js). The badge names it; clicking
+    // the badge watches it full screen (the same stream, promoted, never a second connection).
+    var badge = D.h('div', 'home-live-badge hidden');
+    s.el.appendChild(badge);
+    var bgChannel = null;
+    s.setLiveBg = function (ch, state) {
+      bgChannel = ch;
+      var on = !!ch && state !== 'error' && state !== 'idle' && state !== 'ended';
+      s.el.className = s.el.className.replace(/ ?\blive-bg\b/g, '') + (on ? ' live-bg' : '');
+      if (!ch) { badge.className = 'home-live-badge hidden'; badge.textContent = ''; return; }
+      var status = state === 'error' ? t('home.liveBgError') : UI.playStatus(app.engine);
+      badge.textContent = t('home.liveBgBadge', { name: ch.title }) + (status ? '  \u00B7  ' + status : '');
+      D.dirAuto(badge, badge.textContent);
+      badge.className = 'home-live-badge';
+    };
+    var enter0 = s.enter, leave0 = s.leave, data0 = s.dataChanged, click0 = s.click;
+    s.enter = function (params, isBack) { enter0.call(this, params, isBack); app.homeBgEnter(); };
+    s.leave = function (next) { leave0.call(this, next); app.homeBgLeave(next); };
+    // Back from a suspension: the engine was released, so the background starts again here
+    // (the player restores itself; Home has no other resumed hook).
+    s.resumed = function () { app.homeBgEnter(); };
+    // "Still watching?" unanswered: stop the background and keep it stopped on this visit.
+    s.idleStop = function () { app.homeBgHold(); };
+    s.dataChanged = function (guideOnly) { data0.call(this, guideOnly); app.homeBgSync(); };
+    s.click = function (tg) {
+      if (tg === badge && bgChannel) { app.play(bgChannel, { context: app.visibleLive() }); return; }
+      click0.call(this, tg);
+    };
+    return s;
   };
 
   /* ---------------- My List ---------------- */

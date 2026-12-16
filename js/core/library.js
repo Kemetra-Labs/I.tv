@@ -39,7 +39,11 @@
     reduceMotion: false, a11ySpeak: true,
     // Cinema mode (Red on a detail page or in a film / episode): dim the interface around the
     // artwork or picture. Remembered per profile; old saved data has no key and reads as off.
-    cinemaMode: false
+    cinemaMode: false,
+    // Live Home background (js/core/homebg.js): the last channel keeps playing behind Home.
+    // Off by default: Home is the first screen, and a stream there spends the subscription's
+    // one connection (with sound) before the viewer asked for anything.
+    homeLiveBg: false
   };
   var LIVE_SORTS = ['number', 'name', 'most', 'recent'], LIVE_MERGES = ['strict', 'all', 'off'];
   // Choices offered in Settings > Playback; anything else (old or hand-edited data) means the default.
