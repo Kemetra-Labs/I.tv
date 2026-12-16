@@ -108,19 +108,7 @@
     box.style.backgroundColor = PALETTE[parseInt(U.hash(title || '').slice(0, 2), 16) % PALETTE.length];
     var ph = h('div', 'art-ph', initials(title));
     box.appendChild(ph);
-    if (url) { queueArt(box, ph, U.safeUrl(url), opts); return box; }
-    url = U.safeUrl(url);
-    if (url && !badImg.get(url)) {
-      var img = new Image(), noted = false;
-      img.className = 'art-img';
-      var note = function () { if (!noted && ITV.visualNoteImage) { noted = true; ITV.visualNoteImage(img.naturalWidth, img.naturalHeight); } };
-      img.onload = function () { if (img.parentNode !== box) box.appendChild(img); ph.style.display = 'none'; note(); };
-      img.onerror = function () { badImg.set(url, 1); };
-      img.src = url;
-      // Already decoded (browser cache): show it now instead of flashing the placeholder for a frame.
-      if (img.complete && img.naturalWidth) { box.appendChild(img); ph.style.display = 'none'; note(); }
-      box._img = img;
-    }
+    if (url) queueArt(box, ph, U.safeUrl(url), opts);
     return box;
   }
 

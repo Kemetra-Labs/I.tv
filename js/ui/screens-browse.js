@@ -30,12 +30,6 @@
       load: function (url, done) {
         return D.loadImage(url, ITV.imgqueue.FOCUSED, ITV.imgqueue.BACKDROP_MAX_PX, ITV.imgqueue.BACKDROP_MAX_EDGE,
           function (ok) { done(ok); });
-        var img = new Image(), settled = false;
-        var finish = function (ok) { if (!settled) { settled = true; done(ok); } };
-        img.onload = function () { if (ITV.visualNoteImage) ITV.visualNoteImage(img.naturalWidth, img.naturalHeight); finish(true); };
-        img.onerror = function () { finish(false); };
-        img.src = url;
-        if (img.complete) finish(!!img.naturalWidth); // already decoded (browser cache)
       },
       onCommit: function (url) { self.swapBg(url); }
     });
