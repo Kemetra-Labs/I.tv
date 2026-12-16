@@ -330,6 +330,7 @@
       // Phone companion (Android app on the same Wi-Fi; js/ui/companion-ui.js)
       'set.companion': 'Phone companion', 'cp.enable': 'Phone companion',
       'cp.enableNote': 'Use the Zezo T.V Companion app on an Android phone on the same Wi-Fi as a remote and keyboard. Off by default.',
+      'cp.secretBlocked': 'Passwords and subscription details cannot be typed from the phone. Type them with the TV remote.',
       'cp.addr': 'Phone address', 'cp.addrNone': 'Not set',
       'cp.addrNote': 'Shown on the phone\'s Connect TV screen, for example 192.168.1.20:8765. Home network addresses only.',
       'cp.addrErr.format': 'That is not an address. Type it as the phone shows it, for example 192.168.1.20:8765.',
@@ -350,8 +351,8 @@
       'cp.pairNew': 'Pair a phone', 'cp.pairNewNote': 'Shows a new code. Pairing a phone again gives it a new key.',
       'cp.phoneNow': 'Connected', 'cp.phoneSeen': 'Last used {d}', 'cp.phoneNote': 'Press OK to remove this phone.',
       'cp.revoke': 'Remove this phone', 'cp.revokeConfirm': 'Remove {p}? It will need a new pairing code to connect again.', 'cp.revoked': '{p} was removed',
-      'cp.security': 'Commands are signed with a key made during pairing. Text typed on the phone crosses your Wi-Fi unencrypted, so typing into a password field needs your OK on the TV.',
-      'cp.onTv': 'Do this with the TV remote.', 'cp.pwAsk': '{p} wants to type into a password field. Allow it?', 'cp.pwAllow': 'Allow',
+      'cp.security': 'Commands are signed with a key made during pairing. Text typed on the phone crosses your Wi-Fi unencrypted, so passwords and subscription details cannot be typed from the phone at all: use the TV remote for those.',
+      'cp.onTv': 'Do this with the TV remote.',
       // Cinema mode (Red on a detail page or in a film / episode; js/core/cinema.js)
       'cinema.label': 'Cinema mode', 'hint.cinema': 'Cinema',
       'cinema.on': 'Cinema mode on. Press Red to turn it off.', 'cinema.off': 'Cinema mode off',
@@ -680,6 +681,7 @@
       // الهاتف المرافق
       'set.companion': 'الهاتف المرافق', 'cp.enable': 'الهاتف المرافق',
       'cp.enableNote': 'استخدم تطبيق Zezo T.V Companion على هاتف أندرويد متصل بشبكة Wi-Fi نفسها كجهاز تحكم ولوحة مفاتيح. مُطفأ افتراضيًا.',
+      'cp.secretBlocked': 'لا يمكن كتابة كلمات المرور وبيانات الاشتراك من الهاتف. اكتبها بجهاز التحكم الخاص بالتلفاز.',
       'cp.addr': 'عنوان الهاتف', 'cp.addrNone': 'غير محدد',
       'cp.addrNote': 'يظهر في شاشة «الاتصال بالتلفاز» على الهاتف، مثل 192.168.1.20:8765. عناوين الشبكة المنزلية فقط.',
       'cp.addrErr.format': 'هذا ليس عنوانًا صالحًا. اكتبه كما يظهر على الهاتف، مثل 192.168.1.20:8765.',
@@ -700,8 +702,8 @@
       'cp.pairNew': 'إقران هاتف', 'cp.pairNewNote': 'يعرض رمزًا جديدًا. إقران الهاتف من جديد يمنحه مفتاحًا جديدًا.',
       'cp.phoneNow': 'متصل', 'cp.phoneSeen': 'آخر استخدام {d}', 'cp.phoneNote': 'اضغط موافق لإزالة هذا الهاتف.',
       'cp.revoke': 'إزالة هذا الهاتف', 'cp.revokeConfirm': 'هل تريد إزالة {p}؟ سيحتاج إلى رمز اقتران جديد ليتصل مرة أخرى.', 'cp.revoked': 'أُزيل {p}',
-      'cp.security': 'تُوقَّع الأوامر بمفتاح يُنشأ أثناء الاقتران. النص المكتوب على الهاتف يمرّ عبر شبكة Wi-Fi دون تشفير، لذا تحتاج الكتابة في حقل كلمة مرور إلى موافقتك على التلفاز.',
-      'cp.onTv': 'نفّذ هذا بجهاز التحكم الخاص بالتلفاز.', 'cp.pwAsk': 'يريد {p} الكتابة في حقل كلمة مرور. هل تسمح بذلك؟', 'cp.pwAllow': 'سماح',
+      'cp.security': 'تُوقَّع الأوامر بمفتاح يُنشأ أثناء الاقتران. النص المكتوب على الهاتف يمرّ عبر شبكة Wi-Fi دون تشفير، لذا لا يمكن كتابة كلمات المرور وبيانات الاشتراك من الهاتف إطلاقًا: استخدم جهاز التحكم الخاص بالتلفاز لها.',
+      'cp.onTv': 'نفّذ هذا بجهاز التحكم الخاص بالتلفاز.',
       // وضع السينما (الأحمر في صفحة التفاصيل أو في فيلم / حلقة)
       'cinema.label': 'وضع السينما', 'hint.cinema': 'سينما',
       'cinema.on': 'وضع السينما يعمل. اضغط الأحمر لإيقافه.', 'cinema.off': 'أُوقف وضع السينما',

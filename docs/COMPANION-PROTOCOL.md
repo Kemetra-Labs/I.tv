@@ -162,7 +162,7 @@ typed, **no other keys**. Limits are in UTF-16 code units (JavaScript `length`).
 | --- | --- | --- | --- |
 | `auth` | `{}` | first message only | — |
 | `key` | `{"k": K}` | K in the allowlist below | `res` |
-| `text` | `{"s": S, "submit"?: bool}` | S clean text, 0–1024; replaces the focused field's text; `submit` presses Enter/OK after it | `res` |
+| `text` | `{"s": S, "submit"?: bool}` | S clean text, 0–1024; replaces the focused field's text; `submit` presses Enter/OK after it; never into a secret field (5.3) | `res` |
 | `search` | `{"q": Q}` | Q clean text, 1–100, not blank | `res`, then `results` |
 | `play` | `{"id": ID}` | catalog id (below) | `res` |
 | `fav` | `{"id": ID, "on": bool}` | favorites add (`on:true`) / remove | `res` |
@@ -211,15 +211,20 @@ compatibility; the MAC and counter must still be valid.
 | `kids_blocked` | refused by the Kids rules of the current profile |
 | `pin_required` | needs the PIN: do it on the TV |
 | `no_field` | `text` while no text field is focused |
-| `confirm_on_tv` | `text` into a password field: the TV is asking its user to confirm |
+| `secret_blocked` | `text` (or a key other than BACK) into a secret field: refused, nothing typed; type it with the TV remote |
+| `confirm_on_tv` | legacy: an older TV asked its user to confirm secret text; current TVs never send it, phones keep the message for older TVs |
 | `declined` | the TV user declined (or the confirmation timed out) |
 | `busy` | the TV cannot do it right now (e.g. a modal dialog is open) |
 | `unsupported` | not possible on this TV/platform |
 | `failed` | anything else |
 
-A `text` into a password field is answered at once with `confirm_on_tv`; the TV then shows the request
-(without the text) and, when its user decides, sends a **second** `res` with the same `to`: `ok:true` or
-`declined` (no answer within 60 s counts as declined). This is the only case of two answers to one message.
+Secret text is refused, not confirmed. The link is signed, not encrypted, so a password typed on the phone
+would cross the Wi-Fi in clear and a confirmation on the TV would come after it had already arrived. The
+phone therefore refuses to send `text` while the TV's last `state` reports `field: "password"`, and the TV
+refuses defensively with `secret_blocked` (and shows its user why) if such a message arrives anyway, for
+example from an older phone or a stale state. Keys other than BACK are refused the same way while a secret
+field is focused, so a secret cannot be spelled out letter by letter on the TV keyboard. Every operation
+gets exactly one `res`.
 
 ### 5.4 TV-side rules (enforced by the TV, not checkable by the phone)
 
@@ -229,7 +234,11 @@ A `text` into a password field is answered at once with `confirm_on_tv`; the TV 
   locked or not-allowed ids are `kids_blocked`; `search` results only contain items the profile may see.
 - `fav` / `mylist` are applied as single operations with the transfer-code merge rules
   (`js/core/transfer.js`): the TV owns the data, the phone never sends lists.
-- `text` never goes into a password field without the TV user's confirmation (5.3).
+- `text` never goes into a secret field (5.3). Secret means: a password input, a prompt marked secret (the
+  TMDB key), and the subscription fields of the source form — the username and the M3U / EPG links, which
+  commonly carry the username and password inside the link. The TV reports all of these to the phone as
+  `field: "password"`. The source name, the server address, search, collection / group names, the transfer
+  code and the companion address stay typeable; the PIN was already refused (`pin_required`).
 - The TV never blocks its UI thread on the companion: all work happens in event handlers that return quickly.
 
 ## 6. Pairing rules and timers
@@ -315,12 +324,18 @@ TV finds a frame too big or binary it closes with 4000 (bad_message), not 1009. 
     persisted; every attempt burns the code).
   - A passive observer of **later** traffic sees every operation in clear (no encryption: `ws://`). It
     cannot forge or replay messages without the token (HMAC, per-direction counters, per-connection `sid`).
-  - Text typed into a TV field travels in clear on the LAN. The app warns before typing into a password
-    field, and the TV asks its user to confirm.
+  - Text typed into a TV field travels in clear on the LAN, so secret text is not typed from the phone at
+    all: the phone refuses to send it into a field the TV reports as `password`, and the TV refuses it
+    defensively (`secret_blocked`). What still crosses in clear is non-secret by construction: key presses,
+    searches, names and the server address. A user who pastes a password into a non-secret field (say,
+    Search) defeats this; the phone's keyboard screen says what the field is.
 - **Why not more.** No TLS: the TV cannot verify a phone's self-signed certificate and a web app cannot pin
-  one. No encryption of operation payloads: it would need AES/ChaCha in ES5 on every message for content
-  that is not secret (key presses, search words, catalog ids); the pairing exchange is where the secret is
-  made, and that is protected.
+  one. No encryption of operation payloads yet: it would need a designed session-key scheme (AES/ChaCha in
+  ES5 on the TV, test vectors, key rotation) rather than a rushed DIY layer, so it is deferred until after
+  the real-device gate. Until then the boundary is enforced by refusal instead: content that is secret
+  (passwords, subscription details, keys, the PIN) never enters the channel, and what remains (key presses,
+  search words, catalog ids, names, the server address) is not secret. The pairing exchange is where the
+  token is made, and that is protected.
 - **Implementation limits.** X25519 is a TweetNaCl port on both sides (Kotlin and ES5), not a hardened
   library; the JVM and JavaScript give no hard constant-time guarantee. The ephemeral key exists for under
   three minutes during pairing. Android's own X25519 (`KeyAgreement "XDH"`) exists only from API 33 and
@@ -399,6 +414,9 @@ prints the token (the `--store` file does contain it: test use only).
 
 `v` is the only version field. Adding an optional payload key or a new message type that receivers may
 ignore is **not** compatible under the strict schemas above (unknown keys are refused), so any change to
-a payload or a new phone operation means `v: 2`. A phone may support several versions and answer with the
+a payload or a new phone operation means `v: 2`. One deliberate exception inside v1: the `secret_blocked`
+`res` code (5.3). An older phone drops a `res` whose code it does not know (forward compatibility, 5.2),
+so the secret is still refused and the TV shows its user why; only the phone-side message needs the newer
+app, which also refuses before sending. A phone may support several versions and answer with the
 TV's; this version supports only 1. The TV keeps working without the companion: it is off by default and
 optional.

@@ -71,6 +71,8 @@ class PhoneEngine(
     private val rP = arrayOfNulls<String>(Limits.CODE_DIGITS)
 
     // session
+    /** The field kind the TV last reported; "password" means secret, and secret text is never sent. */
+    private var tvField = "none"
     private var token: ByteArray? = null
     private var counters = Counters()
     private var inbound = RateLimiter.phoneInbound(clock)
@@ -109,7 +111,7 @@ class PhoneEngine(
         phase = Phase.IDLE
         tvId = ""; tvName = ""; nT = ""; nP = ""; sid = ""; pairing = false
         sk?.fill(0); sk = null
-        pkT = ""; pkP = ""; h0 = ""; code = ""; round = 0
+        pkT = ""; pkP = ""; h0 = ""; code = ""; round = 0; tvField = "none"
         rP.fill(null)
         token = null
         counters = Counters()
@@ -323,7 +325,10 @@ class PhoneEngine(
         val p = e.payload
         when (e.t) {
             "hb" -> sendAuth("hb", emptyMap())
-            "state" -> listener.onState(TvState(p["screen"] as String, p["field"] as String, p["playing"] as String, p["kids"] as Boolean))
+            "state" -> {
+                tvField = p["field"] as String
+                listener.onState(TvState(p["screen"] as String, tvField, p["playing"] as String, p["kids"] as Boolean))
+            }
             "results" -> listener.onResults(Results(p["q"] as String, (p["items"] as List<*>).map {
                 val m = it as Map<*, *>
                 ResultItem(m["id"] as String, m["k"] as String, m["title"] as String, (m["y"] as Long?)?.toInt())
@@ -341,6 +346,10 @@ class PhoneEngine(
     /** Sends one operation; returns its counter (the `to` of the TV's `res`), or null if not sent. */
     @Synchronized fun op(t: String, payload: Map<String, Any?>): Long? {
         if (phase != Phase.ACTIVE || link == null) return null
+        // The link is signed, not encrypted: secret text (a password or subscription field on the TV, which
+        // the TV reports as field "password") is refused here, before it can cross the Wi-Fi in clear. The TV
+        // refuses it again defensively (res secret_blocked) in case this state is stale.
+        if (t == "text" && tvField == "password") return null
         if (t == "auth" || Schema.op(Dir.PHONE, t, payload) != null) return null
         if (!outbound.take(t)) return null
         return try { sendAuth(t, payload) } catch (e: ProtocolException) { fail(e); null } catch (e: Exception) {

@@ -9,7 +9,8 @@ LG webOS and Samsung Tizen TVs, on the same Wi-Fi. Android only (owner decision:
   channel up/down, the four colour keys and digits 0–9. There is no volume, mute or power
   key: the TV app cannot control them, so the phone does not show them.
 - **Keyboard:** type into the text field focused on the TV (replaces its text; "Send and Enter" submits).
-  A password field is only filled after the TV user confirms on the TV.
+  A password or subscription field is never filled from the phone (the link is not encrypted): the app
+  refuses before sending, the TV refuses defensively, and both say to type it with the TV remote.
 - **Search:** search the TV's catalog for its current profile; tap a result to play it on the TV; touch and
   hold for favorites / My List add or remove. Posters are not loaded (the app makes no internet requests).
 - **Paired TVs:** list and forget TVs. The TV keeps its own list of phones and can revoke each.
@@ -144,7 +145,8 @@ on, and stops when they press Stop (in the app or the notification).
   name), the current screen, the focused field type and search results (titles, years, ids).
 - Traffic on the LAN is **not encrypted** (plain `ws://`): it is authenticated (HMAC) and replay-protected,
   so nobody else on the Wi-Fi can send commands, but someone on the same Wi-Fi can see key presses, search
-  words and typed text. Do not type passwords from the phone on an untrusted network.
+  words and typed text. Passwords and subscription details cannot be typed from the phone at all: the app
+  refuses to send them into a secret field and the TV refuses them too, until the link is encrypted.
 
 ## Limits and honest status
 

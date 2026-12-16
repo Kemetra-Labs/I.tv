@@ -514,7 +514,7 @@ function fakeApp(o) {
 }
 function fakeUi(o) {
   o = o || {};
-  var ui = { modalKind: o.modal || '', applied: [], asked: 0, decide: null,
+  var ui = { modalKind: o.modal || '', applied: [],
     modal: function () { return ui.modalKind; },
     target: function () {
       if (o.field === 'none' || !o.field) return null;
@@ -522,7 +522,6 @@ function fakeUi(o) {
       return { kind: o.field === 'search' ? 'search' : 'input', secret: o.field === 'password', apply: function (s, submit) { ui.applied.push([s, submit]); } };
     },
     field: function () { return o.field || 'none'; },
-    confirmSecret: function (name, cb) { ui.asked++; ui.askedName = name; ui.decide = cb; },
     toast: function (k) { ui.lastToast = k; }
   };
   return ui;
@@ -581,7 +580,7 @@ test('play, favorites and My List act on the current profile through the app\'s 
   assert.deepStrictEqual(runOp(app, fakeUi(), 'play', { id: 's1:m:1' }), ['pin_required']);
 });
 
-test('keys: the remote path; settings, setup and profiles stay on the TV; PIN and our own question refuse', function () {
+test('keys: the remote path; settings, setup and profiles stay on the TV; PIN and secret fields refuse', function () {
   var app = fakeApp(), ui = fakeUi();
   assert.deepStrictEqual(runOp(app, ui, 'key', { k: 'DOWN' }), ['ok']);
   assert.deepStrictEqual(app.calls[0], ['key', 'DOWN']);
@@ -601,32 +600,33 @@ test('keys: the remote path; settings, setup and profiles stay on the TV; PIN an
   assert.deepStrictEqual(app.calls, []);
   app = fakeApp();
   assert.deepStrictEqual(runOp(app, fakeUi({ modal: 'pin' }), 'key', { k: 'D1' }), ['pin_required']);
-  assert.deepStrictEqual(runOp(app, fakeUi({ modal: 'confirm' }), 'key', { k: 'OK' }), ['busy']);
-  assert.deepStrictEqual(app.calls, []);
+  // Keys may not spell a secret out on the TV keyboard either; only Back (leaving the field) works.
+  var secretUi = fakeUi({ field: 'password' });
+  assert.deepStrictEqual(runOp(app, secretUi, 'key', { k: 'OK' }), ['secret_blocked']);
+  assert.strictEqual(secretUi.lastToast, 'cp.secretBlocked');
+  assert.deepStrictEqual(runOp(app, secretUi, 'key', { k: 'D1' }), ['secret_blocked']);
+  assert.deepStrictEqual(runOp(app, secretUi, 'key', { k: 'BACK' }), ['ok']);
+  assert.deepStrictEqual(app.calls, [['key', 'BACK']]); // the refused keys never reached the app
 });
 
-test('text: into the focused field only; a password field needs the TV user\'s OK (two answers)', function () {
+test('text: into the focused field only; secret text is refused, never confirmed after the fact', function () {
   var app = fakeApp();
   assert.deepStrictEqual(runOp(app, fakeUi({ field: 'none' }), 'text', { s: 'abc' }), ['no_field']);
   assert.deepStrictEqual(runOp(app, fakeUi({ field: 'pin' }), 'text', { s: '1234' }), ['pin_required']);
   var ui = fakeUi({ field: 'search' });
   assert.deepStrictEqual(runOp(app, ui, 'text', { s: 'news', submit: true }), ['ok']);
   assert.deepStrictEqual(ui.applied, [['news', true]]);
-  // Password: confirm_on_tv at once, the text is applied only after the TV user allows it.
+  // A secret field (password, subscription details, a secret prompt): one refusal, nothing applied, and the
+  // TV user is told why. There is no Allow path: the text already crossed the Wi-Fi in clear to arrive.
   ui = fakeUi({ field: 'password' });
-  var answers = [];
-  new C.Ops(app, ui).op('text', { s: 'secret' }, function (c) { answers.push(c || 'ok'); }, { phone: { name: 'Pixel 8' } });
-  assert.deepStrictEqual(answers, ['confirm_on_tv']);
+  assert.deepStrictEqual(runOp(app, ui, 'text', { s: 'secret' }), ['secret_blocked']);
+  assert.deepStrictEqual(runOp(app, ui, 'text', { s: 'secret', submit: true }), ['secret_blocked']);
   assert.deepStrictEqual(ui.applied, []);
-  assert.strictEqual(ui.askedName, 'Pixel 8');
-  ui.decide(true);
-  assert.deepStrictEqual(answers, ['confirm_on_tv', 'ok']);
-  assert.deepStrictEqual(ui.applied, [['secret', false]]);
-  ui = fakeUi({ field: 'password' }); answers = [];
-  new C.Ops(app, ui).op('text', { s: 'secret' }, function (c) { answers.push(c || 'ok'); }, {});
-  ui.decide(false);
-  assert.deepStrictEqual(answers, ['confirm_on_tv', 'declined']);
-  assert.deepStrictEqual(ui.applied, []);
+  assert.strictEqual(ui.lastToast, 'cp.secretBlocked');
+  // Non-secret work carries on around the refusal: search, play and keys still answer ok.
+  assert.ok(runOp(app, fakeUi(), 'search', { q: 'film' })[0].results);
+  assert.deepStrictEqual(runOp(app, fakeUi(), 'play', { id: 's1:m:1' }), ['ok']);
+  assert.deepStrictEqual(runOp(app, fakeUi(), 'key', { k: 'DOWN' }), ['ok']);
   // On a settings screen text may go into the field the TV user chose, but never with submit.
   app = fakeApp({ top: 'source' });
   ui = fakeUi({ field: 'text' });
@@ -634,13 +634,25 @@ test('text: into the focused field only; a password field needs the TV user\'s O
   assert.deepStrictEqual(runOp(app, ui, 'text', { s: 'x' }), ['ok']);
 });
 
-test('session: a password text gets confirm_on_tv then a second res with the same counter', function () {
-  var decide = null, h = activeResume({ host: { op: function (t, p, reply) { reply('confirm_on_tv'); decide = reply; }, state: function () { return HOME_STATE; } } });
+test('secretField: password and subscription fields are secret; name and server stay typeable', function () {
+  assert.strictEqual(C.secretField('f_pass', 'password'), true);
+  assert.strictEqual(C.secretField('anything', 'password'), true);
+  // The username is half a login; M3U and EPG links commonly carry the login inside the link.
+  assert.strictEqual(C.secretField('f_user', 'text'), true);
+  assert.strictEqual(C.secretField('f_url', 'url'), true);
+  assert.strictEqual(C.secretField('f_epgUrl', 'url'), true);
+  assert.strictEqual(C.secretField('f_name', 'text'), false);
+  assert.strictEqual(C.secretField('f_server', 'url'), false);
+  assert.strictEqual(C.secretField('', 'text'), false);
+  assert.strictEqual(C.secretField(undefined, undefined), false);
+});
+
+test('session: a refused secret text gets exactly one res (secret_blocked); a second answer is ignored', function () {
+  var answer = null, h = activeResume({ host: { op: function (t, p, reply) { answer = reply; reply('secret_blocked'); }, state: function () { return HOME_STATE; } } });
   h.s.receive(phoneMsg(2, 'text', { s: 'pw' }));
-  assert.deepStrictEqual(resList(h), [{ to: 2, ok: false, code: 'confirm_on_tv' }]);
-  decide(null);
-  decide('declined'); // a third answer is ignored
-  assert.deepStrictEqual(resList(h), [{ to: 2, ok: false, code: 'confirm_on_tv' }, { to: 2, ok: true }]);
+  assert.deepStrictEqual(resList(h), [{ to: 2, ok: false, code: 'secret_blocked' }]);
+  answer(null); // a second answer to the same operation never goes out
+  assert.deepStrictEqual(resList(h), [{ to: 2, ok: false, code: 'secret_blocked' }]);
 });
 
 test('TV messages never carry URLs, logins or secrets: results and state are filtered', function () {

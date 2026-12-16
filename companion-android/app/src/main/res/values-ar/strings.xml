@@ -77,7 +77,7 @@
     <string name="field_text">حقل نص محدد على التلفزيون. الإرسال يستبدل نصه.</string>
     <string name="field_search">حقل البحث محدد على التلفزيون.</string>
     <string name="field_number">حقل أرقام محدد على التلفزيون.</string>
-    <string name="field_password">حقل كلمة مرور محدد على التلفزيون. سيطلب منك التلفزيون التأكيد عليه. النص غير مشفّر على شبكة Wi-Fi لديك؛ كتابته على التلفزيون أكثر أمانًا.</string>
+    <string name="field_password">حقل كلمة مرور أو بيانات اشتراك محدد على التلفزيون. لا يمكن كتابته من الهاتف لأن النص غير مشفّر على شبكة Wi-Fi لديك. اكتبه بجهاز التحكم الخاص بالتلفاز.</string>
     <string name="text_count">%1$d / %2$d</string>
 
     <!-- البحث -->
@@ -115,6 +115,7 @@
     <string name="err_kids_blocked">غير مسموح به في ملف الأطفال.</string>
     <string name="err_pin_required">يتطلب هذا الرمز السري. نفّذه على التلفزيون.</string>
     <string name="err_no_field">لا يوجد حقل نص محدد على التلفزيون.</string>
+    <string name="err_secret_blocked">لا يمكن كتابة كلمات المرور وبيانات الاشتراك من الهاتف. اكتبها بجهاز التحكم الخاص بالتلفاز.</string>
     <string name="err_confirm_on_tv">أكّد على التلفزيون.</string>
     <string name="err_declined">رُفض على التلفزيون.</string>
     <string name="err_busy">التلفزيون مشغول. حاول مجددًا.</string>

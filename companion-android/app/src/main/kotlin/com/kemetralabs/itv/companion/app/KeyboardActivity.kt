@@ -19,6 +19,8 @@ class KeyboardActivity : HubActivity() {
     private lateinit var field: TextView
     private lateinit var text: EditText
     private lateinit var count: TextView
+    private lateinit var sendBtn: Button
+    private lateinit var sendEnterBtn: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,8 +38,10 @@ class KeyboardActivity : HubActivity() {
         text.setOnEditorActionListener { _, action, _ ->
             if (action == EditorInfo.IME_ACTION_SEND) { send(true); true } else false
         }
-        findViewById<Button>(R.id.send).setOnClickListener { send(false) }
-        findViewById<Button>(R.id.sendEnter).setOnClickListener { send(true) }
+        sendBtn = findViewById(R.id.send)
+        sendEnterBtn = findViewById(R.id.sendEnter)
+        sendBtn.setOnClickListener { send(false) }
+        sendEnterBtn.setOnClickListener { send(true) }
         updateCount()
     }
 
@@ -56,5 +60,9 @@ class KeyboardActivity : HubActivity() {
         val res = if (s.connected) Ui.fieldRes(s.tv?.field) else null
         field.visibility = if (res != null) View.VISIBLE else View.GONE
         if (res != null) field.setText(res)
+        // A secret field on the TV (password / subscription details) takes no phone text at all.
+        val secret = s.connected && s.tv?.field == "password"
+        sendBtn.isEnabled = !secret
+        sendEnterBtn.isEnabled = !secret
     }
 }

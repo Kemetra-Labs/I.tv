@@ -20,6 +20,17 @@ Also 2026-12-16: connection budget (5 attempts per live source with 2/4/8/16 s w
 
 Also 2026-12-16: oldest-platform gate. The ES5 guard (`test/es5.test.js`) no longer depends on acorn being installed: a dependency-free scan (post-ES5 syntax/APIs plus duplicate object keys in every `js/` file, self-tested on synthetic snippets) always runs, acorn remains an extra full ES5 parse when present, and `npm test` now runs the whole suite (`node test/run.js`) instead of one parser file. `appinfo.json` gained `handlesRelaunch: true`, without which webOS never delivers the `webOSRelaunch` event `js/platform.js` listens for, so relaunch-from-launcher was dead; `test/platform.test.js` pins the field and the handler. IMPLEMENTED AND VERIFIED (unit); relaunch on a real LG TV and start on webOS 3 remain DEVICE VALIDATION REQUIRED (TEST-MATRIX rows 26 and FR-1).
 
+Also 2026-12-16: companion secret text locked out (council security fix). The phone link is signed, not
+encrypted, so a password typed on the phone crossed the Wi-Fi in clear and the TV's confirmation came after
+it had arrived. Now the phone refuses to send text into a field the TV reports as `password`, and the TV
+refuses defensively (`secret_blocked`, toast in en + ar, nothing typed, no Allow path). Secret means the
+source password, the username, the M3U / EPG links (they commonly carry the login inside the link) and
+secret prompts such as the TMDB key; keys other than BACK are refused on a secret field too, so a secret
+cannot be spelled out on the TV keyboard. Still working from the phone: keys, search, play, favorites,
+My List, and text into non-secret fields (search, names, the source name and server address, the transfer
+code, the companion address). Full encryption is deferred until after the real-device gate, as a designed
+session-key scheme. DEVICE VALIDATION REQUIRED (TEST-MATRIX CP-10).
+
 ## Objective
 
 Turn I.tv from a one-screen webOS channel list into a reliable, remote-first personal entertainment

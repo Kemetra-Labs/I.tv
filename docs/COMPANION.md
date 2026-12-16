@@ -84,15 +84,21 @@ What changed from the sketch below, and why:
 - **Every message** after pairing carries a per-direction counter (exactly +1, replays and reordering
   closed) and an HMAC-SHA256 over the session id, direction, counter, type and payload text.
 - **Operations** (validated on both sides with exact schemas and size limits): remote keys from a fixed
-  allowlist (no volume/power), text into the focused field (max 1,024; password fields only after the TV
-  user confirms on the TV), search (max 100), play / favorites / My List by catalog id (the phone never sends
+  allowlist (no volume/power), text into the focused field (max 1,024; secret fields — passwords,
+  subscription details, the TMDB key — are refused on the phone before sending and on the TV defensively,
+  see below), search (max 100), play / favorites / My List by catalog id (the phone never sends
   URLs). TV to phone: screen, focused field type, now-playing name, Kids flag, and search results (id, kind,
   title, year). Never sources, URLs, logins, tokens, the PIN, the TMDB key, health data or history.
 - **Profiles:** the phone acts on the TV's current profile; Kids rules apply; switching profile, sources and
   anything behind the PIN stay on the TV.
 - **Not encrypted:** plain `ws://` on the LAN (no certificate a TV web app could check). Authenticated and
-  replay-protected, but someone on the same Wi-Fi can read key presses, searches and typed text. Logins:
-  the protocol has no way to send provider logins (it follows the recommended "no" of owner action 7).
+  replay-protected, but someone on the same Wi-Fi can read key presses, searches and typed text. So secret
+  text is locked out entirely (2026-12-16, council security fix): the phone refuses to send text into a
+  field the TV reports as `password`, and the TV refuses it defensively with `secret_blocked` — a
+  confirmation after the text had crossed the network in clear was no protection. Real encryption is
+  deferred until after the real-device gate, as a designed session-key scheme, not a rushed DIY layer.
+  Logins: the protocol has no way to send provider logins (it follows the recommended "no" of owner
+  action 7).
 - **Phone listener hardening (review fixes):** the phone's WebSocket server gives every untrusted socket
   total deadlines (5 s for the HTTP upgrade request, 2 s once a close starts, 10 s per stuck write, a bounded
   write queue) and never writes under the protocol engine's lock, so a LAN host that never logs in, drips
@@ -142,8 +148,12 @@ All in plain ES5 (Chromium 38 / 47), no library, no new dependency, no CSS custo
   is up (`busy`); every key except BACK and HOME in Settings, Sources, Transfer codes and the Health Center
   (and the phone cannot open those screens: `app.go` and `requirePin` refuse while a phone is acting); keys
   and text while the PIN pad is up (`pin_required`); titles hidden on a Kids profile (`kids_blocked`) or
-  behind the PIN (`pin_required`); unknown ids (`not_found`). A password field (the TMDB key prompt, any
-  prompt marked secret) answers `confirm_on_tv` and waits up to 60 s for the TV user's Allow / Decline.
+  behind the PIN (`pin_required`); unknown ids (`not_found`). A secret field — the TMDB key prompt, any
+  prompt marked secret, the source form's password, username and M3U / EPG links (which commonly carry the
+  login inside the link), all reported to the phone as `field: "password"` — answers `secret_blocked`,
+  types nothing and toasts why on the TV; keys other than BACK are refused the same way there, so a secret
+  cannot be spelled out on the TV keyboard. The source name, the server address, search and name prompts
+  stay typeable from the phone.
 - **What a phone receives:** screen name (from a fixed list), the focused field's kind, the playing title's
   name, the Kids flag, and search results (id, kind, title, year and a TMDB image path only when it matches
   the TMDB pattern). Titles are cleaned (control and bidi characters removed, URL-like text emptied, length

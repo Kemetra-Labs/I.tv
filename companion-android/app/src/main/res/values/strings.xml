@@ -78,7 +78,7 @@
     <string name="field_text">A text field is selected on the TV. Sending replaces its text.</string>
     <string name="field_search">The search field is selected on the TV.</string>
     <string name="field_number">A number field is selected on the TV.</string>
-    <string name="field_password">A password field is selected on the TV. The TV will ask you to confirm there. Text is not encrypted on your Wi-Fi; typing it on the TV is safer.</string>
+    <string name="field_password">A password or subscription field is selected on the TV. It cannot be typed from the phone, because text is not encrypted on your Wi-Fi. Type it with the TV remote.</string>
     <string name="text_count">%1$d / %2$d</string>
 
     <!-- Search -->
@@ -116,6 +116,7 @@
     <string name="err_kids_blocked">Not allowed on the Kids profile.</string>
     <string name="err_pin_required">This needs the PIN. Do it on the TV.</string>
     <string name="err_no_field">No text field is selected on the TV.</string>
+    <string name="err_secret_blocked">Passwords and subscription details cannot be typed from the phone. Type them with the TV remote.</string>
     <string name="err_confirm_on_tv">Confirm on the TV.</string>
     <string name="err_declined">Declined on the TV.</string>
     <string name="err_busy">The TV is busy. Try again.</string>

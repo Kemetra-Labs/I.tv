@@ -95,12 +95,13 @@ object ErrorCodes {
     const val KIDS_BLOCKED = "kids_blocked"
     const val PIN_REQUIRED = "pin_required"
     const val NO_FIELD = "no_field"
+    const val SECRET_BLOCKED = "secret_blocked"
     const val CONFIRM_ON_TV = "confirm_on_tv"
     const val DECLINED = "declined"
     const val UNSUPPORTED = "unsupported"
     const val FAILED = "failed"
     val RESULT = setOf(BAD_REQUEST, UNKNOWN_OP, RATE_LIMITED, NOT_FOUND, KIDS_BLOCKED, PIN_REQUIRED, NO_FIELD,
-        CONFIRM_ON_TV, DECLINED, BUSY, UNSUPPORTED, FAILED)
+        CONFIRM_ON_TV, DECLINED, BUSY, UNSUPPORTED, FAILED, SECRET_BLOCKED)
 }
 
 /** Logical remote keys a phone may send (names from js/platform.js, plus HOME). Volume is deliberately absent. */
