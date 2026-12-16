@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-16: progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-16: auto quality (step to a known lighter copy only after repeated buffering, climb back when stable, HD floor, manual pin wins; see "Auto quality"). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
@@ -54,6 +54,7 @@ js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EP
            playctl   (player controls PR) FF/RW skip ramp, Go to time fields and checks, previous/next episode
            cinema    (cinema mode) Red-key eligibility, OSD timings and the class token (pure logic)
            homebg    (live Home background) adopt / start / hand-over / stop decisions over the one engine
+           autoq     (auto quality) step-down / climb-back decisions over known-quality copies (pure logic)
 js/m3u.js       M3U parser (HLS-manifest detection, catch-up attributes behind one cheap test: final TV-3)
 js/storage.js   Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
 js/player/ engine (state machine, retries, offline wait, diag events, suspend/restore) · subs (R4: subtitle look,
@@ -141,6 +142,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Live TV | MultiView / picture-in-picture (two streams) | NOT SUPPORTED on webOS; DEFERRED on Tizen (Tizen 7.0+, second provider connection) | docs/EXPERIMENTS.md |
 | Live TV | Local recording | NOT SUPPORTED on webOS; DEFERRED on Tizen | docs/EXPERIMENTS.md |
 | Player | Engine: retries/backoff, alternates, timeouts, stale callbacks, suspend/restore | IMPLEMENTED AND VERIFIED (unit) | engine.test.js, engine-r4.test.js |
+| Player | Auto quality: repeated buffering steps to a known lighter copy (station alternatives, same-language/same-codec film versions), stability climbs back to the starting level, HD floor by default, manual pin wins, every change toasted + named in the OSD; renditions inside an HLS master playlist stay the TV's own choice (no app API on webOS/AVPlay), episodes and unknown-quality copies untouched | IMPLEMENTED AND VERIFIED (unit, incl. the real engine); buffering behaviour, switch latency and the badge on a TV DEVICE VALIDATION REQUIRED | test/autoq.test.js |
 | Player (PC) | Episodes panel in the player (seasons, playing episode focused, thumbnails, progress, watched; Xtream list loaded on demand) | IMPLEMENTED AND VERIFIED (unit, desktop en + ar; Xtream with stubbed responses); TV look and speed DEVICE VALIDATION REQUIRED | playctl.test.js, player-controls.js; TEST-MATRIX PC-6 |
 | Player (PC) | Previous / next episode (controls, NEXT / PREV keys, CH+ / CH- on episodes) across seasons | IMPLEMENTED AND VERIFIED (unit, desktop with synthetic key events); which remotes send NEXT / PREV DEVICE VALIDATION REQUIRED | player-controls.js; PC-2, PC-3 |
 | Player (PC) | FF / RW skip steps 10 s → 30 s → 1 min → 5 min (seeking only) | IMPLEMENTED AND VERIFIED (unit, desktop HTML5); HTML5 on webOS and AVPlay on Tizen DEVICE VALIDATION REQUIRED | PC-4, PC-5 |
@@ -604,6 +606,50 @@ run on a TV.
   one-connection cost, wiring, CSS scrims / badge / contrast). Picture and sound behind Home,
   the badge look, and AVPlay full-frame rect behaviour are DEVICE VALIDATION REQUIRED
   (TEST-MATRIX HB-1 to HB-3).
+
+## Auto quality (2026-12-16)
+
+Owner request: when the network weakens or the stream stutters, step down to a lighter
+copy instead of buffering, and climb back when it stabilises — with his explicit worry
+that it must not wrongly drop the quality and sit there. Pure decisions in
+`js/core/autoq.js` (Node tests, fake clock), wiring in the engine (buffering episodes,
+stable-playing timer, seek grace, preview exclusion), the player (Quality menu, OSD
+line), `app.liveSources` / `app.movieLadder` (the ladders) and Settings > Playback.
+Nothing has run on a TV.
+
+- **Honest scope.** The provider gives one URL per channel / title, and neither the
+  HTML5 `<video>` pipeline (webOS) nor AVPlay exposes the renditions inside an HLS
+  master playlist to the app — the TV picks those itself, and this does not claim
+  otherwise. Auto quality switches only between separate copies of known quality: a
+  live station's other channels, and a film's versions with the same language tags and
+  codec. Unknown-quality copies are never an auto step; episodes get no ladder (series
+  versions would need the same episode mapped across copies, which the catalog does
+  not prove); with no ladder, playback is exactly as before.
+- **The safeguards.** One hiccup never steps down: 3 buffering episodes inside 60 s are
+  needed, and buffering within 3 s of a seek does not count. It climbs back by itself
+  after 30 s of continuous playing, one level at a time, never above the level the
+  viewer started at; a climb that fails again waits twice as long next time (capped at
+  120 s) so it cannot flap but is never parked low. The floor is HD by default
+  (Settings > Playback can lower it to SD or raise it to FHD): auto never crosses it,
+  and when the evidence is strong at the floor it says so once instead of switching.
+  A quality pinned in the player's Quality menu — or any hand switch of source — turns
+  auto off for that play; picking Auto hands it back. Turning auto quality off in
+  Settings leaves pinning available. Every change is toasted and the OSD names the
+  current quality (auto or pinned); nothing changes in silence. A preview (Live TV box,
+  Home background) never steps quality by itself; promotion to full screen arms it.
+- **One connection.** A step is an ordinary source switch: the current connection closes
+  first, position is kept for films, late events from the old copy are dropped by the
+  session guard, and a 30 s cooldown between steps down keeps switches from bursting.
+  Error fallback to a backup lowers the ceiling, so auto never climbs back to a copy
+  that just failed in the same play.
+- **Tests:** `test/autoq.test.js` (controller: one/two hiccups, repeated buffering,
+  window expiry, floor hold + notice once, cooldown, manual pin, auto off, unknown
+  quality, failed-climb backoff, error-fallback ceiling, snapshot; movie ladder:
+  language/codec exclusion, chosen-version start, backups; preferences; the real
+  engine: step down + climb back with position kept, floor, pin, hand switch, seek
+  grace, preview vs promotion, no ladder, auto off). Buffering cadence on real TVs,
+  switch latency against a one-connection provider, and the toast/OSD look are DEVICE
+  VALIDATION REQUIRED.
 
 # History
 

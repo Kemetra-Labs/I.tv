@@ -265,6 +265,11 @@
         out.push({ label: t('set.audioLang'), value: langName(pref('audioLang')), action: function () { setPref('audioLang', cycle(AUDIO_LANGS, pref('audioLang'))); } });
         out.push({ label: t('set.subLang'), value: langName(pref('subLang')), action: function () { setPref('subLang', cycle(SUB_LANGS, pref('subLang'))); } });
         out.push({ label: t('set.aspect'), value: t('aspect.' + pref('aspect')), action: function () { var a = cycle(ITV.library.PREF_CHOICES.aspect, pref('aspect')); app.engine.setAspect(a); setPref('aspect', a); } });
+        // Auto quality: on/off plus the floor it never crosses by itself (HD by default).
+        out.push({ label: t('set.autoQuality'), value: pref('autoQuality') === false ? t('common.off') : t('common.on'), note: t('set.autoQualityNote'), action: function () { setPref('autoQuality', pref('autoQuality') === false); } });
+        out.push({ label: t('set.autoQualityFloor'), value: ITV.titles.qualityLabel([1, 2, 3].indexOf(pref('autoQualityFloor')) >= 0 ? pref('autoQualityFloor') : 2), action: function () {
+          setPref('autoQualityFloor', cycle([2, 3, 1], [1, 2, 3].indexOf(pref('autoQualityFloor')) >= 0 ? pref('autoQualityFloor') : 2));
+        } });
         var LIB = ITV.library;
         out.push({ label: t('set.retries'), value: String(L.engineOptions().liveRetries), note: t('set.retriesHint'), action: function () {
           setPref('liveRetries', cycle(LIB.RETRY_CHOICES, L.engineOptions().liveRetries)); app.applyEngineOptions();
