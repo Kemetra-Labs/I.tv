@@ -155,6 +155,7 @@
       var label = id === 'profiles' ? app.profileName(app.profile) : t('nav.' + id);
       it.appendChild(D.dirAuto(D.h('span', 'rail-label', label), label));
       it.setAttribute('data-i', i);
+      it.setAttribute('aria-posinset', i + 1); it.setAttribute('aria-setsize', items.length);
       rail.appendChild(it);
     }
     rail.setAttribute('aria-label', t('a11y.nav'));
@@ -225,6 +226,7 @@
     s.enter(s.params, !!isBack);
     renderRail();
     if (app.isPrivate()) syncPrivateBadge();
+    app.a11yPoke(); // the focused item changed with the screen (spoken focus + reading bar)
   }
 
   // go(name, params): push a screen. Root destinations replace the stack (one level, like a TV app),
@@ -1370,7 +1372,7 @@
   // Final review (F4): after settings arrive from outside (a settings backup code, a transfer code), make
   // every stored setting take effect now, as the individual Settings rows do.
   app.applyPrefs = function () {
-    app.applyTheme(); app.applyMotion(); app.applySpeech(); app.applyTextSize(); app.applySubStyle(); app.applyEngineOptions(); app.homeBgSync();
+    app.applyTheme(); app.applyMotion(); app.applySpeech(); app.applyTextSize(); app.applySubStyle(); app.applyEngineOptions(); app.homeBgSync(); app.applyReadBar();
     ITV.dom.cleanTitles = !!app.lib.pref('cleanTitles');
   };
   app.applyTextSize = function () {
@@ -1420,8 +1422,32 @@
     var live = $('a11yLive');
     if (live && !on) live.textContent = '';
   };
+  // Focus reading bar (pref focusReadBar, off by default): the visible twin of the Announcer.
+  // It updates at once on every poke (the spoken text still waits for focus to settle), shows the
+  // focused item's full labelOf text with its position, and touches no layout: one fixed bar
+  // above the hints, pointer-transparent. Hidden in the player, in cinema mode, under any dialog
+  // (a secret field is never echoed big) and on the screensaver (A11Y.readBarVisible).
+  function syncReadBar() {
+    var bar = $('focusReadBar');
+    if (!bar) return;
+    var cur = app.top();
+    var on = A11Y.readBarVisible({ pref: !!(app.lib && app.lib.pref('focusReadBar')), screen: cur && cur.name,
+      modal: UI.modalOpen(), saver: saverOn,
+      cinema: !!(cur && cur.el && /(^| )cinema( |$)/.test(cur.el.className || '')) });
+    var el = on ? focusedEl() : null;
+    var text = el ? A11Y.labelOf(el, 1000) : '';
+    if (!text) { bar.className = 'focus-readbar hidden'; return; }
+    var pos = A11Y.positionOf(el);
+    $('focusReadText').textContent = text;
+    var posEl = $('focusReadPos');
+    posEl.textContent = pos ? t('a11y.position', { n: pos.n, total: pos.total }) : '';
+    posEl.style.display = pos ? '' : 'none';
+    D.dirAuto(bar, text);
+    bar.className = 'focus-readbar';
+  }
+  app.applyReadBar = syncReadBar;
   // Called after keys, pointer moves and background updates: speaks once focus has settled.
-  app.a11yPoke = function () { if (announcer) announcer.poke(); };
+  app.a11yPoke = function () { if (announcer) announcer.poke(); syncReadBar(); };
   function initA11y() {
     var live = $('a11yLive');
     if (!live) return;

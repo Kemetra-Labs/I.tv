@@ -15,6 +15,13 @@
  *   reset() forgets the last text (a new screen or dialog says its item again); stop() cancels.
  * reducedMotion(pref, matchMedia): the setting, or the system's prefers-reduced-motion where the engine
  *   knows it (Chromium 74+; older TV engines simply answer no).
+ * Focus reading bar (Settings > Display, pref focusReadBar, off by default; there is no senior
+ *   profile to default it on for): the visible twin of the Announcer -- one fixed bar above the
+ *   hints showing the focused item's full labelOf text (uncapped, unlike the spoken 140) at
+ *   38 px with its position ("3 of 40", from aria-posinset/aria-setsize the list components set),
+ *   touching no layout. Hidden where it would fight the surface: the player (OSD, subtitles,
+ *   cinema), cinema mode on a detail page, any dialog (a secret prompt's field must never be
+ *   echoed big), and the screensaver. positionOf(el) and readBarVisible(state) are the logic.
  */
 (function (root) {
   'use strict';
@@ -60,21 +67,39 @@
   /* DOM part (browser only): the text of a focused element. A card says its title and subtitle (not the
    * badges); anything else says its aria-label or its visible text. Provider text is only read here, and
    * written back with textContent by the caller. */
-  function labelOf(el) {
+  // max caps the text (the spoken default); the reading bar passes a large one for the full text.
+  function labelOf(el, max) {
     if (!el || !el.getAttribute) return '';
     var a = el.getAttribute('aria-label');
-    if (a) return clean(a);
+    if (a) return clean(a, max);
     var cap = el.querySelector && el.querySelector('.card-cap');
     if (cap) {
       var parts = [], num = el.querySelector('.card-num');
       if (num && num.textContent) parts.push(num.textContent);
       for (var c = cap.firstChild; c; c = c.nextSibling) if (c.textContent) parts.push(c.textContent);
-      return clean(parts.join(', '));
+      return clean(parts.join(', '), max);
     }
-    return clean(el.textContent);
+    return clean(el.textContent, max);
   }
 
-  var api = { clean: clean, Announcer: Announcer, reducedMotion: reducedMotion, labelOf: labelOf, MAX: MAX, DELAY: DELAY };
+  // "3 of 40": the focused item's place in its list, from the aria attributes the components set
+  // (virtualized lists know the true total; the DOM alone would only count the drawn window).
+  // null when the item carries no position (a lone button, a keyboard key, a guide cell).
+  function positionOf(el) {
+    if (!el || !el.getAttribute) return null;
+    var n = +el.getAttribute('aria-posinset'), total = +el.getAttribute('aria-setsize');
+    return n >= 1 && total >= n && total > 1 ? { n: n, total: total } : null;
+  }
+
+  // Whether the reading bar may show: the preference, and no surface it would fight (see header).
+  // state: {pref, screen, modal, cinema, saver}.
+  function readBarVisible(state) {
+    state = state || {};
+    return !!(state.pref && !state.modal && !state.saver && !state.cinema && state.screen !== 'player');
+  }
+
+  var api = { clean: clean, Announcer: Announcer, reducedMotion: reducedMotion, labelOf: labelOf, positionOf: positionOf,
+    readBarVisible: readBarVisible, MAX: MAX, DELAY: DELAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.a11y = api; }
 })(this);

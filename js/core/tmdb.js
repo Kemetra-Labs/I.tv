@@ -7,6 +7,10 @@
  *    that really is Arabic is kept apart (item.plotAr / ep.plotAr) and shown instead of the provider's
  *    English one. No Arabic overview from TMDB means the provider's plot stays, exactly as sent: no
  *    machine translation is invented here. Episode plots come one season at a time (tv/{id}/season/{n}).
+ *  - Arabic title and genre ride the same language=ar answer (the localized title/name and genre
+ *    names are already in it): kept apart (item.titleAr / item.genreAr) and shown under / instead of
+ *    the provider's in an Arabic UI only. No extra request; TMDB off or keyless changes nothing, and
+ *    answers cached before this carry no title, so they simply show no secondary line until refreshed.
  *  - Answers only on a clear match: the same normalized title (or original title) and the same year
  *    when a year is known; without a year, only when exactly one result has that title. No guessing.
  *  - Results are cached (cache.get/set: the app's IndexedDB Cache) for POS_TTL, misses for NEG_TTL.
@@ -59,7 +63,7 @@
 
   /*
    * lookup({kind: 'movie'|'series', title, year}, cb(err, data|null), opts)
-   * data: {id, poster, backdrop, plot, year, genre, rating, cast, collection: {id, name}|null, similar: [ids]}
+   * data: {id, title, poster, backdrop, plot, year, genre, rating, cast, collection: {id, name}|null, similar: [ids]}
    * err.code: 'auth' | 'rate' | 'network' | 'http' | 'dropped' | 'bad' | 'skipped'
    * opts.cacheOnly: answer from the cache only, never send a request and never write the cache (a private
    * session); a title not in the cache answers 'skipped'.
@@ -100,6 +104,20 @@
   function plotFor(item, lang) {
     if (!item) return '';
     return lang === 'ar' && item.plotAr ? item.plotAr : (item.plot || '');
+  }
+  // A short label (title, genre) that really is Arabic: a few Arabic letters are enough here,
+  // unlike a plot, and a localized title may keep a Latin franchise name beside the Arabic part.
+  function arabicLabel(s) { return ((String(s || '').match(/[\u0600-\u06FF]/g) || []).length) >= 3; }
+  // The quiet Arabic line under the provider's title: Arabic UI only, and only when it differs
+  // from the title already shown (the provider may itself list the Arabic name).
+  function secondaryTitle(item, lang, shown) {
+    if (!item || lang !== 'ar' || !item.titleAr) return '';
+    return U.normalize(item.titleAr) === U.normalize(shown || item.title || '') ? '' : item.titleAr;
+  }
+  // The genre to show: TMDB's Arabic names in an Arabic UI when it gave them, else the provider's.
+  function genreFor(item, lang) {
+    if (!item) return '';
+    return lang === 'ar' && item.genreAr ? item.genreAr : (item.genre || '');
   }
 
   /*
@@ -190,6 +208,9 @@
       var similar = ((d.similar && d.similar.results) || []).slice(0, 10).map(function (r) { return r && r.id; }).filter(function (x) { return typeof x === 'number'; });
       cb(null, {
         id: match.id,
+        // The localized title/name from the same answer (Arabic with language=ar); fill() keeps
+        // it apart only when it really is Arabic, so an English answer changes nothing.
+        title: str(d.title || d.name || match.title || match.name),
         poster: img(d.poster_path || match.poster_path, 'w342'),
         backdrop: img(d.backdrop_path || match.backdrop_path, 'w1280'),
         plot: str(d.overview || match.overview),
@@ -276,6 +297,10 @@
     // as before, so an English UI (or a title with no Arabic overview) is unchanged.
     if (data.plot && hasArabic(data.plot) && item.plotAr !== data.plot) { item.plotAr = data.plot; out.push('plotAr'); }
     if (data.plot && !item.plot) { item.plot = data.plot; out.push('plot'); }
+    // Arabic title / genre from the same answer, kept apart like plotAr: the provider's title
+    // stays the headline and its genre stays what filters and recommendations read.
+    if (data.title && arabicLabel(data.title) && item.titleAr !== data.title) { item.titleAr = data.title; out.push('titleAr'); }
+    if (data.genre && arabicLabel(data.genre) && item.genreAr !== data.genre) { item.genreAr = data.genre; out.push('genreAr'); }
     // Stored for later features ("More like this", collections): not shown yet.
     if (data.collection && !item.tmdbCollection) item.tmdbCollection = data.collection;
     if (data.similar && data.similar.length && !item.tmdbSimilar) item.tmdbSimilar = data.similar;
@@ -284,7 +309,8 @@
   }
 
   var ATTRIBUTION = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
-  var api = { Client: Client, keyType: keyType, fill: fill, cacheKey: cacheKey, hasArabic: hasArabic, plotFor: plotFor, applySeason: applySeason,
+  var api = { Client: Client, keyType: keyType, fill: fill, cacheKey: cacheKey, hasArabic: hasArabic, arabicLabel: arabicLabel, plotFor: plotFor,
+    secondaryTitle: secondaryTitle, genreFor: genreFor, applySeason: applySeason,
     ATTRIBUTION: ATTRIBUTION, MIN_GAP: MIN_GAP, QUEUE_MAX: QUEUE_MAX,
     POS_TTL: POS_TTL, NEG_TTL: NEG_TTL, API: API };
   if (isNode) module.exports = api;

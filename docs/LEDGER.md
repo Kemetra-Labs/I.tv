@@ -322,6 +322,35 @@ and blocking, manual fresh budget, capped message en/ar). Not verified on a TV: 
 provider releases the previous connection on each switch is still DEVICE VALIDATION REQUIRED
 (TEST-MATRIX CC-1, AQ-1).
 
+## Arabic secondary title/genre + focus reading bar (2026-12-16, UX council ideas 3+4)
+
+Arabic title and genre ride the TMDB answer that already happens: with an Arabic UI the client
+asks `language=ar` (Arabic synopses, PR #26), and the localized title/name and genre names are in
+that same search + details answer. `js/core/tmdb.js` now keeps them apart (`item.titleAr` /
+`item.genreAr`, only when really Arabic, like `plotAr`): the provider's title stays the headline
+with TMDB's Arabic title under it, quieter, on the detail page and the hero (only once a detail
+visit enriched the title -- the hero itself never asks TMDB), and the genre line speaks Arabic in
+an Arabic UI while the provider's genre stays what filters and recommendations read. Zero extra
+requests; TMDB off or keyless changes nothing; no Arabic at TMDB means no line (no invented
+translation); answers cached before this carry no title, so they show no secondary line until
+they refresh or saved TMDB data is cleared. Cache keys already split by language, and the key
+still goes only as `api_key` / Authorization header.
+
+Focus reading bar (Settings > Display > Focus reading bar, pref `focusReadBar`, off by default --
+there is no senior profile to default it on for): the visible twin of the spoken-focus Announcer.
+One fixed, pointer-transparent bar above the 80 px hints shows the focused item's full
+`a11y.labelOf` text (uncapped, unlike the spoken 140) at 38 px with its position ("3 of 40" /
+"3 من 40"), touching no layout. Positions come from `aria-posinset`/`aria-setsize`, now set by
+Rows, Grid, VList, Buttons and the rail with the true totals (virtualized windows would lie).
+Hidden where it would fight the surface: the player (OSD, subtitles, cinema), cinema mode on a
+detail page, any dialog (a secret prompt's field is never echoed big; the bar also sits under
+the modal layer), and the screensaver. Updates at once on every focus poke; the spoken text
+still waits for focus to settle. Per profile; travels in transfer codes when changed.
+Verified by unit tests (`test/arabic-title-readbar.test.js`: same-answer Arabic title/genre with
+request count and cache language split, no-Arabic/off no-ops, position/visibility/full-label
+logic, pref default/old data/transfer, wiring and i18n parity 931/931). Not verified on a TV:
+TEST-MATRIX AT-1, RB-1, RB-2.
+
 ## Security and privacy notes
 
 - Provider metadata is only ever inserted with `textContent`; image URLs pass `safeUrl` (http/https

@@ -57,6 +57,10 @@
     // Cinema mode (Red on a detail page or in a film / episode): dim the interface around the
     // artwork or picture. Remembered per profile; old saved data has no key and reads as off.
     cinemaMode: false,
+    // Focus reading bar (js/ui/a11y.js): the focused item's full text at 38 px above the hints,
+    // with its position. Off by default (no senior profile exists to default it on for); old
+    // saved data has no key and reads as off.
+    focusReadBar: false,
     // Update notice (js/core/update.js): ask GitHub once per launch for the latest release.
     updateCheck: true,
     // Visual capability tier (js/core/visualcap.js): 'auto' detects modern/compat from the
