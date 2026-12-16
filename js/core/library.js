@@ -62,7 +62,11 @@
     // saved data has no key and reads as off.
     focusReadBar: false,
     // Update notice (js/core/update.js): ask GitHub once per launch for the latest release.
-    updateCheck: true
+    updateCheck: true,
+    // Visual capability tier (js/core/visualcap.js): 'auto' detects modern/compat from the
+    // engine, 'modern'/'compat' force it. Classification and measurement only for now:
+    // no artwork ceiling moves in any mode until a real-device session says so.
+    visualMode: 'auto'
   };
   var LIVE_SORTS = ['number', 'name', 'most', 'recent'], LIVE_MERGES = ['strict', 'all', 'off'];
   // Choices offered in Settings > Playback; anything else (old or hand-edited data) means the default.
@@ -81,7 +85,8 @@
     liveRetries: RETRY_CHOICES, startTimeoutSec: START_TIMEOUT_CHOICES, autoQualityFloor: [1, 2, 3],
     // Same lists as js/player/subs.js CHOICES (checked in test/transfer.test.js).
     subSize: ['s', 'm', 'l'], subColor: ['white', 'yellow'], subBg: ['none', 'shadow', 'box'], subPos: ['bottom', 'raised'],
-    liveSort: LIVE_SORTS, liveQuality: [0, 1, 2, 3, 4], liveMerge: LIVE_MERGES, altQuality: [0, 1, 2, 3, 4], theme: THEMES
+    liveSort: LIVE_SORTS, liveQuality: [0, 1, 2, 3, 4], liveMerge: LIVE_MERGES, altQuality: [0, 1, 2, 3, 4], theme: THEMES,
+    visualMode: ['auto', 'modern', 'compat']
   };
   var PREF_TEST = {
     liveCountry: function (v) { return v === '' || /^[A-Z]{2,5}$/.test(v); },
