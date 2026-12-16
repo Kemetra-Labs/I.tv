@@ -21,8 +21,8 @@
     cinemaBadge.appendChild(document.createTextNode(t('cinema.label')));
     el.appendChild(cinemaBadge);
     // Yellow marks an episode watched in the episode list and favorites the title elsewhere: the hint follows.
-    var hintsFav = D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['red', t('hint.cinema')], ['back', '']]);
-    var hintsEp = D.hints([['ok', t('common.play')], ['yellow', t('hint.watched')], ['blue', t('hint.list')], ['red', t('hint.cinema')], ['back', '']]);
+    var hintsFav = D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['red', t('hint.cinema')], ['green', t('hint.search')], ['back', '']]);
+    var hintsEp = D.hints([['ok', t('common.play')], ['yellow', t('hint.watched')], ['blue', t('hint.list')], ['red', t('hint.cinema')], ['green', t('hint.search')], ['back', '']]);
     hintsEp.className += ' hidden';
     el.appendChild(hintsFav); el.appendChild(hintsEp);
 

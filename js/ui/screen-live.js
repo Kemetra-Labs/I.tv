@@ -127,7 +127,7 @@
     frame.appendChild(frameMsg);
     var infoEl = D.h('div', 'live-info');
     side.appendChild(frame); side.appendChild(infoEl);
-    side.appendChild(D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.guide')], ['green', t('hint.search')]]));
+    side.appendChild(D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['red', t('remind.set')], ['blue', t('hint.guide')], ['green', t('hint.search')]]));
     var head = D.h('div', 'live-head');
     var headTitle = D.h('div', 'browse-title', t('nav.live'));
     var headSub = D.h('div', 'browse-sub');

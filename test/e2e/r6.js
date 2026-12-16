@@ -1,5 +1,5 @@
-// Round 6 checks in desktop Chromium (not TV evidence): the Home spotlight (reach, actions, idle rotation and
-// its pauses), card quality tags, the next-episode action and marker, themes, the single focus treatment,
+// Round 6 checks in desktop Chromium (not TV evidence): the Home spotlight (reach, actions, no idle
+// rotation while focused), card quality tags, the next-episode action and marker, themes, the single focus treatment,
 // player hints, the Sports-on-now row, the 24 px text floor and RTL mirroring.
 // Usage: node test/e2e/r6-fixtures.js <fixtures>; (re)start node test/e2e/serve.js <fixtures> &;
 // then SHOTS=/tmp/shots node test/e2e/r6.js [en|ar]
@@ -68,24 +68,23 @@ const shots = process.env.SHOTS || os.tmpdir();
   // Focus treatment: a white ring on the focused button.
   check('ringOnButton', /255, 255, 255/.test(await ev(() => getComputedStyle(document.querySelector('.scr-home .hero-actions .btn.focused')).boxShadow)));
 
-  // Idle rotation: after ~9 s without a key the next title shows (crossfade); a key restarts the wait.
+  // No idle rotation: while the spotlight has the focus, its title stays put past the old 9 s.
   await p.waitForTimeout(9600);
-  check('rotates', (await dotOn()) === 1);
-  await press(END); // to "More info": a key, so the wait starts again
-  await p.waitForTimeout(6000);
-  check('keyPausesRotation', (await dotOn()) === 1);
-  // Past the last action: the next title, by hand.
+  check('noIdleRotation', (await dotOn()) === 0);
+  await press(END); // to "More info"
+  // Past the last action: the next title, by hand, and the chosen button is not reset.
   await press(END); await p.waitForTimeout(500); // the outgoing title fades out first
-  check('manualNext', (await dotOn()) === 2);
+  check('manualNext', (await dotOn()) === 1);
+  check('heroButtonKept', await ev(() => { const b = document.querySelectorAll('.scr-home .hero-actions .btn'); return b.length === 2 && /focused/.test(b[1].className); }));
   // More info opens the title; Back returns to the spotlight.
-  await press(END); await press('OK'); await p.waitForTimeout(500);
+  await press('OK'); await p.waitForTimeout(500);
   check('moreInfo', (await top()) === 'detail');
   await press('BACK'); await p.waitForTimeout(300);
   check('backToHero', (await top()) === 'home' && (await zone()) === 'hero');
   // The rail open: no rotation.
   await press(START, 3); await p.waitForTimeout(200);
   const railDot = await dotOn(), railOpen = await ev(() => ITV.app.zone === 'rail');
-  await p.waitForTimeout(10000);
+  await p.waitForTimeout(2000);
   check('noRotationWithRail', railOpen && (await dotOn()) === railDot);
   await press(END); await p.waitForTimeout(200);
   check('backFromRail', (await zone()) === 'hero' && await ev(() => ITV.app.zone === 'content'));

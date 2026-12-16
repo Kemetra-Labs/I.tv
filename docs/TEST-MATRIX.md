@@ -48,6 +48,10 @@ Rows: 112 (111 apply to LG webOS, 106 to Samsung Tizen; the 7 BR rows were added
 | 23 | R1-3 | Network | Unplug network for 20 s during live: reconnecting, then resumes (≤ 5 retries) | pending | pending |
 | 24 | R1-3 | Network | Unreachable stream: clear error, Try Again / Next channel / Back | pending | pending |
 | 25 | R1-3 | Lifecycle | Home button during playback, return: playback resumes (VOD at same position) | pending | pending |
+| FV-3 | Focus signal | Cut-edge counts | Series with 12+ seasons: the seasons column shows "+7 ▼" at the bottom edge, both counts mid-column ("▲ +4" / "+3 ▼"), only the top count at the last season, and no chip when everything fits; the counts match the hidden seasons at every step. Film with every action and the player controls row: "+n ›" / "‹ +n" at the cut edges, readable from the sofa on the 56-inch panel, never covering the focused button's label or ring. Arabic: chips sit on the physical edges (start chip on the right) with the arrow pointing at the hidden buttons. Midnight, High contrast and cinema mode: the chip follows the theme / dims with the unfocused buttons. Magic Remote: pointing at a chip does not steal focus | pending | pending |
+| KC-1 | Key contract | Back walk | From a film: open Go to time, Back closes only it; open the controls, Back hides only them; Back leaves the player to the detail page; Back again to the rows / Home; Back to the rail; Back on Home's rail asks to exit with Cancel focused. Settings: rows -> Back -> sections -> Back -> Home. Live TV: channels -> Back -> categories. A dialog anywhere: Back closes only the dialog. No press ever skips a step or exits unasked | pending | pending |
+| KC-2 | Key contract | Colour keys and hints | On the real remote, English and Arabic: Green searches while browsing, on a detail page and in Settings (hint beside the Settings title) and goes to a time in a film and an episode (hint in both OSDs); Red in the Live TV list sets / cancels a reminder for the next programme and the hint bar says "Remind me"; Yellow / Blue match their hints on cards, detail, guide and episodes. Arabic live player: Right opens the channel list, as the tips now say. Read the remote tips (Settings) in both languages against the keys in hand | pending | pending |
+| KC-3 | Key contract | Reminder and hero stillness | Set a reminder, watch a film: when it fires, Dismiss is focused; one stray OK dismisses and the film keeps playing; choosing Watch now switches. Home spotlight focused: leave it 30 s -- the title and the chosen button do not change by themselves; forward past the last action moves to the next title by hand and keeps the same button chosen | pending | pending |
 | 26 | R1-3 | Lifecycle | Relaunch from the launcher while running (webOS) | pending | n/a |
 | 27 | R1-3 | Stability | 4 hours continuous live playback: no crash, no growing lag | pending | pending |
 | 28 | R1-3 | Memory | 4 hours of browsing a 50k-item catalog: no slowdown (Web Inspector memory) | pending | pending |
@@ -191,6 +195,10 @@ Rows: 112 (111 apply to LG webOS, 106 to Samsung Tizen; the 7 BR rows were added
   language/codec exclusion, preferences, and the real engine stepping down / climbing back
   with position kept, floor, manual pin, seek grace, preview vs promotion). Node only; not
   device evidence for AQ-1 to AQ-3.
+- Focus signal and key contract: cut-edge "more" counts and chip wiring and offset measuring
+  in `test/focusview.test.js`, and `test/key-contract.test.js` (dispatch order, the Back walk,
+  the per-screen colour matrix, hint bars, tip truth in en + ar, reminder safety, hero
+  stillness). Node only; not device evidence for FV-3 or KC-1 to KC-3.
 - Live Home background: `test/homebg.test.js` (controller start / adopt / hand-over / stop,
   blocked and private guards, failed-stream and still-watching latches, the real engine never
   holding two loads at once, off-by-default preference and transfer codes, en + ar strings,
