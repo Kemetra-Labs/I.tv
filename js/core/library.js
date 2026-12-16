@@ -386,16 +386,52 @@
   };
 
   /* ---------- own channel numbers ---------- */
+  // A number that is back to the provider's own needs no entry in the map.
+  function pruneNumbers(map, live) {
+    for (var i = 0; i < live.length; i++) {
+      var c = live[i];
+      if (map.hasOwnProperty(c.id) && map[c.id] === (c._num0 === undefined ? c.num : c._num0)) delete map[c.id];
+    }
+  }
   // Giving channel `ch` number n swaps numbers with the channel(s) that had n (live = the current list;
   // providers often number two channels the same).
   Library.prototype.setChannelNumber = function (ch, n, live) {
     var map = this.data.chnum, old = ch.num;
     for (var i = 0; i < live.length; i++) if (live[i] !== ch && live[i].num === n) map[live[i].id] = old;
     map[ch.id] = n;
-    for (var j = 0; j < live.length; j++) {
-      var c = live[j];
-      if (map.hasOwnProperty(c.id) && map[c.id] === (c._num0 === undefined ? c.num : c._num0)) delete map[c.id];
+    pruneNumbers(map, live);
+    this.touch('chnum', true);
+    return map;
+  };
+  // Giving a list of channels consecutive numbers from `start`, in the order given (the favorites, in
+  // the order shown, become 1, 2, 3…): channels outside the list that held those numbers take the
+  // numbers the list gave up, both sides keeping their relative order, so no number ends up shown
+  // twice beyond duplicates the provider itself sent. A listed channel with no number of its own
+  // gives nothing back, so a displaced channel then takes the first number nobody shows.
+  Library.prototype.setChannelNumbers = function (channels, live, start) {
+    var map = this.data.chnum, i, c;
+    start = Math.max(1, Math.floor(start) || 1);
+    var list = [], inList = {};
+    for (i = 0; i < channels.length; i++) if (!inList[channels[i].id]) { inList[channels[i].id] = 1; list.push(channels[i]); }
+    if (!list.length) return map;
+    var end = start + list.length, vacated = [], displaced = [], shown = {};
+    for (i = 0; i < list.length; i++) if (list[i].num && (list[i].num < start || list[i].num >= end)) vacated.push(list[i].num);
+    for (i = 0; i < live.length; i++) {
+      c = live[i];
+      if (c.num) shown[c.num] = 1;
+      if (!inList[c.id] && c.num >= start && c.num < end) displaced.push(c);
     }
+    vacated.sort(function (a, b) { return a - b; });
+    displaced.sort(function (a, b) { return a.num - b.num || (a._ord || 0) - (b._ord || 0); });
+    for (i = 0; i < list.length; i++) map[list[i].id] = start + i;
+    var free = end;
+    for (i = 0; i < displaced.length; i++) {
+      var n = vacated[i];
+      if (!n) { while (shown[free] || (free >= start && free < end)) free++; n = free; }
+      shown[n] = 1;
+      map[displaced[i].id] = n;
+    }
+    pruneNumbers(map, live);
     this.touch('chnum', true);
     return map;
   };

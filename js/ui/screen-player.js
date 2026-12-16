@@ -307,16 +307,9 @@
     }
     function backToLive() { var ch = item && item.liveOf; if (ch) { pausedAt = 0; start({ item: ch }); } }
 
-    // Own channel number: digits on the pad; the channel that had the number takes this one's.
+    // Own channel number (the shared dialog Live TV uses too).
     function numberDialog() {
-      var ch = item;
-      UI.pin({ title: t('live.numberTitle', { c: ch.title }), reveal: true, maxLen: 4, submit: true, onEnter: function (code) {
-        var n = parseInt(code, 10);
-        if (!n) return t('live.numberBad');
-        app.setChannelNumber(ch, n);
-        setTimeout(function () { app.toast(t('live.numberSet', { n: n })); updateInfo(); if (mode === 'buttons') buildButtons(); }, 0);
-        return true;
-      } });
+      ITV.channelNumberDialog(app, item, function () { updateInfo(); if (mode === 'buttons') buildButtons(); });
     }
 
     function trackMenu(title, tracks, offOption, onPick) {
