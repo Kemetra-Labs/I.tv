@@ -38,7 +38,7 @@ function freePort() {
 
 // One bridge run: JSON events on stdout, the pairing code on stdin when asked.
 function bridge(port, store, script, extra) {
-  const file = path.join(os.tmpdir(), 'itv-bridge-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.txt');
+  const file = path.join(os.tmpdir(), 'itv-bridge-' + process.pid + '-' + crypto.randomBytes(6).toString('hex') + '.txt');
   fs.writeFileSync(file, script.join('\n') + '\n', 'utf8');
   const args = ['--port', String(port), '--store', store, '--script', file, '--name', 'E2E Phone', '--timeout', '120'].concat(extra || []);
   const proc = cp.spawn(BRIDGE, args, { stdio: ['pipe', 'pipe', 'pipe'], env: Object.assign({}, process.env, { LANG: 'C.UTF-8' }) });
@@ -76,6 +76,7 @@ function rawPhone(port, pairing) {
   const sessions = [];
   srv.on('upgrade', (req, sock) => {
     if (req.url !== '/itv/v1') { sock.end('HTTP/1.1 404 Not Found\r\n\r\n'); return; }
+    // SHA-1 is mandated by RFC 6455 for Sec-WebSocket-Accept (handshake checksum, not a security control).
     const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     const proto = /itv\.v1/.test(req.headers['sec-websocket-protocol'] || '') ? 'Sec-WebSocket-Protocol: itv.v1\r\n' : '';
     sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n' + proto + '\r\n');

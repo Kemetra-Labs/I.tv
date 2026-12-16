@@ -126,7 +126,7 @@ class SchemaTest {
         assertNotNull(phone("text", mapOf("s" to "a".repeat(Limits.TEXT_MAX + 1))))
         assertNotNull(phone("text", mapOf("s" to "line\nbreak")))
         assertNotNull(phone("text", mapOf("s" to "nul\u0000")))
-        assertNotNull(phone("text", mapOf("s" to "rtl‮override")))
+        assertNotNull(phone("text", mapOf("s" to "rtl\u202Eoverride")))
         assertNotNull(phone("text", mapOf("s" to "lone\uD800")))
         assertNotNull(phone("text", mapOf("s" to "x", "submit" to "yes")))
         assertNotNull(phone("text", mapOf("s" to 5L)))
@@ -141,7 +141,7 @@ class SchemaTest {
         assertNull(phone("fav", mapOf("id" to "src1:movie:9", "on" to true)))
         assertNull(phone("mylist", mapOf("id" to "src1:series:9", "on" to false)))
         val bad = listOf("http://host/stream.ts", "a b", "a\"b", "a'b", "<script>", "a\\b", "`x`", "__proto__",
-            "constructor", "", "x".repeat(201), "tab\tid", "a‮b")
+            "constructor", "", "x".repeat(201), "tab\tid", "a\u202Eb")
         for (id in bad) assertNotNull(phone("play", mapOf("id" to id)), id)
         assertNotNull(phone("play", mapOf("id" to "a:b", "url" to "http://x")), "no extra keys (never a URL)")
         assertNotNull(phone("fav", mapOf("id" to "a:b")))

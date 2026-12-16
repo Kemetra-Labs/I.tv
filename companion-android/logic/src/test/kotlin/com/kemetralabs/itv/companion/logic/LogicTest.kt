@@ -26,12 +26,12 @@ class InputsTest {
         assertEquals("493027", Inputs.pairingCode("493-027"))
         assertEquals("493027", Inputs.pairingCode("٤٩٣٠٢٧"))
         assertEquals("493027", Inputs.pairingCode("۴۹۳۰۲۷"))
-        for (bad in listOf("", "49302", "4930271", "49302a", "４９３０２７", "493027‮", "49 30 2")) assertNull(Inputs.pairingCode(bad), bad)
+        for (bad in listOf("", "49302", "4930271", "49302a", "４９３０２７", "493027\u202E", "49 30 2")) assertNull(Inputs.pairingCode(bad), bad)
     }
 
     @Test fun textIsCleaned() {
         assertEquals("a b c", Inputs.cleanText("a\nb\tc"))
-        assertEquals("abc", Inputs.cleanText("a\u0000b‮c"))
+        assertEquals("abc", Inputs.cleanText("a\u0000b\u202Ec"))
         assertEquals("مرحبا 😀", Inputs.cleanText("مرحبا 😀"))
         assertEquals("x", Inputs.cleanText("x\ud800"))
         assertTrue(Inputs.textFits("x".repeat(1024))); assertTrue(!Inputs.textFits("x".repeat(1025)))

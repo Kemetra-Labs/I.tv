@@ -196,6 +196,8 @@ object Handshake {
 
     class Reply(val ok: Boolean, val response: String, val subprotocol: String?)
 
+    // SHA-1 here is mandated by RFC 6455 section 4.2.2 for Sec-WebSocket-Accept; it is a handshake
+    // checksum, not a security control. Authentication is the HMAC-SHA256 layer (COMPANION-PROTOCOL.md).
     fun accept(key: String): String =
         Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1").digest((key + GUID).toByteArray(Charsets.ISO_8859_1)))
 
