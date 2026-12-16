@@ -334,6 +334,11 @@
           note: t('set.visualModeNote'), action: function () {
             setPref('visualMode', cycle(['auto', 'modern', 'compat'], vc.override));
           } });
+        // Focus reading bar (appended last): the focused item's full text, big, above the hints.
+        // Off by default; hidden in the player, in cinema mode and under dialogs (js/ui/a11y.js).
+        out.push({ label: t('set.focusReadBar'), value: pref('focusReadBar') ? t('common.on') : t('common.off'), note: t('set.focusReadBarNote'), action: function () {
+          setPref('focusReadBar', !pref('focusReadBar')); app.applyReadBar();
+        } });
       } else if (sec === 'language') {
         [['', t('set.langAuto')], ['en', 'English'], ['ar', 'العربية']].forEach(function (l) {
           out.push({ label: l[1], value: (pref('lang') || '') === l[0] ? '✓' : '', action: function () { setLanguage(app, l[0]); } });
