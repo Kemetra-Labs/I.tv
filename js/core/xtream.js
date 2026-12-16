@@ -206,7 +206,9 @@
   // Loads the complete catalog: channels first, then movies, then series, one list at a time (big
   // panels send tens of MB per list, too much to hold twice at once on older TVs, and some panels
   // refuse parallel calls). Steps a provider does not support are recorded, not fatal.
-  // partial(liveItems), when given, gets the channels as soon as they arrive.
+  // partial(itemsSoFar, kind), when given, gets a copy of everything so far as soon as the live
+  // list lands, and again when the movie list lands: the app shows channels, then movies, while
+  // the series list is still downloading. The final list arrives through done().
   function loadCatalog(src, getJson, done, progress, partial) {
     var result = { items: [], info: null, unsupported: [] };
     getJson(apiUrl(src), function (err, json) {
@@ -231,7 +233,7 @@
               var rows = arr(list), out = [];
               for (var r = 0; r < rows.length; r++) { var it = st[3](src, rows[r], map, r); if (it) out.push(it); }
               for (var k = 0; k < out.length; k++) result.items.push(out[k]);
-              if (idx === 0 && partial) partial(out);
+              if (idx < 2 && partial) partial(result.items.slice(), st[0]);
             } else result.unsupported.push(st[0]);
             idx++;
             next();

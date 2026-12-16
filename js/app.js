@@ -814,29 +814,87 @@
     }
     return parts.join('|');
   }
-  function buildCatalog(items, groups) {
-    var t0 = Date.now(), old = app.catalog, loaded = [];
-    // Keep series episode lists that were loaded on demand (Xtream) across a refresh.
-    if (old && old.kinds) old.kinds.series.forEach(function (sr) { if (sr._details && sr.seasons && sr._sig) loaded.push(sr); });
-    app.catalog = new ITV.catalog.Catalog(items, groups ? { groups: groups } : null);
-    loaded.forEach(function (sr) {
-      var cur = app.catalog.get(sr.id), src = cur && app.sourceOf(cur);
-      // Only while the source's server and login are unchanged: the episode URLs embed them.
-      if (!cur || cur.seasons || !src || app.sourceSig(src) !== sr._sig) return;
-      ['plot', 'genre', 'cast', 'director', 'backdrop', 'year'].forEach(function (k) { if (sr[k] && !cur[k]) cur[k] = sr[k]; });
-      app.catalog.attachSeasons(cur, sr.seasons);
-      cur._sig = sr._sig; // _details stays unset, so opening the series fetches the current list
-    });
-    if (app.lib.channelNumberCount()) app.catalog.renumber(app.lib.data.chnum);
-    // Round 7: guide matches are remembered per channel list; channels that are the same station
-    // (alternatives) are worked out shortly after, off the start-up path (app.getAlts).
-    if (app.guide && app.guide.clearMemo) app.guide.clearMemo();
-    app.perf = { catalogMs: Date.now() - t0, items: app.catalog.count(), groupsRestored: !!app.catalog.groupsRestored };
-    if (app.catalog.groupsRestored) app.groupsRestores = (app.groupsRestores || 0) + 1; // starts that reused the saved version groups (TV-2)
-    prepareAlts();
-    migrateV1();
-    prepareSearch();
-    prepareRecs(4000);
+  /*
+   * Progressive catalog loading. A catalog is built by ITV.catalog.BuildJob in ~8 ms slices (the
+   * AltJob pattern), so a 50k+ catalog never freezes an old TV in one synchronous pass, and it is
+   * published in stages: live channels first, then live + movies, then everything. Each stage is
+   * its own whole catalog object, so caches keyed by catalog identity (search index,
+   * recommendations, alternatives, personal rows) stay valid, and the final stage is built from
+   * the full item list in its original order: the end result is the catalog the old synchronous
+   * build produced. A newer build supersedes an unfinished one (buildSeq): a partial stage whose
+   * download was overtaken by the next stage is simply dropped.
+   * opts: {groups, carried, showProgress}. showProgress drives the busy overlay with a percentage
+   * (before anything is published, or a manual refresh); once content is on screen the remaining
+   * stages build in the background with longer yields and stage toasts report progress.
+   * done() runs only if this build is the one published.
+   */
+  var buildSeq = 0, BUILD_SLICE_MS = 8, BUILD_SLICE_UNITS = 50;
+  function buildCatalogAsync(items, opts, done) {
+    opts = opts || {};
+    var seq = ++buildSeq;
+    var job = new ITV.catalog.BuildJob(items, opts.groups ? { groups: opts.groups } : null);
+    var cpuMs = 0;
+    function publish() {
+      app.catalog = job.catalog;
+      (opts.carried || []).forEach(function (sr) {
+        var cur = app.catalog.get(sr.id), src = cur && app.sourceOf(cur);
+        // Only while the source's server and login are unchanged: the episode URLs embed them.
+        if (!cur || cur.seasons || !src || app.sourceSig(src) !== sr._sig) return;
+        ['plot', 'genre', 'cast', 'director', 'backdrop', 'year'].forEach(function (k) { if (sr[k] && !cur[k]) cur[k] = sr[k]; });
+        app.catalog.attachSeasons(cur, sr.seasons);
+        cur._sig = sr._sig; // _details stays unset, so opening the series fetches the current list
+      });
+      if (app.lib.channelNumberCount()) app.catalog.renumber(app.lib.data.chnum);
+      // Round 7: guide matches are remembered per channel list; channels that are the same station
+      // (alternatives) are worked out shortly after, off the start-up path (app.getAlts).
+      if (app.guide && app.guide.clearMemo) app.guide.clearMemo();
+      app.perf = { catalogMs: cpuMs, items: app.catalog.count(), groupsRestored: !!app.catalog.groupsRestored };
+      if (app.catalog.groupsRestored) app.groupsRestores = (app.groupsRestores || 0) + 1; // starts that reused the saved version groups (TV-2)
+      prepareAlts();
+      migrateV1();
+      prepareSearch();
+      prepareRecs(4000);
+      refreshScreens();
+      if (done) done();
+    }
+    var step = function () {
+      if (seq !== buildSeq) return; // superseded by a newer stage or refresh
+      var t0 = Date.now(), finished = false;
+      while (!finished && Date.now() - t0 < BUILD_SLICE_MS) finished = job.step(BUILD_SLICE_UNITS);
+      cpuMs += Date.now() - t0;
+      if (finished) { publish(); return; }
+      if (opts.showProgress) {
+        if (job.phase === 'grouping') app.busy(true, t('setup.grouping'));
+        else app.busy(true, t('setup.building', { n: job.total ? Math.floor(job.processed * 100 / job.total) : 100 }));
+      }
+      // Foreground (overlay up, nothing usable yet): yield just enough for a frame and a key.
+      // Background (content on screen): the AltJob cadence, so browsing and playback win.
+      setTimeout(step, opts.showProgress ? 0 : 20);
+    };
+    step(); // a small catalog finishes in this first slice, as the synchronous build did
+  }
+  // Series episode lists loaded on demand (Xtream), kept across a refresh and its stages.
+  function carriedSeries() {
+    var loaded = [];
+    if (app.catalog && app.catalog.kinds) {
+      app.catalog.kinds.series.forEach(function (sr) { if (sr._details && sr.seasons && sr._sig) loaded.push(sr); });
+    }
+    return loaded;
+  }
+  // The stages of a one-shot item list (saved catalog, M3U): cumulative subsets in the original
+  // relative order, skipping a stage that adds nothing. The last stage is the full list itself.
+  function catalogStages(items) {
+    var counts = { live: 0, movie: 0, series: 0, episode: 0 }, i;
+    for (i = 0; i < items.length; i++) if (counts.hasOwnProperty(items[i].kind)) counts[items[i].kind]++;
+    var stages = [];
+    if (counts.live && (counts.movie || counts.series || counts.episode)) {
+      stages.push({ kind: 'live', items: items.filter(function (it) { return it.kind === 'live'; }) });
+    }
+    if (counts.movie && (counts.series || counts.episode)) {
+      stages.push({ kind: 'movie', items: items.filter(function (it) { return it.kind === 'live' || it.kind === 'movie'; }) });
+    }
+    stages.push({ kind: 'series', items: items });
+    return stages;
   }
 
   // v1.0 stored favorites/recent channels by stream URL. Map them to stable ids once.
@@ -860,15 +918,25 @@
     app.loading = true;
     if (!opts.quiet) app.busy(true, t('setup.loading'));
     var loadStart = Date.now();
+    var hadCatalog = app.catalog.count() > 0; // a refresh keeps the old catalog until the new one is whole
+    var carried = carriedSeries();
+    var published = false; // a stage of this load is on screen
+    function stageToast(kind) {
+      if (opts.quiet && !opts.cacheOnly) return;
+      if (kind === 'live') app.toast(t('toast.moreLoading'), 4000);
+      else if (kind === 'movie') app.toast(t('toast.moviesReady'), 4000);
+    }
     if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceAttempt', s); });
     ITV.sources.loadAll(app.sources, app.cache, {
       cacheOnly: opts.cacheOnly,
-      progress: function (s, step) { if (!opts.quiet && !app.catalog.count()) app.busy(true, t('setup.loadingStep', { s: s.name, k: step === 'start' ? '…' : t('nav.' + (step === 'live' ? 'live' : step === 'movie' ? 'movies' : 'series')) })); },
-      // First load (nothing to show yet): open with the channels while movies and series still download.
-      partial: !opts.cacheOnly && !app.catalog.count() ? function (items) {
-        if (app.catalog.count()) return;
-        buildCatalog(items); app.busy(false); refreshScreens(); app.goHomeFromSetup();
-        if (!opts.quiet) app.toast(t('toast.moreLoading'), 4000);
+      progress: function (s, step) { if (!opts.quiet && !published && !hadCatalog) app.busy(true, t('setup.loadingStep', { s: s.name, k: step === 'start' ? '…' : t('nav.' + (step === 'live' ? 'live' : step === 'movie' ? 'movies' : 'series')) })); },
+      // First load (nothing to show yet): open with the channels, then add the movies, while the
+      // series still download. Each stage builds in slices and publishes whole.
+      partial: !opts.cacheOnly && !hadCatalog ? function (items, kind) {
+        buildCatalogAsync(items, { showProgress: !published }, function () {
+          published = true;
+          app.busy(false); app.goHomeFromSetup(); stageToast(kind);
+        });
       } : null
     }, function (err, res) {
       var sig = groupsSig(res);
@@ -878,27 +946,46 @@
     });
     // saveSig: save this build's version groups under it (empty: they are saved already).
     function finish(res, groups, saveSig) {
-      app.loading = false;
-      app.busy(false);
       var loadMs = Date.now() - loadStart;
       app.status = res.status;
       app.epgUrls = res.epgUrls;
       var now = Date.now();
       app.sources.forEach(function (s) { var st = res.status[s.id]; if (st && st.ok) s.lastRefresh = now; });
       saveSources();
-      buildCatalog(res.items, groups);
-      if (saveSig) app.cache.set('vgroups', { sig: saveSig, groups: app.catalog.variantSnapshot() });
-      // Reading the saved catalog vs a full network refresh; the build itself is timed separately.
-      hz('timing', opts.cacheOnly ? 'cacheRestore' : 'networkLoad', loadMs);
-      hz('timing', 'catalogBuild', app.perf.catalogMs);
-      if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceResult', s, res.status[s.id]); });
-      loadGuide(res.epgUrls, !!opts.cacheOnly, !!opts.forceGuide && !opts.cacheOnly);
-      if (!opts.quiet && !opts.cacheOnly) app.toast(t('toast.loaded', { n: app.catalog.count() }));
-      if (done) done(res);
-      refreshScreens();
-      setTimeout(maybeTips, 600);
-      var next = app.pendingRefresh;
-      if (next) { app.pendingRefresh = null; app.refresh(next.opts, next.done); }
+      // Nothing published yet and nothing to keep: a one-shot list (saved catalog, M3U) still
+      // opens in stages, live first. Otherwise the full list builds (in slices) behind whatever
+      // is on screen and publishes whole; app.loading stays true until then, so a refresh asked
+      // for meanwhile queues as before and the cache / guide / done order is unchanged.
+      var stages = !published && !hadCatalog && res.items.length ? catalogStages(res.items) : [{ kind: 'series', items: res.items }];
+      (function nextStage(i) {
+        var stage = stages[i], last = i === stages.length - 1;
+        buildCatalogAsync(stage.items, {
+          groups: last ? groups : null,
+          carried: last ? carried : null,
+          showProgress: !published && (!opts.quiet || !hadCatalog)
+        }, function () {
+          if (!last) {
+            published = true;
+            app.busy(false); app.goHomeFromSetup(); stageToast(stage.kind);
+            nextStage(i + 1);
+            return;
+          }
+          app.loading = false;
+          app.busy(false);
+          if (saveSig) app.cache.set('vgroups', { sig: saveSig, groups: app.catalog.variantSnapshot() });
+          // Reading the saved catalog vs a full network refresh; the build itself is timed separately.
+          hz('timing', opts.cacheOnly ? 'cacheRestore' : 'networkLoad', loadMs);
+          hz('timing', 'catalogBuild', app.perf.catalogMs);
+          if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceResult', s, res.status[s.id]); });
+          loadGuide(res.epgUrls, !!opts.cacheOnly, !!opts.forceGuide && !opts.cacheOnly);
+          if (!opts.quiet && !opts.cacheOnly) app.toast(t('toast.loaded', { n: app.catalog.count() }));
+          if (done) done(res);
+          refreshScreens();
+          setTimeout(maybeTips, 600);
+          var next = app.pendingRefresh;
+          if (next) { app.pendingRefresh = null; app.refresh(next.opts, next.done); }
+        });
+      })(0);
     }
   };
 

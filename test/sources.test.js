@@ -64,3 +64,67 @@ test('sources', function () {
     });
   });
 });
+
+// Progressive loading: partial stages arrive live, then live + movies; the cache and a later
+// refresh still hold the whole catalog in the same order.
+test('sources: progressive partials, then cache fallback and refresh keep the full order', function () {
+  var routes = {};
+  global.XMLHttpRequest = function () {};
+  global.XMLHttpRequest.prototype.open = function (m, url) { this.url = url; };
+  global.XMLHttpRequest.prototype.abort = function () {};
+  global.XMLHttpRequest.prototype.send = function () {
+    var self = this, r = routes[this.url];
+    setTimeout(function () {
+      if (!r) { self.onerror(); return; }
+      self.status = 200; self.responseText = JSON.stringify(r); self.onload();
+    }, 1);
+  };
+  var SRC = require('../js/core/sources.js');
+  var CAT = require('../js/core/catalog.js');
+  var src = SRC.validate({ type: 'xtream', server: 'https://prov.example', user: 'u', pass: 'p', name: 'P' }).source;
+  var base = 'https://prov.example/player_api.php?username=u&password=p';
+  routes[base] = { user_info: { auth: 1, status: 'Active' }, server_info: {} };
+  routes[base + '&action=get_live_categories'] = [{ category_id: 1, category_name: 'News' }];
+  routes[base + '&action=get_live_streams'] = [{ stream_id: 1, name: 'N1', category_id: 1 }];
+  routes[base + '&action=get_vod_categories'] = [{ category_id: 2, category_name: 'Films' }];
+  routes[base + '&action=get_vod_streams'] = [{ stream_id: 5, name: 'Film (2001)', category_id: 2 }];
+  routes[base + '&action=get_series_categories'] = [{ category_id: 3, category_name: 'Shows' }];
+  routes[base + '&action=get_series'] = [{ series_id: 9, name: 'Show (2020)', category_id: 3 }];
+
+  var cache = new S.Cache('t-progressive');
+  var stages = [];
+  return new Promise(function (resolve, reject) {
+    SRC.loadAll([src], cache, {
+      partial: function (items, kind) { stages.push({ kind: kind, kinds: items.map(function (x) { return x.kind; }) }); }
+    }, function (err, res) {
+      try {
+        assert.ifError(err);
+        assert.deepStrictEqual(stages, [
+          { kind: 'live', kinds: ['live'] },
+          { kind: 'movie', kinds: ['live', 'movie'] }
+        ]);
+        assert.deepStrictEqual(res.items.map(function (x) { return x.kind; }), ['live', 'movie', 'series']);
+        assert.strictEqual(res.status[src.id].ok, true);
+      } catch (x) { reject(x); return; }
+      // Network down: the saved copy is the whole catalog, not a stage of it.
+      routes = {};
+      SRC.loadAll([src], cache, {}, function (e2, res2) {
+        try {
+          assert.ifError(e2);
+          assert.strictEqual(res2.status[src.id].fromCache, true);
+          assert.deepStrictEqual(res2.items.map(function (x) { return x.id; }), res.items.map(function (x) { return x.id; }));
+          var cat = new CAT.Catalog(res2.items);
+          assert.deepStrictEqual([cat.count('live'), cat.count('movie'), cat.count('series')], [1, 1, 1]);
+        } catch (x) { reject(x); return; }
+        // Cache-only (a restart) reads the same whole copy without touching the network.
+        SRC.loadAll([src], cache, { cacheOnly: true }, function (e3, res3) {
+          try {
+            assert.ifError(e3);
+            assert.deepStrictEqual(res3.items.map(function (x) { return x.kind; }), ['live', 'movie', 'series']);
+            resolve();
+          } catch (x) { reject(x); }
+        });
+      });
+    });
+  });
+});

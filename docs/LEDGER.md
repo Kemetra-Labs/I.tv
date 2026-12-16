@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-16: cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-16: progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
@@ -101,7 +101,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Area | Capability | Status | Evidence |
 | --- | --- | --- | --- |
 | Sources | M3U / M3U8 parsing, malformed entries, HLS-manifest detection | IMPLEMENTED AND VERIFIED (unit) | test/m3u*.test.js |
-| Sources | Xtream auth, live/VOD/series catalogs, series info, short EPG, partial providers, channels-first load | IMPLEMENTED AND VERIFIED (unit, synthetic responses); no real provider tested | test/xtream.test.js |
+| Sources | Xtream auth, live/VOD/series catalogs, series info, short EPG, partial providers, progressive live → movies → series load | IMPLEMENTED AND VERIFIED (unit, synthetic responses); no real provider tested | test/xtream.test.js |
 | Sources | XMLTV guide: parse, time zones, now/next, name fallback, window filter, refresh rules | IMPLEMENTED AND VERIFIED (unit) | test/xmltv.test.js |
 | Sources | Compressed guides (.xml.gz) via DecompressionStream | IMPLEMENTED AND VERIFIED (unit, desktop); on TVs only Chromium 80+ engines (webOS 22+, Tizen 2022+), DEVICE VALIDATION REQUIRED | test/gz.test.js, r8.js; older engines skip and the Health Center says so |
 | Sources | Multiple sources, isolation, cache fallback, background refresh (upkeep) | IMPLEMENTED AND VERIFIED (unit) for loading and fallback; upkeep timing IMPLEMENTED, DEVICE VALIDATION REQUIRED | test/sources.test.js |
@@ -244,6 +244,21 @@ first thing to measure on a TV (TEST-MATRIX row 2, R8-4, FR-3). Desktop Chromium
 50k entries): warm start about 250 ms, DOM bounded (Home 438 → Settings 866 elements); round 6 key → frame medians
 20-28 ms with CPU 1× and 6× throttle. These were not re-measured in the close-out.
 
+## Progressive catalog loading (2026-12-16)
+
+First load publishes in stages: live channels, then live + movies, then everything. Xtream stages follow
+the downloads (`partial(items, kind)` after the live and movie lists); a one-shot list (saved catalog,
+M3U) is staged by kind in `app.js` (`catalogStages`), cumulative subsets in the original relative order,
+with the final stage built from the full list in its original order. Each stage is its own whole catalog
+object, so identity-keyed caches (search index, recommendations, alternatives, personal rows) stay valid.
+The build itself (`ITV.catalog.BuildJob`, including version grouping and applying saved groups) runs in
+~8 ms slices; before the first publish the busy overlay shows a percentage (then "Grouping versions…"),
+afterwards stages build in the background and toasts announce channels / movies ready. A refresh with a
+catalog already on screen keeps it until the new catalog is whole; `app.loading`, the pending-refresh
+queue, cache writes, saved version groups, guide load and the `done` callback keep their old order.
+Verified by unit tests (sliced build equals the synchronous catalog; partial stage order; cache fallback
+and cache-only restart keep the full order). Not verified on a TV; old-TV performance is unmeasured.
+
 ## Security and privacy notes
 
 - Provider metadata is only ever inserted with `textContent`; image URLs pass `safeUrl` (http/https
@@ -266,9 +281,13 @@ first thing to measure on a TV (TEST-MATRIX row 2, R8-4, FR-3). Desktop Chromium
 - `.xml.gz` guides and "Shorter code" (gzip transfer codes) need Chromium 80+ engines (webOS 22+, Tizen 2022+);
   older TVs skip compressed guides (the Health Center says so) and refuse gzip codes with their own message.
 - Start-up script payload is about 2.2× main's (700 KB eager); its parse time on old TVs is unmeasured.
-- Version grouping still roughly doubles catalog build on providers that list several versions of each title
-  (cold restores reuse saved groups since TV-2; a network refresh regroups).
-- Very large Xtream panels download full lists (channels first; no per-category paging).
+- Version grouping still roughly doubles catalog build CPU on providers that list several versions of each
+  title (cold restores reuse saved groups since TV-2; a network refresh regroups), and staged loading
+  rebuilds earlier kinds at each stage. The build is sliced so no single pass should freeze the UI, but
+  total CPU and the effect on an old TV are unmeasured (DEVICE VALIDATION REQUIRED).
+- Very large Xtream panels download full lists (live, then movies, then series; no per-category paging).
+  JSON.parse of each list, M3U parsing / fromM3u, and serializing a stage for the cache are still
+  synchronous; only the catalog build itself is sliced.
 - Live pause resumes through the provider's archive; after a very short pause, panels whose archive lags
   behind live may not have that moment yet.
 - Restoring a settings backup code still types into the TV's own text prompt (transfer codes have the app keyboard).

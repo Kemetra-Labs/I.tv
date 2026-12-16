@@ -221,8 +221,9 @@
         out.status[s.id] = { ok: true, count: items.length, info: res.info, unsupported: res.unsupported, skipped: res.skipped, snapTs: ts };
         cache.set(key, { ts: ts, items: items, epgUrl: res.epgUrl }, function () { next(); });
       }, function (step) { if (opts.progress) opts.progress(s, step); },
-      // A first load can show the channels while movies and series are still downloading.
-      opts.partial ? function (live) { opts.partial(out.items.concat(CAT.serialize(live))); } : null);
+      // A first load can show the channels, then the movies, while the rest still downloads.
+      // items: everything completed so far (earlier sources whole, this one up to `kind`).
+      opts.partial ? function (items, kind) { opts.partial(out.items.concat(CAT.serialize(items)), kind); } : null);
     })();
   }
 
