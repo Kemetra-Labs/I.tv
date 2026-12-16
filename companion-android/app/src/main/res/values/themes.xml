@@ -15,13 +15,13 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <style name="Zezo.Title">
+    <style name="Zezo.Title" parent="">
         <item name="android:textSize">24sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textColor">@color/text</item>
     </style>
 
-    <style name="Zezo.Body">
+    <style name="Zezo.Body" parent="">
         <item name="android:textSize">16sp</item>
         <item name="android:textColor">@color/text2</item>
         <item name="android:lineSpacingMultiplier">1.2</item>
@@ -32,7 +32,7 @@
         <item name="android:textColor">@color/muted</item>
     </style>
 
-    <style name="Zezo.Button">
+    <style name="Zezo.Button" parent="">
         <item name="android:background">@drawable/btn_surface</item>
         <item name="android:textColor">@color/text</item>
         <item name="android:textSize">16sp</item>
@@ -58,7 +58,7 @@
         <item name="android:textSize">20sp</item>
     </style>
 
-    <style name="Zezo.Field">
+    <style name="Zezo.Field" parent="">
         <item name="android:background">@drawable/field</item>
         <item name="android:textColor">@color/text</item>
         <item name="android:textColorHint">@color/muted</item>

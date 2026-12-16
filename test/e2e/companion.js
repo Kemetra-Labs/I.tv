@@ -59,7 +59,7 @@ function bridge(port, store, script, extra) {
   proc.stderr.on('data', d => { errText += d.toString(); });
   b.exited = new Promise(res => proc.on('exit', code => { b.exit = code; fs.unlink(file, () => {}); res(code); }));
   b.wait = (f, ms) => new Promise(res => {
-    const hit = b.events.filter(f)[0];
+    const hit = b.events.filter(e => f(e))[0];
     if (hit) return res(hit);
     const w = { f, res };
     b.waiters.push(w);
@@ -502,4 +502,4 @@ function rawPhone(port, pairing) {
   console.log(JSON.stringify(r, null, 1));
   console.log(fail.length ? 'FAILED: ' + fail.join(', ') : 'companion e2e (' + lang + ') passed');
   process.exit(fail.length ? 1 : 0);
-})();
+})().catch(e => { console.error('companion e2e crashed:', e); process.exit(1); });
