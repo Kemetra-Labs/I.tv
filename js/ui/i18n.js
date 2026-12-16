@@ -25,6 +25,9 @@
       'live.watchFromStart': 'Watch from start', 'live.noFavorites': 'No favorite channels yet. Press the yellow button on a channel to add it.',
       'search.title': 'Search', 'search.hint': 'Type to search channels, movies and series', 'search.none': 'Nothing matches "{q}".',
       'search.space': 'Space', 'search.del': 'Delete', 'search.clear': 'Clear', 'search.lang': 'ع / EN',
+      'search.voice': 'Voice', 'search.listening': 'Listening…',
+      'search.voiceNone': 'Nothing was heard. Try again.', 'search.voiceDenied': 'Microphone access was refused.',
+      'search.voiceFailed': 'Voice search is not available here.',
       'mylist.empty': 'Your list is empty. Add movies, series and channels with "My List" or the yellow button.',
       'player.live': 'LIVE', 'player.connecting': 'Connecting…', 'player.buffering': 'Buffering…', 'player.reconnecting': 'Reconnecting ({n}/{m})…',
       'player.audio': 'Audio', 'player.subtitles': 'Subtitles', 'player.aspect': 'Picture', 'player.next': 'Next Episode',
@@ -297,6 +300,10 @@
       'goto.h': 'hours', 'goto.m': 'minutes', 'goto.s': 'seconds',
       'goto.note': 'Number keys or the keypad (Down). Left / Right move between hours, minutes and seconds; typing the minutes sets the seconds to 00. OK goes there.',
       'goto.err.range': 'Choose a time before {d}.', 'goto.err.field': 'Minutes and seconds go up to 59.', 'goto.err.empty': 'Enter a time.',
+      // EXPERIMENTAL voice search (js/core/voice.js): off by default, hidden where unsupported.
+      'set.experimental': 'Experimental', 'set.voice': 'Voice search',
+      'set.voiceHint': 'Adds a Voice key to Search where the TV or browser offers speech recognition. Most TVs do not, and then the key stays hidden. Experimental: not yet checked on a real TV.',
+      'set.voiceSupport': 'Speech recognition on this device', 'set.voiceYes': 'Available', 'set.voiceNo': 'Not available',
       // Phone companion (Android app on the same Wi-Fi; js/ui/companion-ui.js)
       'set.companion': 'Phone companion', 'cp.enable': 'Phone companion',
       'cp.enableNote': 'Use the Zezo T.V Companion app on an Android phone on the same Wi-Fi as a remote and keyboard. Off by default.',
@@ -346,6 +353,9 @@
       'live.watchFromStart': 'شاهد من البداية', 'live.noFavorites': 'لا توجد قنوات مفضلة بعد. اضغط الزر الأصفر على قناة لإضافتها.',
       'search.title': 'بحث', 'search.hint': 'اكتب للبحث في القنوات والأفلام والمسلسلات', 'search.none': 'لا توجد نتائج لـ "{q}".',
       'search.space': 'مسافة', 'search.del': 'حذف', 'search.clear': 'مسح', 'search.lang': 'ع / EN',
+      'search.voice': 'صوتي', 'search.listening': 'يستمع…',
+      'search.voiceNone': 'لم يُسمع شيء. حاول مرة أخرى.', 'search.voiceDenied': 'رُفض الوصول إلى الميكروفون.',
+      'search.voiceFailed': 'البحث الصوتي غير متاح هنا.',
       'mylist.empty': 'قائمتك فارغة. أضف أفلامًا ومسلسلات وقنوات عبر "قائمتي" أو الزر الأصفر.',
       'player.live': 'مباشر', 'player.connecting': 'جارٍ الاتصال…', 'player.buffering': 'جارٍ التحميل…', 'player.reconnecting': 'إعادة الاتصال ({n}/{m})…',
       'player.audio': 'الصوت', 'player.subtitles': 'الترجمة', 'player.aspect': 'الصورة', 'player.next': 'الحلقة التالية',
@@ -613,6 +623,10 @@
       'goto.h': 'ساعات', 'goto.m': 'دقائق', 'goto.s': 'ثوانٍ',
       'goto.note': 'استخدم أزرار الأرقام أو لوحة الأرقام (للأسفل). يمين / يسار للتنقل بين الساعات والدقائق والثواني، وكتابة الدقائق تجعل الثواني 00. موافق للانتقال.',
       'goto.err.range': 'اختر وقتًا قبل {d}.', 'goto.err.field': 'الدقائق والثواني حتى 59 فقط.', 'goto.err.empty': 'أدخل وقتًا.',
+      // البحث الصوتي التجريبي (js/core/voice.js): مُطفأ افتراضيًا، ومخفي حيث لا يوجد دعم.
+      'set.experimental': 'تجريبي', 'set.voice': 'البحث الصوتي',
+      'set.voiceHint': 'يضيف زر «صوتي» إلى البحث حيث يوفّر التلفاز أو المتصفح التعرف على الصوت. معظم التلفزيونات لا توفّره، وحينها يبقى الزر مخفيًا. تجريبي: لم يُتحقق منه على تلفزيون حقيقي بعد.',
+      'set.voiceSupport': 'التعرف على الصوت في هذا الجهاز', 'set.voiceYes': 'متاح', 'set.voiceNo': 'غير متاح',
       // الهاتف المرافق
       'set.companion': 'الهاتف المرافق', 'cp.enable': 'الهاتف المرافق',
       'cp.enableNote': 'استخدم تطبيق Zezo T.V Companion على هاتف أندرويد متصل بشبكة Wi-Fi نفسها كجهاز تحكم ولوحة مفاتيح. مُطفأ افتراضيًا.',

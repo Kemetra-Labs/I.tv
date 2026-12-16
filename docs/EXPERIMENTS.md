@@ -13,11 +13,12 @@ does not allow it for this app) and **BLOCKED**; **DEVICE VALIDATION REQUIRED** 
 | --- | --- | --- |
 | 1 | MultiView (picture-in-picture, two channels, sports multi-screen, separate audio) | **NOT SUPPORTED** on webOS; **DEFERRED** on Tizen (DEVICE VALIDATION REQUIRED, second provider connection) |
 | 2 | Recording / local timeshift | **NOT SUPPORTED** (webOS); **DEFERRED** (Tizen, would need a new privilege and USB); provider archive stays the route |
-| 3 | Voice search | **NOT SUPPORTED** in I.tv Search on webOS (the system voice fills native text fields only, such as the source forms; Search uses the app's own keyboard, and a hidden-field route is UNVERIFIED and not built); Tizen VoiceInteraction **DEFERRED** (needs a manifest privilege, owner action) |
+| 3 | Voice search | **EXPERIMENTAL** since 2026-12-16: a Web Speech API route behind Settings > Experimental (off by default, key hidden where the engine offers no recognition); webOS system voice still **NOT SUPPORTED** in I.tv Search (native text fields only, hidden-field route UNVERIFIED and not built); Tizen VoiceInteraction **DEFERRED** (needs a manifest privilege, owner action) |
 | 4 | Advanced accessibility | **IMPLEMENTED AND VERIFIED** in Node + desktop Chromium: Reduce motion, spoken focus (live region), dialog roles, focus kept after background updates, webOS `supportsAudioGuidance`; screen-reader behaviour on TVs DEVICE VALIDATION REQUIRED |
 | 5 | "Surprise me" | **DEFERRED**: the pick is trivial, a place for the button is not (see below) |
 
 No Settings > Experimental section was added: nothing was built behind an experimental flag this round.
+(Update 2026-12-16: the section now exists and holds the voice-search experiment below.)
 
 ---
 
@@ -137,6 +138,17 @@ only, such as the source forms, and Search has none). The hidden-`<input>` route
 be tried on a TV. Tizen: **DEFERRED**: adding the voicecontrol
 privilege to `tizen/config.xml` is an owner decision (it changes what the package asks for), the API exists only
 on 2021+ TVs, and it cannot be validated without one.
+
+**Update 2026-12-16: EXPERIMENTAL Web Speech route built.** `js/core/voice.js` feature-detects
+`SpeechRecognition` / `webkitSpeechRecognition` and nothing more. Behind Settings > Experimental > Voice
+search (off by default), the Search keyboard grows a Voice key only where that constructor exists; where it
+does not — expected on webOS and Tizen, whose engines are not documented to expose it — the key stays hidden
+and Search is unchanged. One press runs one short recognition in the interface language (Arabic `ar-EG`,
+English `en-US`); the transcript fills the search field and runs the existing search. Detection, the
+hide-when-unsupported gate and the session handling are verified in Node (`test/voice.test.js`, fake engine);
+whether any TV exposes the API, hears the remote microphone, or returns Arabic is **DEVICE VALIDATION
+REQUIRED** (TEST-MATRIX VS-1). This does not change the verdicts above: the webOS system voice still cannot
+reach Search, and Tizen VoiceInteraction still needs the owner's privilege decision.
 
 ## 4. Advanced accessibility (built)
 

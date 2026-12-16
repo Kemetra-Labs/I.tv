@@ -285,6 +285,8 @@ html .prof-name[dir=auto] { text-align: center; }
 .kb-key { display: inline-block; width: 78px; height: 74px; line-height: 74px; text-align: center; margin-right: 10px; border-radius: 12px; background: #121419; font-size: 30px; cursor: pointer; }
 .kb-wide { width: 145px; font-size: 24px; }
 .kb-key.focused { background: #3a3f4b; color: #fff; box-shadow: 0 0 0 4px #fff; -webkit-transform: scale(1.08); transform: scale(1.08); }
+/* EXPERIMENTAL voice search: the Voice key while recognition is listening. */
+.kb-key.voice-busy { background: #ff3d6e; color: #fff; }
 .search-right { position: absolute; left: 860px; top: 0; right: 0; bottom: 0; }
 .search-msg { position: absolute; left: 40px; top: 70px; right: 60px; font-size: 30px; color: #9aa3b5; }
 .search-right .rows { left: 0; top: 140px; }
@@ -761,6 +763,7 @@ body.theme-contrast { color: #fff; }
 .theme-contrast .guide-prog.focused, .theme-contrast .zap-row.focused, .theme-contrast .rail-item.focused { background-color: #000; color: #fff; box-shadow: inset 0 0 0 6px #ffd400; }
 .theme-contrast .btn.focused, .theme-contrast .kb-key.focused, .theme-contrast .pin-key.focused, .theme-contrast .card-chip.focused { background-color: #000; color: #fff; border-color: #ffd400; box-shadow: 0 0 0 6px #ffd400; }
 .theme-contrast .card.focused .art { box-shadow: 0 0 0 6px #ffd400; }
+.theme-contrast .kb-key.voice-busy { background-color: #ffd400; color: #000; }
 .theme-contrast .vrow.selected { box-shadow: inset 0 0 0 2px #8a8f99, inset 8px 0 0 #fff; }
 [dir=rtl] .theme-contrast .vrow.selected { box-shadow: inset 0 0 0 2px #8a8f99, inset -8px 0 0 #fff; } /* the marker on the leading edge in Arabic (final review RTL-1) */
 .theme-contrast .vrow.focused .cat-count, .theme-contrast .vrow.focused .chan-now, .theme-contrast .vrow.focused .set-note, .theme-contrast .vrow.focused .ep-meta { color: #fff; }

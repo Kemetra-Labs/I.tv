@@ -943,7 +943,29 @@
       msg.textContent = !q ? t('search.hint') : res.length || onTv.length ? '' : t('search.none', { q: q });
       D.dirAuto(msg, msg.textContent);
     }, 300);
-    var kb = new UI.Keyboard(kbEl, { layout: ITV.i18n.current() === 'ar' ? 'ar' : 'en', onChange: function (txt) { field.textContent = txt; D.dirAuto(field, txt); run(txt); } });
+    // EXPERIMENTAL voice search (Settings > Experimental, off by default): the Voice key exists only
+    // where the engine offers speech recognition (js/core/voice.js); elsewhere it is simply absent.
+    // One press, one phrase: the transcript replaces the field and runs the same search as typing,
+    // then focus moves to the results like a companion submit.
+    var voice = null;
+    function voiceToggle() {
+      if (voice && voice.listening) { voice.stop(); return; }
+      voice = new ITV.voice.Session(root, {
+        lang: ITV.voice.langFor(ITV.i18n.current()),
+        onText: function (text) {
+          kb.setText(text); field.textContent = kb.text; D.dirAuto(field, kb.text); run(kb.text);
+          setTimeout(function () { if (!rows.isEmpty()) setZone('rows'); }, 400);
+        },
+        onError: function (kind) {
+          app.toast(t(kind === 'denied' ? 'search.voiceDenied' : kind === 'none' ? 'search.voiceNone' : 'search.voiceFailed'));
+        },
+        onEnd: function () { kb.setVoiceBusy(false); }
+      });
+      if (voice.start()) kb.setVoiceBusy(true);
+    }
+    var kb = new UI.Keyboard(kbEl, { layout: ITV.i18n.current() === 'ar' ? 'ar' : 'en',
+      voice: ITV.voice.shouldShow(app.lib.pref('voiceSearch'), root), onVoice: voiceToggle,
+      onChange: function (txt) { field.textContent = txt; D.dirAuto(field, txt); run(txt); } });
     function setZone(z) { zone = z; kb.setFocused(z === 'kb'); rows.setFocused(z === 'rows'); }
     // Physical keyboards (desktop, some remotes) type directly.
     document.addEventListener('keypress', function (e) {
@@ -952,8 +974,13 @@
     });
     return {
       el: el, guideAware: true,
-      enter: function (p, isBack) { if ((!isBack || stale) && kb.text) run(kb.text); stale = false; setZone(isBack && !rows.isEmpty() ? 'rows' : 'kb'); },
-      focus: function () { setZone(zone); }, blur: function () { kb.setFocused(false); rows.setFocused(false); },
+      enter: function (p, isBack) {
+        // The experiment may have been switched since this screen was built: re-check on every entry.
+        kb.o.voice = ITV.voice.shouldShow(app.lib.pref('voiceSearch'), root);
+        if ((!isBack || stale) && kb.text) run(kb.text); stale = false; setZone(isBack && !rows.isEmpty() ? 'rows' : 'kb');
+      },
+      focus: function () { setZone(zone); },
+      blur: function () { if (voice) voice.stop(); kb.setFocused(false); rows.setFocused(false); },
       dataChanged: function () { if (!el.className.match(/hidden/)) run(kb.text); else stale = true; },
       // Phone companion: the search field is this screen's text field; text from the phone replaces it (submit
       // moves to the results once they are there, like pressing Right after typing).
@@ -965,6 +992,8 @@
         } };
       },
       key: function (k) {
+        // Back while listening only stops listening; it does not leave Search.
+        if (k === 'BACK' && voice && voice.listening) { voice.stop(); return true; }
         if (zone === 'kb') {
           if (kb.key(k)) return true;
           if (UI.hdir(k) > 0 && !rows.isEmpty()) { setZone('rows'); return true; }

@@ -191,7 +191,7 @@
     var zone = 'sec';
     // New sections go last, so the positions of the existing ones never change.
     var returnTo = null;
-    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'display', 'personal', 'about', 'health', 'library', 'companion'];
+    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'display', 'personal', 'about', 'health', 'library', 'companion', 'experimental'];
     var sections = new UI.VList(secEl, {
       rowH: 84, height: 840,
       render: function (s) { return D.h('div', 'set-sec', t('set.' + s)); },
@@ -391,6 +391,14 @@
       } else if (sec === 'companion') {
         // Phone companion (js/ui/companion-ui.js): off by default; changes wait for the PIN when one is set.
         out = ITV.companionUI ? ITV.companionUI.rows(app, refill) : [];
+      } else if (sec === 'experimental') {
+        // EXPERIMENTAL features: shipped off by default, not yet checked on a real TV. Voice search
+        // needs the engine's speech recognition (js/core/voice.js); where that is absent the Search
+        // voice key stays hidden even with this on, and the row below says so plainly.
+        out.push({ label: t('set.voice'), value: pref('voiceSearch') ? t('common.on') : t('common.off'), note: t('set.voiceHint'), action: function () {
+          setPref('voiceSearch', !pref('voiceSearch'));
+        } });
+        out.push({ label: t('set.voiceSupport'), value: ITV.voice.supported(root) ? t('set.voiceYes') : t('set.voiceNo'), info: true });
       } else if (sec === 'about') {
         var pi = ITV.platform.info();
         out.push({ label: t('set.version'), value: ITV.brand.NAME + ' ' + app.version, info: true, brand: true });

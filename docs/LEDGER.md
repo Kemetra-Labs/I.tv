@@ -47,6 +47,7 @@ js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EP
            sources   validation, loading, cache fallback, EPG, gzip guides (R8)
            tmdb      (R5) optional enrichment client (EXPERIMENTAL, off by default; user's own key)
            health    (R8) diagnostics recorder, StartTracker, GuideStatsJob (final TV-5), sanitized report
+           voice     EXPERIMENTAL voice search: Web Speech feature detection + one-press sessions (off by default)
            transfer  (R10, lazy) transfer codes: encode/decode/validate/merge
            playctl   (player controls PR) FF/RW skip ramp, Go to time fields and checks, previous/next episode
 js/m3u.js       M3U parser (HLS-manifest detection, catch-up attributes behind one cheap test: final TV-3)
@@ -161,7 +162,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Access (R11) | Reduce motion (setting; follows prefers-reduced-motion on Chromium 74+) | IMPLEMENTED AND VERIFIED (unit, desktop); TV behaviour DEVICE VALIDATION REQUIRED | a11y-r11.test.js, r11.js |
 | Access (R11) | Read focused item (live region), dialog ARIA roles, `supportsAudioGuidance` | IMPLEMENTED AND VERIFIED (unit, desktop: the region's text and roles); whether a TV screen reader reads them DEVICE VALIDATION REQUIRED | r11.js |
 | Access (R11) | Focus kept after background updates | IMPLEMENTED AND VERIFIED (desktop) | r11.js |
-| Access (R11) | Voice search | NOT SUPPORTED in I.tv Search on webOS; Tizen VoiceInteraction DEFERRED (privilege, 2021+) | docs/EXPERIMENTS.md |
+| Access (R11) | Voice search | EXPERIMENTAL (2026-12-16): Web Speech API behind Settings > Experimental, off by default, Voice key hidden where the engine offers no recognition (expected on webOS/Tizen); detection and sessions IMPLEMENTED AND VERIFIED (unit, fake engine), any TV behaviour DEVICE VALIDATION REQUIRED; webOS system voice NOT SUPPORTED in Search, Tizen VoiceInteraction DEFERRED (privilege, 2021+) | voice.test.js, docs/EXPERIMENTS.md, TEST-MATRIX VS-1 |
 | Health (R8) | Health Center (Sources, TV guide, Playback, App, Report), recorder, sanitized report | IMPLEMENTED AND VERIFIED (unit, desktop en + ar); TV behaviour DEVICE VALIDATION REQUIRED | health.test.js, r8.js |
 | App | Onboarding, source forms, test connection, settings reset, screensaver, large text, tips | IMPLEMENTED AND VERIFIED (desktop) | walkthrough.js, council-r3.js |
 | App | Lazy modules (Health Center, transfer codes) | IMPLEMENTED AND VERIFIED (unit, desktop); TV load time DEVICE VALIDATION REQUIRED | lazy.test.js, final.js |
