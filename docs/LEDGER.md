@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-16: visual calibration screen + INFO panel (see "Visual calibration + INFO panel"), everyday Arabic (UX/UI council recommendation 3; see "Everyday Arabic" below). Before that, Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-17: remote rhythm / chase scrolling (creative council idea 4; see "Remote rhythm" below). Before that, 2026-12-16: visual calibration screen + INFO panel (see "Visual calibration + INFO panel"), everyday Arabic (UX/UI council recommendation 3; see "Everyday Arabic" below). Before that, Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
@@ -190,6 +190,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Look (R6) | Home spotlight with slow idle rotation, quality tags, next-episode action | IMPLEMENTED AND VERIFIED (unit, desktop) | r6.js |
 | Look | Cinema mode (Red on a detail page or in a film / episode: backdrop / picture forward, interface dimmed around it, focused control full, badge, OSD hides sooner, remembered per profile and in Settings > Display; live keeps Red for the last channel) | IMPLEMENTED AND VERIFIED (unit); desktop checks added to player-controls e2e, not run here; look and Red key on a TV DEVICE VALIDATION REQUIRED | test/cinema.test.js; TEST-MATRIX CM-1 to CM-3 |
 | Look | Focus stays visible (UI.Buttons windows an overflowing row or column -- long seasons column, extra detail actions, player controls, episode-panel seasons -- so the chosen button and its ring stay inside the container, in Arabic RTL too; the window only moves when the choice leaves it and resets at the first button; replaces the player-only slide) | IMPLEMENTED AND VERIFIED (unit); look and remote feel on a TV DEVICE VALIDATION REQUIRED | test/focusview.test.js; TEST-MATRIX FV-1 to FV-2 |
+| Motion | Remote rhythm / chase scrolling (creative council idea 4: logical focus immediate, visual offset chases it with rAF exponential damping -- no transition queue, no overshoot; calm presses glide cinematically, rapid presses / held arrow become a fast belt with the card zoom off, passing artwork demoted to the off-screen tier and the hero standing down until the belt settles once on the title stopped on; RTL-correct signed offsets; rebuilds, pointer clicks and Reduce motion snap instantly) | IMPLEMENTED AND VERIFIED (unit + fake-DOM integration); feel, repeat rate and dropped frames on a TV DEVICE VALIDATION REQUIRED | test/rhythm.test.js; TEST-MATRIX RR-1 to RR-3 |
 | Look | Visual freeze (declared system in the css/app.css header: no new colour/size/radius outside it until after the device session; amber = favorite/next only; one 4 px focus ring; 24 px floor; Arabic letter-spacing reset; 40/44 px safe edges; widened Large-text and High-contrast coverage) | IMPLEMENTED AND VERIFIED (unit); panel look and reference screenshots DEVICE VALIDATION REQUIRED | test/visual-freeze.test.js; TEST-MATRIX VG-1 |
 | Look | Live Home background (last / current channel, with sound, behind Home while browsing; same one engine as preview and full screen, adopted without a reload, handed over to the player / Live TV, stopped anywhere else; badge names the channel; hidden / adult / Kids channels never play; per profile, Settings > Playback) | EXPERIMENTAL (off by default: it spends the subscription's one connection on the first screen); IMPLEMENTED AND VERIFIED (unit, incl. the real engine never holding two loads); picture, sound and AVPlay rect behaviour on a TV DEVICE VALIDATION REQUIRED | test/homebg.test.js; TEST-MATRIX HB-1 to HB-3 |
 | Look | Home artwork background (the focused title's backdrop / poster behind the whole Home screen while browsing, dimmed under reading-side and bottom scrims so row and card text stays readable; the hero's own picture stretched full-frame, so no extra download or decode; 400 ms settle + load-before-show + 450 ms opacity crossfade, hidden layer emptied at rest; channels / chips without a backdrop fall back to the brand backdrop; suspended while the live channel background plays -- the channel wins; per profile, Settings > Display, on by default) | IMPLEMENTED AND VERIFIED (unit); the dimmed look, crossfade smoothness and browsing speed on an old TV DEVICE VALIDATION REQUIRED | test/homeart.test.js; TEST-MATRIX HA-1 to HA-3 |
@@ -708,6 +709,48 @@ Nothing here has run on a TV.
   (TEST-MATRIX PC-1 to PC-8).
 
 ---
+
+## Remote rhythm: chase scrolling (2026-12-17)
+
+Creative council idea 4 («إيقاع الريموت»), implemented alone. The old slide was a CSS
+transition (272 px / 200 ms on `.strip`, `.rows-track`, `.grid-track`) re-targeted before
+it settled, so a held arrow dragged a half-finished transition behind the finger.
+
+- **Model (`js/core/rhythm.js`, pure, ES5).** `Chase` is exponential damping,
+  `pos += (target - pos) * (1 - e^(-dt/tau))`: every frame moves a fraction of the
+  remaining distance, so the offset approaches monotonically and cannot overshoot at any
+  frame rate; re-targeting just moves the goal (no queue) and reversing is smooth.
+  `Rhythm` reads press cadence: calm presses get tau 54 ms (a poster step is ~95% there
+  in ~160 ms with a soft tail), a second rapid press tau 40 ms, and from the third rapid
+  press (intervals <= 170 ms, same direction) a belt with tau scaled to the repeat
+  interval (18-34 ms), so at a 70 ms repeat the steady lag is ~100 px, under half a card,
+  and release settles to the pixel in ~130 ms (council budget < 150 ms). A direction
+  change resets the streak: a quick correction back is precision, not belt.
+- **Integration (`js/ui/components.js`).** Logical focus is unchanged and immediate:
+  `key()` moves the index and the ring in the same press; only the strip/track transform
+  chases, on one rAF loop per Rows/Grid instance, transform-only, sub-pixel until the
+  exact landing. The three CSS transitions are removed so nothing double-smooths. On the
+  belt the container carries `.belt` (card focus zoom off, ring stays), `artPriority`
+  demotes passing cards to the off-screen image tier, and `onFocus` carries `meta.belt`
+  so the rows-screen hero (`js/ui/screens-browse.js`) stops rebuilding text and settling
+  backdrops for passers-by; when presses stop and the offset lands, `onSettle` fires once
+  -- artwork tiers are re-promoted and the hero is shown for the title stopped on (the
+  existing 400 ms home-art settle then runs once, as before). RTL needs no special case:
+  the sign lives in the target (Arabic strips chase a positive offset), pinned by test.
+- **Guards.** Rebuilds (`setRows`/`setItems`/`refreshCards`), pointer clicks, focus
+  returning and Reduce motion (body class, the app's one signal) snap instantly -- content
+  never slides under a resting pointer, and Reduce motion queues no rAF and never belts,
+  so the hero is never deferred there. An engine without rAF falls back to instant
+  offsets. No new colour/size/radius (visual freeze intact), no new strings, no artwork
+  ceiling moved (visualcap untouched); the existing Health visual sampler already
+  measures key-to-painted-focus and dropped frames during a held arrow, which is how the
+  device session judges this (TEST-MATRIX RR-3).
+- **Tests:** `test/rhythm.test.js` (10 tests: calm monotonic glide, mid-flight re-target
+  and reversal, cadence classification incl. held-arrow timing and belt expiry, belt lag
+  and settle budget, RTL sign, stalled-frame clamp, snap; plus Rows/Grid driven through a
+  fake DOM with hand-pumped rAF/clock -- instant logical focus vs visual lag, belt art
+  demotion and one settle, RTL, Reduce motion, pointer snap -- and wiring guards).
+  Feel and numbers on real hardware are DEVICE VALIDATION REQUIRED (RR-1 to RR-3).
 
 ## Visual capability layer: classify and measure, raise nothing (2026-12-16)
 
