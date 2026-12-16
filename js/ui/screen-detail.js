@@ -12,8 +12,9 @@
     head.appendChild(poster); head.appendChild(info);
     var btnEl = D.h('div', 'detail-buttons');
     var seasonEl = D.h('div', 'detail-seasons');
+    var synEl = D.h('div', 'detail-synopsis hidden');
     var epEl = D.h('div', 'detail-episodes');
-    el.appendChild(bg); el.appendChild(shade); el.appendChild(head); el.appendChild(btnEl); el.appendChild(seasonEl); el.appendChild(epEl);
+    el.appendChild(bg); el.appendChild(shade); el.appendChild(head); el.appendChild(btnEl); el.appendChild(seasonEl); el.appendChild(synEl); el.appendChild(epEl);
     // Cinema mode badge: the visible state, with the way out in its text. Shown only while on.
     var cinemaBadge = D.h('div', 'cinema-badge hidden');
     cinemaBadge.appendChild(D.h('i', 'key key-red'));
@@ -29,12 +30,15 @@
     var buttons = new UI.Buttons(btnEl);
     var seasonBtns = new UI.Buttons(seasonEl, { sticky: true });
     var eps = new UI.VList(epEl, {
-      rowH: 112, height: 448,
+      rowH: 104, height: 416,
       render: function (ep) {
         // Round 6: the episode to watch next is marked; a still from the provider is shown when there is one.
         var isNext = nextEpId && ep.id === nextEpId;
-        var r = D.h('div', 'ep' + (isNext ? ' ep-next' : '') + (ep.logo ? ' ep-thumbed' : ''));
-        if (ep.logo) { var th = D.h('div', 'ep-thumb'); th.appendChild(D.art(U.artUrl(ep.logo, 'w300'), ep.title || '', '')); r.appendChild(th); }
+        var r = D.h('div', 'ep ep-thumbed' + (isNext ? ' ep-next' : ''));
+        // Episode still when the provider sends one, else the series poster, else a clean placeholder.
+        var th = D.h('div', 'ep-thumb');
+        th.appendChild(D.art(U.artUrl(ep.logo || ep._fallbackLogo || (item && item.logo), 'w300'), ep.title || '', ''));
+        r.appendChild(th);
         var num = D.h('div', 'ep-num', String(ep.episode || ''));
         var txt = D.h('div', 'ep-text');
         var ttl = ep.title || t('detail.episode', { n: ep.episode });
@@ -45,15 +49,15 @@
         if (ep.duration) meta.push(t('common.minutes', { n: Math.round(ep.duration / 60) }));
         var p = app.lib.progressOf(ep.id);
         if (p) meta.push(t('common.minLeft', { n: Math.max(1, Math.round((p.dur - p.pos) / 60)) }));
-        if (ep.plot) meta.push(ep.plot);
         if (meta.length) txt.appendChild(D.dirAuto(D.h('div', 'ep-meta', meta.join(' · ')), meta.join(' ')));
         r.appendChild(num); r.appendChild(txt);
-        if (app.lib.isWatched(ep.id)) r.appendChild(D.h('div', 'ep-done', '✓'));
+        if (app.lib.isWatched(ep.id)) r.appendChild(D.h('div', 'ep-done', '✓ ' + t('detail.watched')));
         var pct = app.lib.percent(ep.id);
         if (pct > 0 && pct < 1) r.appendChild(D.progressBar(pct));
         return r;
       },
-      onSelect: function (ep) { app.play(ep); },
+      onFocus: function (ep) { showSynopsis(ep); },
+      onSelect: function (ep) { app.play(ep, { askResume: true }); },
       onKey: function (k, ep) {
         if (k === 'YELLOW' && ep) { app.lib.markWatched(ep, !app.lib.isWatched(ep.id)); updateNext(); eps.render(); renderButtons(true); return true; }
         return false;
@@ -85,7 +89,7 @@
       D.clear(info); D.clear(poster);
       var name = D.title(item);
       poster.appendChild(D.art(item.logo, name, 'art-poster'));
-      var url = U.safeUrl(item.backdrop ? U.artUrl(item.backdrop, 'w1280') : U.artUrl(item.logo, 'w780'));
+      var url = U.safeUrl(item.backdrop ? U.artUrl(item.backdrop, 'w1280') : U.artUrl(item.logo, item.kind === 'series' ? 'w1280' : 'w780'));
       bg.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : 'none';
       info.appendChild(D.dirAuto(D.h('div', 'detail-title', name), name));
       var meta = [];
@@ -152,7 +156,7 @@
           // Resume S1 E2 · 12:34 / Next episode S1 E3 (after a finished one) / Play S1 E1.
           var lbl = target.resume ? t('common.resume') + ' ' + short + (rpos ? ' \u00B7 ' + U.formatDuration(rpos) : '')
             : !target.restart && all.indexOf(ep) > 0 ? t('feat.nextEp', { e: short }) : t('common.play') + ' ' + short;
-          list.push({ label: lbl, primary: true, action: function () { app.play(ep, target.resume ? {} : { restart: true }); } });
+          list.push({ label: lbl, primary: true, action: function () { app.play(ep, target.resume ? { askResume: true } : { restart: true }); } });
         }
       }
       // Versions: only when another visible version exists (hidden or adult versions never appear).
@@ -205,7 +209,7 @@
         for (var e = 0; e < seasons[s].episodes.length; e++) if (seasons[s].episodes[e].id === focusEpisodeId) sIdx = s;
       }
       seasonBtns.set(seasons.map(function (se, i) {
-        return { label: se.name || t('detail.season', { n: se.season }), action: function () { sIdx = i; showEpisodes(); setZone('eps'); } };
+        return { label: (se.name || t('detail.season', { n: se.season })) + ' · ' + t('detail.episodesCount', { n: se.episodes.length }), action: function () { sIdx = i; showEpisodes(); setZone('eps'); } };
       }));
       seasonBtns.i = sIdx; seasonBtns.render();
       showEpisodes(focusEpisodeId);
@@ -221,6 +225,26 @@
       var idx = 0;
       for (var i = 0; i < list.length; i++) if (list[i].id === focusId) idx = i;
       eps.setItems(list, idx);
+      showSynopsis(list[idx] || null);
+    }
+    // The focused episode's synopsis, in the middle column between seasons and episodes.
+    // No provider synopsis: show the episode's own facts (number, duration, date) instead of
+    // inventing one or leaving a broken gap.
+    function showSynopsis(ep) {
+      D.clear(synEl);
+      if (!ep || !item || item.kind !== 'series') { synEl.className = 'detail-synopsis hidden'; return; }
+      synEl.className = 'detail-synopsis';
+      var ttl = ep.title || t('detail.episode', { n: ep.episode });
+      synEl.appendChild(D.dirAuto(D.h('div', 'syn-title', t('detail.epShort', { s: ep.season, e: ep.episode }) + ' · ' + ttl), ttl));
+      var meta = [];
+      if (ep.duration) meta.push(t('common.minutes', { n: Math.round(ep.duration / 60) }));
+      if (ep.added) { var d = new Date(ep.added * 1000); meta.push(d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2)); }
+      var p = app.lib.progressOf(ep.id);
+      if (p) meta.push(t('common.minLeft', { n: Math.max(1, Math.round((p.dur - p.pos) / 60)) }));
+      if (app.lib.isWatched(ep.id)) meta.push('✓ ' + t('detail.watched'));
+      if (meta.length) synEl.appendChild(D.h('div', 'syn-meta', meta.join('  ·  ')));
+      var plot = ep.plot || t('detail.noPlot');
+      synEl.appendChild(D.dirAuto(D.h('div', 'syn-plot' + (ep.plot ? '' : ' syn-none'), plot), plot));
     }
 
     // Continue Watching on an episode that was not yet loaded: start it once the list is in.
@@ -228,7 +252,7 @@
       if (!params.autoplay) return;
       params.autoplay = false;
       var ep = app.catalog.get(params.episodeId);
-      if (ep && ep.url) app.play(ep);
+      if (ep && ep.url) app.play(ep, { askResume: !!params.askResume });
       else app.toast(t('detail.unavailable'));
     }
 
@@ -240,7 +264,7 @@
       if (!eps.length) return; // the list did not load: the page says so
       var tg = app.lib.seriesTarget(eps);
       if (!tg || tg.restart) { app.toast(t('upnext.allWatched')); return; }
-      if (tg.episode.url) app.play(tg.episode, tg.resume ? {} : { restart: true });
+      if (tg.episode.url) app.play(tg.episode, tg.resume ? { askResume: true } : { restart: true });
       else app.toast(t('detail.unavailable'));
     }
 
@@ -290,6 +314,7 @@
       item = params.item;
       el.className = el.className.replace(/ ?is-\w+/g, '') + ' is-' + item.kind;
       seasonEl.style.display = epEl.style.display = item.kind === 'series' ? '' : 'none';
+      synEl.className = 'detail-synopsis hidden';
       seasons = []; sIdx = 0; seasonBtns.set([]); epEl.className = 'detail-episodes';
       D.clear(seasonEl); eps.setItems([]);
       syncCinema();
@@ -323,18 +348,24 @@
         if (k === 'BLUE') { app.toggleWatchlist(item); renderButtons(true); return true; }
         var isSeries = item.kind === 'series' && seasons.length;
         if (zone === 'buttons') {
-          if (k === 'DOWN' && isSeries) { setZone(seasons.length > 1 ? 'seasons' : 'eps'); return true; }
+          if (k === 'DOWN' && isSeries) { setZone('seasons'); return true; }
           return buttons.key(k) || k === 'LEFT' || k === 'RIGHT';
         }
         if (zone === 'seasons') {
-          if (k === 'UP') { setZone('buttons'); return true; }
-          if (k === 'DOWN') { setZone('eps'); return true; }
-          var before = seasonBtns.i;
-          var r = seasonBtns.key(k);
-          if (seasonBtns.i !== before) { sIdx = seasonBtns.i; showEpisodes(); }
-          return r || k === 'LEFT' || k === 'RIGHT';
+          // Seasons are a vertical column: Up/Down move between seasons (Up past the first
+          // returns to the actions), the horizontal key toward the episodes crosses over.
+          if (k === 'UP' || k === 'DOWN') {
+            var ni = seasonBtns.i + (k === 'DOWN' ? 1 : -1);
+            if (ni < 0) { setZone('buttons'); return true; }
+            if (ni < seasons.length) { seasonBtns.i = ni; seasonBtns.render(); sIdx = ni; showEpisodes(); }
+            return true;
+          }
+          if (UI.hdir(k) > 0) { if (eps.items.length) setZone('eps'); return true; }
+          if (k === 'OK') { if (eps.items.length) setZone('eps'); return true; }
+          return k === 'LEFT' || k === 'RIGHT';
         }
-        if (k === 'UP' && eps.i === 0) { setZone(seasons.length > 1 ? 'seasons' : 'buttons'); return true; }
+        if (UI.hdir(k) < 0) { setZone('seasons'); return true; }
+        if (k === 'UP' && eps.i === 0) { setZone('buttons'); return true; }
         return eps.key(k) || k === 'LEFT' || k === 'RIGHT';
       },
       click: function (tg) {
@@ -343,6 +374,7 @@
           if (n === btnEl) { setZone('buttons'); return buttons.click(tg); }
           if (n === seasonEl) { setZone('seasons'); return seasonBtns.click(tg); }
           if (n === epEl) { setZone('eps'); return eps.click(tg); }
+          if (n === synEl) return true;
           n = n.parentNode;
         }
       }

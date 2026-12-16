@@ -672,6 +672,35 @@ html .prof-name[dir=auto] { text-align: center; }
   background: #ffb347; color: #000; font-size: 24px; font-weight: 700; }
 [dir=rtl] .ep-tag { margin-right: 0; margin-left: 14px; }
 .detail-seasons .btn.selected { border-color: #ff3d6e; background: #1d2028; }
+/* Series page: the poster is the full-screen background (dimmed for readable text); seasons are a
+   vertical column on the start side, the focused episode's synopsis sits in the middle, and the
+   episodes are ordered in the opposite column. RTL mirrors the columns so reading starts at the
+   seasons on the right and crosses to the episodes on the left. */
+.scr-detail.is-series .detail-bg { left: 0; right: 0; width: 1920px; height: 1080px; opacity: .38; }
+.scr-detail.is-series .detail-shade { background: linear-gradient(90deg, rgba(0,0,0,.88) 30%, rgba(0,0,0,.62) 65%, rgba(0,0,0,.45) 100%), linear-gradient(0deg, rgba(0,0,0,.92) 25%, rgba(0,0,0,0) 65%); }
+[dir=rtl] .scr-detail.is-series .detail-shade { background: linear-gradient(270deg, rgba(0,0,0,.88) 30%, rgba(0,0,0,.62) 65%, rgba(0,0,0,.45) 100%), linear-gradient(0deg, rgba(0,0,0,.92) 25%, rgba(0,0,0,0) 65%); }
+.scr-detail.is-series .detail-head { top: 54px; height: 330px; }
+.scr-detail.is-series .detail-poster { display: none; }
+.scr-detail.is-series .detail-info { margin-left: 0; margin-right: 0; max-width: 1560px; }
+.scr-detail.is-series .detail-plot { max-height: 82px; max-width: 1400px; }
+.scr-detail.is-series .detail-buttons { left: 110px; right: 110px; top: 408px; }
+[dir=rtl] .scr-detail.is-series .detail-buttons { left: 110px; right: 110px; }
+.scr-detail.is-series .detail-seasons { left: 110px; right: auto; top: 512px; width: 288px; height: 448px; padding: 0; white-space: normal; overflow: hidden; }
+.scr-detail.is-series .detail-seasons .btn { display: block; width: 264px; height: 64px; line-height: 58px; margin: 0 0 12px; padding: 0 20px; overflow: hidden; text-overflow: ellipsis; }
+.detail-synopsis { position: absolute; left: 438px; top: 512px; width: 492px; height: 448px; padding: 26px 30px; background: rgba(10,12,16,.78); border: 1px solid #232833; border-radius: 16px; overflow: hidden; }
+.syn-title { font-size: 31px; font-weight: 800; line-height: 1.25; max-height: 80px; overflow: hidden; }
+.syn-meta { margin-top: 12px; color: #ffb347; font-size: 25px; }
+.syn-plot { margin-top: 16px; font-size: 29px; line-height: 1.55; color: #e6eaf2; max-height: 270px; overflow: hidden; }
+.syn-none { color: #9aa3b5; }
+.scr-detail.is-series .detail-episodes { left: 970px; right: auto; top: 512px; width: 840px; height: 448px; }
+.scr-detail.is-series .ep-thumb { width: 140px; height: 84px; }
+.scr-detail.is-series .ep-thumb .art { width: 140px; height: 84px; }
+.scr-detail.is-series .ep-num { width: 56px; }
+.scr-detail.is-series .ep-done { font-size: 24px; white-space: nowrap; }
+[dir=rtl] .scr-detail.is-series .detail-seasons { left: auto; right: 110px; }
+[dir=rtl] .detail-synopsis { left: auto; right: 438px; }
+[dir=rtl] .scr-detail.is-series .detail-episodes { left: 110px; right: auto; }
+.scr-detail.cinema .detail-synopsis { opacity: .65; }
 
 /* Live TV: channel identity and the now bar. */
 .chan-logo .art { background-image: linear-gradient(135deg, #1d2028, #121419); }

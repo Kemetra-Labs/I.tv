@@ -311,6 +311,24 @@
       var h = app.hidden();
       app.liveContext = (opts.context || app.liveContext || app.visibleLive()).filter(function (c) { return c === item || !app.isBlocked(c, h); });
     }
+    // A viewer-initiated open of a started film/episode asks first: resume (with the point and
+    // what is left) or start over. Auto-next, catch-up, explicit restart/startAt and
+    // companion-initiated play never ask (they do not pass askResume).
+    if (opts.askResume && !opts.restart && opts.startAt == null && !opts.catchup && (item.kind === 'movie' || item.kind === 'episode')) {
+      var rpos = app.lib.resumePosition(item.id), prog = app.lib.progressOf(item.id);
+      if (rpos > 10) {
+        var left = prog && prog.dur > rpos ? Math.max(1, Math.round((prog.dur - rpos) / 60)) : 0;
+        var rlabel = left ? t('resume.from', { t: U.formatDuration(rpos), n: left }) : t('resume.fromNoLeft', { t: U.formatDuration(rpos) });
+        var rtitle = item.kind === 'episode' ? app.subtitleFor(item) + (item.title ? ' · ' + item.title : '') : item.title;
+        UI.menu({ title: rtitle, focus: 0, items: [
+          { label: rlabel, value: 'resume' }, { label: t('common.restart'), value: 'restart' }, { label: t('common.cancel'), value: 'cancel' }
+        ], onPick: function (it) {
+          if (it.value === 'resume') app.play(item, U.extend(U.extend({}, opts), { askResume: false, startAt: rpos }));
+          else if (it.value === 'restart') app.play(item, U.extend(U.extend({}, opts), { askResume: false, restart: true }));
+        } });
+        return;
+      }
+    }
     var startAt = opts.startAt != null ? opts.startAt : (opts.restart ? 0 : app.lib.resumePosition(item.id));
     app.lib.addHistory(item);
     app.notePlayedVersion(item);
@@ -325,7 +343,7 @@
       if (opts && opts.direct && item.url) return app.play(item, opts);
       // Xtream episodes only exist once the series info is loaded; the detail page loads it and
       // (for Continue Watching) then starts the episode.
-      if (series) return app.go('detail', { item: series, episodeId: item.id, autoplay: !!(opts && opts.direct && !item.url) });
+      if (series) return app.go('detail', { item: series, episodeId: item.id, autoplay: !!(opts && opts.direct && !item.url), askResume: !!(opts && opts.askResume) });
     }
     if (item.unavailable) { app.toast(t('detail.unavailable')); return; }
     if (item.kind === 'live') return app.play(item, opts);

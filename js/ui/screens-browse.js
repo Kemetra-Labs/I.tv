@@ -163,10 +163,10 @@
       if (it.kind === 'movie') {
         var pos = L.resumePosition(target.id);
         list.push({ label: pos ? t('common.resume') + ' ' + U.formatDuration(pos) : t('common.play'), primary: true,
-          action: function () { app.play(target, pos ? { startAt: pos } : { restart: true }); } });
+          action: function () { app.play(target, pos ? { askResume: true } : { restart: true }); } });
       } else if (it.kind === 'episode') {
         var ep = epLabel(it), epos = L.resumePosition(it.id);
-        list.push({ label: (epos ? t('common.resume') : t('common.play')) + (ep ? ' ' + ep : ''), primary: true, action: function () { app.openItem(it, { direct: true }); } });
+        list.push({ label: (epos ? t('common.resume') : t('common.play')) + (ep ? ' ' + ep : ''), primary: true, action: function () { app.openItem(it, { direct: true, askResume: true }); } });
       } else {
         var eps = app.catalog.episodesOf(it), tg = eps.length ? L.seriesTarget(eps) : null;
         var lbl = t('common.play');
@@ -175,7 +175,7 @@
           lbl = tg.resume ? t('common.resume') + ' ' + e : !tg.restart && eps.indexOf(tg.episode) > 0 ? t('feat.nextEp', { e: e }) : t('common.play') + ' ' + e;
         }
         list.push({ label: lbl, primary: true, action: function () {
-          if (tg && tg.episode.url) app.play(tg.episode, tg.resume ? {} : { restart: true });
+          if (tg && tg.episode.url) app.play(tg.episode, tg.resume ? { askResume: true } : { restart: true });
           else app.go('detail', { item: it, playNext: true });
         } });
       }
@@ -406,7 +406,7 @@
       heroNote: function (it) { var a = map[it.id]; return a && a.last && epLabel(a.last) ? t('upnext.because', { e: epLabel(a.last) }) : t('row.upNext'); },
       onSelect: function (it) {
         var a = map[it.id];
-        if (a && a.next) app.openItem(a.next, { direct: true });
+        if (a && a.next) app.openItem(a.next, { direct: true, askResume: true });
         else if (a) app.go('detail', { item: a.series, playNext: true });
       } });
   }
@@ -484,7 +484,7 @@
     var sub = function (it) { return app.subtitleFor(it); };
     var cw = unblocked(app, app.continueItems());
     rows.push({ id: 'continue', title: t('row.continue'), type: 'wide', items: cw, progress: progressFn(app), sub: sub,
-      onSelect: function (it) { app.openItem(it, { direct: true }); } });
+      onSelect: function (it) { app.openItem(it, { direct: true, askResume: true }); } });
     var P = app.personal();
     upNextRow(app, P, rows);
     // Because you watched…, Unfinished series and the genre chips (the chips are moved further down below).
@@ -586,7 +586,7 @@
       hist = unblocked(app, hist);
       return [
         { id: 'continue', title: t('row.continue'), type: 'wide', items: unblocked(app, app.continueItems()), progress: progressFn(app), sub: function (it) { return app.subtitleFor(it); },
-          onSelect: function (it) { app.openItem(it, { direct: true }); } },
+          onSelect: function (it) { app.openItem(it, { direct: true, askResume: true }); } },
         { id: 'watchlist', title: t('row.watchlist'), type: 'poster', exact: true, items: unblocked(app, byIds(app, L.watchlistIds())) }
       ].concat(collectionRows(app), [
         { id: 'favLive', title: t('row.favorites') + ' · ' + t('nav.live'), type: 'wide', items: favs.filter(function (i) { return i.kind === 'live'; }), sub: function (it) { return app.subtitleFor(it); } },
