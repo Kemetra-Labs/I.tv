@@ -15,7 +15,7 @@ both an old and a new TV where possible: see the platform matrix in docs/REPORT-
 
 Suggested order: 1, FR-1 (does the app start at all on webOS 3), 2, 7, 8, 14, then the rest by round.
 
-Rows: 112 (111 apply to LG webOS, 106 to Samsung Tizen; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR, the 10 CP rows with the phone companion). The CP rows need the Android app from `companion-android/` on a phone on the same Wi-Fi as the TV; record the phone model and Android version too. Ids are stable: earlier notes and the ledger refer to them.
+Rows: 134 (133 apply to LG webOS, 128 to Samsung Tizen; the UX/UI council rounds added the VG, AR, VC, FV-3/KC, IP, AT/RB and CAL/INFO rows; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR, the 10 CP rows with the phone companion). The CP rows need the Android app from `companion-android/` on a phone on the same Wi-Fi as the TV; record the phone model and Android version too. Ids are stable: earlier notes and the ledger refer to them.
 
 | ID | Round | Area | Test | LG webOS | Samsung Tizen |
 | --- | --- | --- | --- | --- | --- |
