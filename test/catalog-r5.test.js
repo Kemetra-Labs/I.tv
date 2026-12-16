@@ -229,3 +229,14 @@ test('versions: a saved group snapshot gives the same groups; a snapshot that do
   });
   assert.strictEqual(new CAT.Catalog([mv('d', 'Dune')]).variantSnapshot(), null);
 });
+
+test('search: onlyIds scopes exact, typo and transliteration matches to one category', function () {
+  var c = new CAT.Catalog([
+    mv('in', 'Inception (2010)'), mv('out', 'Inception (2010)'),
+    mv('ar-in', 'مسلسل الهيبة'), mv('ar-out', 'مسلسل الهيبة')
+  ]);
+  assert.deepStrictEqual(c.search('inception', { onlyIds: { 'in': 1 } }).map(function (i) { return i.id; }), ['in']);
+  assert.deepStrictEqual(c.search('incepton', { onlyIds: { 'in': 1 } }).map(function (i) { return i.id; }), ['in']);
+  assert.deepStrictEqual(c.search('mosalsal', { translit: true, onlyIds: { 'ar-in': 1 } }).map(function (i) { return i.id; }), ['ar-in']);
+  assert.deepStrictEqual(c.search('inception', { onlyIds: {} }), []);
+});

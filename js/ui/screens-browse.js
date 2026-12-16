@@ -744,7 +744,7 @@
     el.appendChild(D.hints([['ok', t('common.play')], ['green', t('hint.search')], ['red', t('browse.options')], ['yellow', t('hint.fav')], ['blue', t('hint.list')]]));
     // chipSaved: the viewer's own filters while a Home genre chip's filter is on (null otherwise). The chip's
     // filter is for that visit only: the next visit from the rail brings the viewer's filters back.
-    var sort = 'default', filt = {}, zone = 'cats', prevZone = 'cats', groups = [], stale = false, chipSaved = null;
+    var sort = 'default', filt = {}, zone = 'cats', prevZone = 'cats', groups = [], stale = false, chipSaved = null, query = '', queryGroup = null;
     var cats = new UI.VList(catEl, {
       rowH: 76, height: 820,
       render: function (g) {
@@ -772,16 +772,30 @@
     function shownList(g) {
       if (!g) return [];
       var f = function (list) { return app.collapse(CAT.filter(CAT.sort(list, sort), filt), sort === 'quality'); };
-      if (!g.all) return f(baseList(g));
+      var list;
+      if (!g.all) list = f(baseList(g));
+      else list = null;
+      if (list && query && queryGroup === g.name) {
+        var only = {}; list.forEach(function (it) { only[it.id] = 1; });
+        var kinds = {}; kinds[kind] = 1;
+        return app.catalog.search(query, { kinds: kinds, hidden: app.hidden(), onlyIds: only, limit: 1000, translit: !!app.lib.pref('searchTranslit') });
+      }
+      if (list) return list;
       // The whole "All" list is reused until the catalog, hidden set, sort or filters change.
       var key = JSON.stringify(app.hidden()) + '|' + sort + '|' + JSON.stringify(filt);
       if (!allCache || allCache.catalog !== app.catalog || allCache.key !== key) allCache = { catalog: app.catalog, key: key, items: f(visibleAll()) };
+      if (query && queryGroup === g.name) {
+        var onlyAll = {}; allCache.items.forEach(function (it) { onlyAll[it.id] = 1; });
+        var kindsAll = {}; kindsAll[kind] = 1;
+        return app.catalog.search(query, { kinds: kindsAll, hidden: app.hidden(), onlyIds: onlyAll, limit: 1000, translit: !!app.lib.pref('searchTranslit') });
+      }
       return allCache.items;
     }
     // keep (a background update of the same category): focus stays on the same title, else the same place.
     function fill(keep) {
       clearTimeout(fillTimer); fillTimer = null;
       var g = cats.current();
+      if (query && (!g || queryGroup !== g.name)) { query = ''; queryGroup = null; }
       var items = shownList(g);
       if (keep === true) {
         var was = grid.current(), at = -1;
@@ -789,15 +803,16 @@
         if (at >= 0) grid.i = at;
         grid.setItems(items, true);
       } else grid.setItems(items);
-      var parts = [t('common.items', { n: items.length }), t('common.sort', { s: t('sort.' + sort) })];
+      var parts = []; if (query) parts.push(t('search.categoryQuery', { q: query })); parts.push(t('common.items', { n: items.length }), t('common.sort', { s: t('sort.' + sort) }));
       var fl = FILTERS.filter(function (k) { return filt[k]; }).map(function (k) { return filterValue(k, filt[k]); });
       if (fl.length) parts.push(t('filter.active', { f: fl.join(', ') }));
       sub.textContent = (g ? g.name + '  ·  ' : '') + parts.join('  ·  ');
       D.dirAuto(sub, sub.textContent);
-      noneEl.className = 'browse-none' + (g && !items.length && anyFilter() ? '' : ' hidden');
+      noneEl.textContent = query ? t('search.categoryNone', { q: query }) : t('filter.none');
+      noneEl.className = 'browse-none' + (g && !items.length && (anyFilter() || query) ? '' : ' hidden');
       // Nothing left in the grid (a filter with no match): focus never stays on an empty grid. With a
       // filter on it goes to Sort & filter, where OK offers Clear filters; otherwise to the categories.
-      if (zone === 'grid' && !items.length) setZone(anyFilter() ? 'opts' : 'cats');
+      if (zone === 'grid' && !items.length) setZone(anyFilter() || query ? 'opts' : 'cats');
     }
     function visibleAll(h) { h = h || app.hidden(); return app.catalog.kinds[kind].filter(function (it) { return !CAT.isHidden(it, h); }); }
     function setZone(z) {
@@ -835,14 +850,27 @@
     function options() {
       flushFill();
       var fc = CAT.facets(baseList(cats.current()));
-      var items = [{ label: t('common.sort', { s: t('sort.' + sort) }), value: 'sort' }];
+      var g = cats.current();
+      var items = [{ label: t('search.inCategory', { c: g ? g.name : '' }), value: 'search' }];
+      if (query) items.push({ label: t('search.clearCategory'), value: 'clearsearch' });
+      items.push({ label: t('common.sort', { s: t('sort.' + sort) }), value: 'sort' });
       FILTERS.forEach(function (k) {
         if (fc.filters[k] || filt[k]) items.push({ label: t('filter.row', { k: t('filter.' + k), v: filt[k] ? filterValue(k, filt[k]) : t('filter.any') }), value: k });
       });
       if (anyFilter()) items.push({ label: t('filter.clear'), value: 'clear' });
       UI.menu({ title: t('browse.options'), items: items, onPick: function (it) {
+        if (it.value === 'search') { setTimeout(askSearch, 0); return; }
+        if (it.value === 'clearsearch') { query = ''; queryGroup = null; fill(); return; }
         if (it.value === 'clear') { filt = {}; chipSaved = null; fill(); return; }
         setTimeout(function () { it.value === 'sort' ? sortMenu(fc) : filterMenu(it.value, fc); }, 0);
+      } });
+    }
+    function askSearch() {
+      flushFill();
+      var g = cats.current(); if (!g) return;
+      UI.prompt({ title: t('search.inCategory', { c: g.name }), value: query, onDone: function (v) {
+        query = String(v || '').trim(); queryGroup = query ? g.name : null; fill();
+        if (grid.items.length) setZone('grid');
       } });
     }
     function sortMenu(fc) {
@@ -866,6 +894,7 @@
       enter: function (p, isBack) {
         // A genre chip on Home (round 9) opens All with only that genre filter, for this visit: the viewer's
         // own filters are put aside and come back on the next visit without a chip.
+        if (!isBack) { query = ''; queryGroup = null; }
         if (!isBack && p && p.genre) {
           if (!chipSaved) chipSaved = filt;
           filt = { genre: p.genre }; delete p.genre; build(false); setZone(grid.items.length ? 'grid' : 'cats'); stale = false; return;
@@ -880,6 +909,8 @@
       dataChanged: function () { if (!el.className.match(/hidden/)) build(true); else stale = true; },
       focus: function () { setZone(zone); }, blur: function () { cats.setFocused(false); grid.setFocused(false); optBtn.className = 'btn browse-opts'; },
       key: function (k) {
+        if (k === 'GREEN') { askSearch(); return true; }
+        if (k === 'BACK' && query && zone !== 'opts') { query = ''; queryGroup = null; fill(); return true; }
         if (k === 'RED') { options(); return true; }
         if (zone === 'opts') {
           if (k === 'OK') { options(); return true; }

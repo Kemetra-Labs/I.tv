@@ -126,7 +126,7 @@
     head.appendChild(headRow); head.appendChild(headSub);
     el.appendChild(head); el.appendChild(catEl); el.appendChild(chEl); el.appendChild(side);
 
-    var zone = 'channels', previewTimer = null, previewing = null, cats = [], rowTick = null;
+    var zone = 'channels', previewTimer = null, previewing = null, cats = [], rowTick = null, query = '', queryCat = null;
 
     var catList = new UI.VList(catEl, {
       rowH: 72, height: 864,
@@ -169,6 +169,7 @@
       onSelect: function (ch) { watch(ch); },
       empty: function () {
         var c = catList.current(), v = app.lib.liveView();
+        if (query) return t('search.categoryNone', { q: query });
         if (c && c.id === 'fav') return t('live.noFavorites');
         if (c && c.cg) return t('cg.empty');
         return v.country || v.quality ? t('live.noFiltered') : t('live.noChannels');
@@ -238,7 +239,12 @@
     function fillChannels(idx, keepChannelId) {
       clearTimeout(fillTimer); fillTimer = null;
       var c = catList.current();
+      if (query && (!c || queryCat !== c.id)) { query = ''; queryCat = null; }
       var list = viewOf(c, channelsOf(c));
+      if (query) {
+        var only = {}; list.forEach(function (ch) { only[ch.id] = 1; });
+        list = app.catalog.search(query, { kinds: { live: 1 }, hidden: hiddenNow, onlyIds: only, limit: 1000, translit: !!app.lib.pref('searchTranslit') });
+      }
       if (keepChannelId) {
         var found = false;
         for (var i = 0; i < list.length; i++) if (list[i].id === keepChannelId) { idx = i; found = true; }
@@ -247,7 +253,7 @@
         if (kc && kc._alt) for (var j = 0; j < list.length; j++) if (list[j]._alt === kc._alt) { idx = j; break; }
       }
       chList.setItems(list, idx || 0);
-      headSub.textContent = (c ? c.name + '  ·  ' : '') + t('common.channels', { n: list.length });
+      headSub.textContent = (c ? c.name + '  ·  ' : '') + (query ? t('search.categoryQuery', { q: query }) + '  ·  ' : '') + t('common.channels', { n: list.length });
       D.dirAuto(headSub, headSub.textContent);
       showInfo(chList.current());
     }
@@ -324,6 +330,8 @@
     function optionsMenu() {
       var v = app.lib.liveView(), f = ITV.channels.facets(app.visibleLive()), items = [], ch = zone === 'opts' && optFrom === 'channels' || zone === 'channels' ? chList.current() : null;
       var c = catList.current();
+      items.push({ label: t('search.inCategory', { c: c ? c.name : '' }), value: 'search' });
+      if (query) items.push({ label: t('search.clearCategory'), value: 'clearsearch' });
       items.push({ label: t('common.sort', { s: t('lsort.' + v.sort) }), value: 'sort' });
       if (f.country || v.country) items.push({ label: t('live.country', { v: v.country ? valueLabel('country', v.country) : t('live.any') }), value: 'country' });
       if (f.quality || v.quality) items.push({ label: t('live.quality', { v: v.quality ? valueLabel('quality', v.quality) : t('live.any') }), value: 'quality' });
@@ -337,7 +345,9 @@
       if (c && c.cg) { var g = app.lib.chGroup(c.cg); if (g) items.push({ label: t('cg.manage', { g: g.name }), value: 'manage' }); }
       UI.menu({ title: t('live.options'), items: items, onPick: function (it) {
         var x = it.value;
-        if (x === 'sort') pickMenu(t('live.options'), ITV.library.LIVE_SORTS.map(function (s) { return { label: t('lsort.' + s), value: s }; }), v.sort, function (s) { setView('liveSort', s); });
+        if (x === 'search') setTimeout(askSearch, 0);
+        else if (x === 'clearsearch') { query = ''; queryCat = null; fillChannels(0); }
+        else if (x === 'sort') pickMenu(t('live.options'), ITV.library.LIVE_SORTS.map(function (s) { return { label: t('lsort.' + s), value: s }; }), v.sort, function (s) { setView('liveSort', s); });
         else if (x === 'country') pickMenu(t('live.countryTitle'), [{ label: t('live.any'), value: '' }].concat((f.country || []).map(function (o) { return { label: valueLabel('country', o.value) + '  (' + o.count + ')', value: o.value }; })), v.country, function (s) { setView('liveCountry', s); });
         else if (x === 'quality') pickMenu(t('live.qualityTitle'), [{ label: t('live.any'), value: 0 }].concat((f.quality || []).map(function (o) { return { label: valueLabel('quality', o.value) + '  (' + o.count + ')', value: o.value }; })), v.quality, function (s) { setView('liveQuality', s); });
         else if (x === 'clear') { app.lib.setPref('liveCountry', ''); app.lib.setPref('liveQuality', 0); refill(); }
@@ -349,6 +359,14 @@
       } });
     }
 
+    function askSearch() {
+      flushFill();
+      var c = catList.current(); if (!c) return;
+      UI.prompt({ title: t('search.inCategory', { c: c.name }), value: query, onDone: function (v) {
+        query = String(v || '').trim(); queryCat = query ? c.id : null; fillChannels(0);
+        if (chList.items.length) { setZone('channels'); schedulePreview(chList.current()); }
+      } });
+    }
     // The preview box shows the same connection states as the full-screen player.
     app.engine.on('state', function (st) {
       var E = app.engine;
@@ -362,6 +380,7 @@
     var screen = {
       el: el, guideAware: true,
       enter: function (p, isBack) {
+        if (!isBack) { query = ''; queryCat = null; }
         // Focus the channel being watched (after zapping in full screen) or, on a fresh visit, the last one watched.
         var E = app.engine, playing = E.item && E.item.kind === 'live' && E.state !== 'idle' ? E.item.id : null;
         if (!isBack || !cats.length) {
@@ -417,6 +436,8 @@
       channelTitles: function () { return chList.items.map(function (c) { return c.title; }); },
       channelIndex: function () { return chList.i; },
       key: function (k) {
+        if (k === 'GREEN') { askSearch(); return true; }
+        if (k === 'BACK' && query && zone !== 'opts') { query = ''; queryCat = null; fillChannels(0); return true; }
         if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.play(ch, { context: app.visibleLive() }); }); return true; }
         if (ITV.numberEntry.key(k)) return true;
         if (k === 'BLUE' || k === 'GUIDE') { stopPreview(); app.go('guide', { channels: chList.items, index: chList.i }); return true; }

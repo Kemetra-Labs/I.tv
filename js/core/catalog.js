@@ -522,7 +522,7 @@
     var n = T.searchKey(U.normalize(q));
     if (!n) return [];
     var limit = opts.limit || 200, kinds = opts.kinds || { live: 1, movie: 1, series: 1 };
-    var hidden = opts.hidden;
+    var hidden = opts.hidden, onlyIds = opts.onlyIds || null;
     var main = n.split(T.ALT_SEP)[0], qw = T.queryWords(n);
     if (!qw.length) return [];
     var prefix = [], other = [], items = this.items;
@@ -530,14 +530,15 @@
       var it = items[i];
       if (!kinds[it.kind]) continue;
       if (hidden && isHidden(it, hidden)) continue;
+      if (onlyIds && !onlyIds[it.id]) continue;
       var key = it._s != null ? it._s : it._n;
       if (!matchAll(key, qw)) continue;
       if (key.indexOf(main) === 0) prefix.push(it); else other.push(it);
       if (prefix.length >= limit) break;
     }
     var out = prefix.concat(other).slice(0, limit);
-    if (out.length < limit && opts.fuzzy !== false) out = out.concat(this._fuzzy(qw, kinds, hidden, limit - out.length));
-    if (out.length < limit && opts.translit) out = out.concat(this._translit(main, kinds, hidden, limit - out.length, out));
+    if (out.length < limit && opts.fuzzy !== false) out = out.concat(this._fuzzy(qw, kinds, hidden, limit - out.length, onlyIds));
+    if (out.length < limit && opts.translit) out = out.concat(this._translit(main, kinds, hidden, limit - out.length, out, onlyIds));
     return out;
   };
   function wordIn(key, alts) { return key.indexOf(alts[0]) >= 0 || (alts.length > 1 && key.indexOf(alts[1]) >= 0); }
@@ -571,7 +572,7 @@
   // One idle slice of the word index; true when it is complete.
   Catalog.prototype.prepareSearch = function (budget) { return this._words(budget || 5000).done; };
   // Typo pass. Only titles that fail the exact pass on some word are returned.
-  Catalog.prototype._fuzzy = function (qw, kinds, hidden, room) {
+  Catalog.prototype._fuzzy = function (qw, kinds, hidden, room, onlyIds) {
     var near = [], any = false, w, i;
     for (w = 0; w < qw.length; w++) {
       var word = qw[w][qw[w].length - 1]; // without the article: the form most titles share
@@ -601,7 +602,7 @@
     var res = [];
     for (i = 0; i < order.length; i++) {
       var it = this.items[order[i]];
-      if (!kinds[it.kind] || (hidden && isHidden(it, hidden))) continue;
+      if (!kinds[it.kind] || (hidden && isHidden(it, hidden)) || (onlyIds && !onlyIds[it.id])) continue;
       var key = it._s != null ? it._s : it._n, score = 0, ok = true, typo = false, toks = null;
       for (w = 0; w < qw.length && ok; w++) {
         if (wordIn(key, qw[w])) continue;
@@ -619,7 +620,7 @@
     return out;
   };
   // Transliteration pass: consonant skeletons per title, built on first use.
-  Catalog.prototype._translit = function (main, kinds, hidden, room, already) {
+  Catalog.prototype._translit = function (main, kinds, hidden, room, already, onlyIds) {
     var qs = T.skeleton(main);
     if (qs.length < 3) return [];
     var qAr = T.isArabic(main), items = this.items;
@@ -632,7 +633,7 @@
     for (var a = 0; a < already.length; a++) seen[already[a].id] = 1;
     for (var j = 0; j < items.length && out.length < room; j++) {
       var it = items[j];
-      if (this._skel.ar[j] === qAr || seen[it.id] || !kinds[it.kind] || (hidden && isHidden(it, hidden))) continue;
+      if (this._skel.ar[j] === qAr || seen[it.id] || !kinds[it.kind] || (hidden && isHidden(it, hidden)) || (onlyIds && !onlyIds[it.id])) continue;
       if (this._skel.sk[j].indexOf(qs) >= 0) out.push(it);
     }
     return out;
