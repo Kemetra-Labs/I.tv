@@ -432,6 +432,29 @@
     }, { cacheOnly: app.isPrivate() });
   };
 
+  // Arabic episode synopses (Arabic UI only): one TMDB season request fills ep.plotAr for the season
+  // being viewed; the provider's English plot stays underneath and shows again if TMDB has no Arabic
+  // overview for that episode. Needs the series' TMDB id (the provider's, or the one enrich found) and
+  // the user's own key; without either nothing is sent and nothing changes. done(changed).
+  app.enrichEpisodes = function (series, season, episodes, done) {
+    var cl = tmdbClient();
+    if (!cl || !series || I18N.current() !== 'ar' || !episodes || !episodes.length) return;
+    var id = series.tmdb || series.tmdbId;
+    if (!id) return; // enrich() may still be finding it; the detail page asks again when it lands
+    series._tmdbSeasonPlots = series._tmdbSeasonPlots || {};
+    series._tmdbSeasonBusy = series._tmdbSeasonBusy || {};
+    var kept = series._tmdbSeasonPlots[season];
+    if (kept) { if (done) done(ITV.tmdb.applySeason(episodes, kept) > 0); return; }
+    if (series._tmdbSeasonBusy[season]) return;
+    series._tmdbSeasonBusy[season] = true;
+    cl.season(id, season, function (err, data) {
+      delete series._tmdbSeasonBusy[season];
+      if (err || !data) return; // tried again on the next visit; provider plots stay meanwhile
+      series._tmdbSeasonPlots[season] = data.plots || {};
+      if (done) done(ITV.tmdb.applySeason(episodes, data.plots) > 0);
+    }, { cacheOnly: app.isPrivate() });
+  };
+
   // The search word index is built in small slices while nothing else runs, so the first search with
   // a typo does not pause the TV (about 85 ms at 100,000 titles on a desktop CPU, far more on a TV).
   var prepTimer = null;

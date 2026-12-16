@@ -3,6 +3,10 @@
  *  - Sends only a cleaned title, a year and the kind (movie / tv) to api.themoviedb.org: never an IPTV
  *    URL, host, username, password or token. The TMDB key goes in the api_key parameter (v3 key) or an
  *    Authorization header (v4 read access token), and nowhere else (no logs, ids, exports).
+ *  - Arabic synopses: with an Arabic UI the client already asks TMDB in Arabic (language=ar); a plot
+ *    that really is Arabic is kept apart (item.plotAr / ep.plotAr) and shown instead of the provider's
+ *    English one. No Arabic overview from TMDB means the provider's plot stays, exactly as sent: no
+ *    machine translation is invented here. Episode plots come one season at a time (tv/{id}/season/{n}).
  *  - Answers only on a clear match: the same normalized title (or original title) and the same year
  *    when a year is known; without a year, only when exactly one result has that title. No guessing.
  *  - Results are cached (cache.get/set: the app's IndexedDB Cache) for POS_TTL, misses for NEG_TTL.
@@ -66,7 +70,7 @@
     q = { kind: q && q.kind === 'series' ? 'series' : 'movie', title: String((q && q.title) || '').trim(), year: (q && +q.year) || 0 };
     if (!q.title || !U.normalize(q.title)) return cb(err('bad'));
     var key = cacheKey(q, this.lang);
-    var fresh = function (e) { return e && e.ts && self.now() - e.ts < (e.miss ? NEG_TTL : POS_TTL); };
+    var fresh = function (e) { return e && typeof e.ts === 'number' && self.now() - e.ts < (e.miss ? NEG_TTL : POS_TTL); };
     var get = this.cache ? function (k, f) { self.cache.get(k, f); } : function (k, f) { f(null, null); };
     get(key, function (e, entry) {
       if (fresh(entry)) { self.stats.hits++; return cb(null, entry.miss ? null : entry.data); }
@@ -85,6 +89,65 @@
     });
   };
   Client.prototype.put = function (key, val) { if (this.cache) this.cache.set(key, val, function () {}); };
+
+  // Arabic script present (not just a title or a name inside English text: a real share of letters).
+  function hasArabic(s) {
+    s = String(s || '');
+    var ar = (s.match(/[\u0600-\u06FF]/g) || []).length;
+    return ar >= 8 && ar * 2 >= (s.match(/[A-Za-z]/g) || []).length;
+  }
+  // The plot to show: the Arabic TMDB one in an Arabic UI, else the provider's own.
+  function plotFor(item, lang) {
+    if (!item) return '';
+    return lang === 'ar' && item.plotAr ? item.plotAr : (item.plot || '');
+  }
+
+  /*
+   * season(id, season, cb(err, data|null), opts): episode plots of one season in the client's language,
+   * data = {plots: {episodeNumber: plot}}. One request per season, cached like lookup (the language is
+   * in the key, so Arabic and English answers never mix). An answer with no Arabic plot at all in an
+   * Arabic UI is kept only for NEG_TTL: a translation may appear later.
+   */
+  Client.prototype.season = function (id, season, cb, opts) {
+    var cacheOnly = !!(opts && opts.cacheOnly);
+    var self = this;
+    id = String(id || ''); season = Math.floor(+season);
+    if (!/^\d{1,9}$/.test(id) || id === '0' || !(season >= 0 && season <= 999)) return cb(err('bad'));
+    var key = 'tmdb.s.' + U.hash(id + '|' + season + '|' + this.lang);
+    var fresh = function (e) { return e && typeof e.ts === 'number' && self.now() - e.ts < (e.miss ? NEG_TTL : POS_TTL); };
+    var get = this.cache ? function (k, f) { self.cache.get(k, f); } : function (k, f) { f(null, null); };
+    get(key, function (e, entry) {
+      if (fresh(entry)) { self.stats.hits++; return cb(null, entry.data || null); }
+      if (cacheOnly) return cb(err('skipped'));
+      var s = self.state();
+      if (s === 'auth' || s === 'rate') return cb(err(s));
+      self.request('tv/' + id + '/season/' + season + '?language=' + encodeURIComponent(self.lang), function (e2, json) {
+        if (e2) return cb(e2);
+        var plots = {}, anyAr = false, list = (json && Object.prototype.toString.call(json.episodes) === '[object Array]') ? json.episodes : [];
+        for (var i = 0; i < list.length; i++) {
+          var ep = list[i];
+          if (!ep || typeof ep.episode_number !== 'number') continue;
+          var p = typeof ep.overview === 'string' ? ep.overview.trim() : '';
+          if (p) { plots[ep.episode_number] = p; if (hasArabic(p)) anyAr = true; }
+        }
+        var data = list.length || json ? { plots: plots } : null;
+        self.put(key, { ts: self.now(), data: data, miss: !data || (self.lang === 'ar' && !anyAr) });
+        if (!data) self.stats.misses++;
+        cb(null, data);
+      });
+    });
+  };
+
+  // Attach Arabic episode plots (ep.plotAr); provider plots are never overwritten. Returns how many changed.
+  function applySeason(episodes, plots) {
+    var n = 0;
+    if (!episodes || !plots) return 0;
+    for (var i = 0; i < episodes.length; i++) {
+      var ep = episodes[i], p = ep && plots[ep.episode];
+      if (p && hasArabic(p) && ep.plotAr !== p) { ep.plotAr = p; n++; }
+    }
+    return n;
+  }
 
   function err(code, status) { var e = new Error('tmdb ' + code); e.code = code; e.status = status || 0; return e; }
   function yearOf(s) { var m = /^(\d{4})/.exec(String(s || '')); return m ? +m[1] : 0; }
@@ -200,7 +263,7 @@
   };
 
   // Fill only what the provider left empty. Returns the names of the fields that were filled.
-  var FILL = [['poster', 'logo'], ['backdrop', 'backdrop'], ['plot', 'plot'], ['year', 'year'], ['genre', 'genre'], ['rating', 'rating'], ['cast', 'cast']];
+  var FILL = [['poster', 'logo'], ['backdrop', 'backdrop'], ['year', 'year'], ['genre', 'genre'], ['rating', 'rating'], ['cast', 'cast']];
   function fill(item, data) {
     var out = [];
     if (!item || !data) return out;
@@ -208,6 +271,11 @@
       var from = FILL[i][0], to = FILL[i][1];
       if (data[from] && !item[to]) { item[to] = data[from]; out.push(to); }
     }
+    // The plot: an Arabic TMDB overview is kept apart and wins on screen in an Arabic UI (plotFor);
+    // the provider's plot is left untouched underneath. A non-Arabic overview only fills an empty plot,
+    // as before, so an English UI (or a title with no Arabic overview) is unchanged.
+    if (data.plot && hasArabic(data.plot) && item.plotAr !== data.plot) { item.plotAr = data.plot; out.push('plotAr'); }
+    if (data.plot && !item.plot) { item.plot = data.plot; out.push('plot'); }
     // Stored for later features ("More like this", collections): not shown yet.
     if (data.collection && !item.tmdbCollection) item.tmdbCollection = data.collection;
     if (data.similar && data.similar.length && !item.tmdbSimilar) item.tmdbSimilar = data.similar;
@@ -216,7 +284,8 @@
   }
 
   var ATTRIBUTION = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
-  var api = { Client: Client, keyType: keyType, fill: fill, cacheKey: cacheKey, ATTRIBUTION: ATTRIBUTION, MIN_GAP: MIN_GAP, QUEUE_MAX: QUEUE_MAX,
+  var api = { Client: Client, keyType: keyType, fill: fill, cacheKey: cacheKey, hasArabic: hasArabic, plotFor: plotFor, applySeason: applySeason,
+    ATTRIBUTION: ATTRIBUTION, MIN_GAP: MIN_GAP, QUEUE_MAX: QUEUE_MAX,
     POS_TTL: POS_TTL, NEG_TTL: NEG_TTL, API: API };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.tmdb = api; }

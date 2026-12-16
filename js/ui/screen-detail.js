@@ -102,7 +102,8 @@
       if (item.group && item.group !== item.genre) meta.push(item.group);
       info.appendChild(D.dirAuto(D.h('div', 'detail-meta', meta.join('  ·  ')), meta.join(' ')));
       if (item.unavailable) info.appendChild(D.h('div', 'detail-warn', t('detail.unavailable')));
-      if (item.plot) info.appendChild(D.dirAuto(D.h('div', 'detail-plot', item.plot), item.plot));
+      var plot = ITV.tmdb ? ITV.tmdb.plotFor(item, ITV.i18n.current()) : item.plot;
+      if (plot) info.appendChild(D.dirAuto(D.h('div', 'detail-plot', plot), plot));
       if (item.cast) info.appendChild(D.dirAuto(D.h('div', 'detail-credits', item.cast), item.cast));
       if (item.director) info.appendChild(D.dirAuto(D.h('div', 'detail-credits', item.director), item.director));
       var pct = item.kind === 'movie' ? app.lib.percent(item.id) : 0;
@@ -226,6 +227,22 @@
       for (var i = 0; i < list.length; i++) if (list[i].id === focusId) idx = i;
       eps.setItems(list, idx);
       showSynopsis(list[idx] || null);
+      maybeArabicPlots();
+    }
+    // Arabic episode synopses: ask once the season choice settles (350 ms), so flipping through
+    // seasons on an old TV sends nothing; the answer redraws the focused episode's synopsis only.
+    var arTimer = null;
+    function maybeArabicPlots() {
+      clearTimeout(arTimer);
+      if (!item || item.kind !== 'series' || ITV.i18n.current() !== 'ar' || !seasons[sIdx]) return;
+      var it = item, se = seasons[sIdx], my = reqId;
+      arTimer = setTimeout(function () {
+        arTimer = null;
+        if (it !== item || my !== reqId || seasons[sIdx] !== se) return;
+        app.enrichEpisodes(it, se.season, se.episodes, function (changed) {
+          if (changed && it === item && seasons[sIdx] === se) showSynopsis(eps.current());
+        });
+      }, 350);
     }
     // The focused episode's synopsis, in the middle column between seasons and episodes.
     // No provider synopsis: show the episode's own facts (number, duration, date) instead of
@@ -243,8 +260,9 @@
       if (p) meta.push(t('common.minLeft', { n: Math.max(1, Math.round((p.dur - p.pos) / 60)) }));
       if (app.lib.isWatched(ep.id)) meta.push('✓ ' + t('detail.watched'));
       if (meta.length) synEl.appendChild(D.h('div', 'syn-meta', meta.join('  ·  ')));
-      var plot = ep.plot || t('detail.noPlot');
-      synEl.appendChild(D.dirAuto(D.h('div', 'syn-plot' + (ep.plot ? '' : ' syn-none'), plot), plot));
+      var own = ITV.tmdb ? ITV.tmdb.plotFor(ep, ITV.i18n.current()) : ep.plot;
+      var plot = own || t('detail.noPlot');
+      synEl.appendChild(D.dirAuto(D.h('div', 'syn-plot' + (own ? '' : ' syn-none'), plot), plot));
     }
 
     // Continue Watching on an episode that was not yet loaded: start it once the list is in.
@@ -268,11 +286,16 @@
       else app.toast(t('detail.unavailable'));
     }
 
-    // TMDB (optional, Settings > Library & metadata) runs after the provider's own details, and fills only
-    // what is still empty: the provider always wins.
+    // TMDB (optional, Settings > Library & metadata) runs after the provider's own details and fills
+    // what is still empty; the one exception is an Arabic synopsis, which is shown instead of the
+    // provider's English one in an Arabic UI (the provider text itself is never overwritten).
     function enrich() {
       var my = reqId, it = item;
-      app.enrich(it, function (changed) { if (changed && my === reqId && it === item) renderInfo(); });
+      app.enrich(it, function (changed) {
+        if (my !== reqId || it !== item) return;
+        if (changed) renderInfo();
+        maybeArabicPlots(); // the TMDB id may have just arrived with the series lookup
+      });
     }
 
     // Xtream details load on demand; M3U items already carry everything they have.

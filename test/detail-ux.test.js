@@ -32,7 +32,9 @@ test('episode rows: still or series poster always reserved, watched labelled, se
 test('synopsis follows focus and falls back to episode facts, never an invented plot', function () {
   var detail = read('js/ui/screen-detail.js');
   assert(/onFocus: function \(ep\) \{ showSynopsis\(ep\); \}/.test(detail));
-  assert(detail.indexOf("ep.plot || t('detail.noPlot')") >= 0);
+  // Arabic TMDB synopsis when there is one, else the provider plot, else the honest no-plot line.
+  assert(detail.indexOf('ITV.tmdb.plotFor(ep, ITV.i18n.current())') >= 0);
+  assert(detail.indexOf("own || t('detail.noPlot')") >= 0);
   assert(detail.indexOf('ep.added') >= 0 && detail.indexOf('ep.duration') >= 0);
 });
 
