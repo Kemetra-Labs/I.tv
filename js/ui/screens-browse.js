@@ -12,7 +12,6 @@
   // a backdrop per step and the screen never dips to black between titles on TV hardware.
   // The hidden layer is emptied once the fade is done, so only one full-screen picture is
   // kept rasterised at rest.
-  var FEATURE_EVERY = 9000; // the spotlight moves on after this long without a key (only while it has the focus)
   function Hero(el, app) {
     var self = this;
     this.el = el; this.app = app;
@@ -26,11 +25,13 @@
     this.box = null;
     this.clearTimer = null;
     this.art = new ITV.homeart.Scheduler({
-      // Through the image queue at the focused tier (it is the focused title's picture),
-      // with the backdrop size cap; the scheduler cancels it when focus moves on.
       load: function (url, done) {
-        return D.loadImage(url, ITV.imgqueue.FOCUSED, ITV.imgqueue.BACKDROP_MAX_PX, ITV.imgqueue.BACKDROP_MAX_EDGE,
-          function (ok) { done(ok); });
+        var img = new Image(), settled = false;
+        var finish = function (ok) { if (!settled) { settled = true; done(ok); } };
+        img.onload = function () { if (ITV.visualNoteImage) ITV.visualNoteImage(img.naturalWidth, img.naturalHeight); finish(true); };
+        img.onerror = function () { finish(false); };
+        img.src = url;
+        if (img.complete) finish(!!img.naturalWidth); // already decoded (browser cache)
       },
       onCommit: function (url) { self.swapBg(url); }
     });
@@ -66,7 +67,7 @@
   Hero.prototype.show = function (item, note) {
     var app = this.app;
     if (this.box) { this.el.removeChild(this.box); this.box = null; }
-    if (this.logo) { D.release(this.logo); this.el.removeChild(this.logo); this.logo = null; }
+    if (this.logo) { this.el.removeChild(this.logo); this.logo = null; }
     if (!item) { this.setBg(''); return; }
     this.setBg(ITV.homeart.artFor(item));
     var box = this.box = D.h('div', 'hero-text');
@@ -100,7 +101,7 @@
       if (line.firstChild) box.appendChild(line);
     } else {
       if (item.unavailable) meta.push(t('detail.unavailable'));
-      if (meta.length) box.appendChild(D.dirAuto(D.h('div', 'hero-meta', meta.join('  \u00B7  ')), meta.join(' ')));
+      if (meta.length) box.appendChild(D.metaLine('hero-meta', meta));
     }
     var heroPlot = ITV.tmdb ? ITV.tmdb.plotFor(item, ITV.i18n.current()) : item.plot;
     if (heroPlot) box.appendChild(D.dirAuto(D.h('div', 'hero-plot', heroPlot), heroPlot));
@@ -109,7 +110,7 @@
     if (item.kind === 'live') {
       this.logo = D.h('div', 'hero-logo');
       // A programme card (Sports Center, Sports on now) shows its channel's logo / initials.
-      this.logo.appendChild(D.art(item.logo, (item._ch || item).title, 'art-logo', { priority: ITV.imgqueue.FOCUSED }));
+      this.logo.appendChild(D.art(item.logo, (item._ch || item).title, 'art-logo'));
       this.el.appendChild(this.logo);
     }
     return box;
@@ -192,10 +193,9 @@
     var hintsHero = D.hints([['ok', t('player.hintChoose')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['green', t('hint.search')]]);
     hintsHero.className += ' hidden';
     el.appendChild(hintsHero);
-    var rot = new ITV.featured.Rotator({ every: FEATURE_EVERY,
-      // Only on screen, with the spotlight focused, Reduce motion off, no dialog, the rail closed and the TV app visible.
-      canRun: function () { return zone === 'hero' && feat.length > 1 && !(app.reducedMotion && app.reducedMotion()) && !/hidden/.test(el.className) && !UI.modalOpen() && app.zone !== 'rail' && !(typeof document !== 'undefined' && document.hidden); },
-      onTick: function () { fIdx = (fIdx + 1) % feat.length; showFeature(true); } });
+    // No idle rotation: while the spotlight has the focus its title and its chosen button stay
+    // put (a surface must not move under the viewer's hand). The next title is one forward
+    // press past the last action, by hand only.
     function featureActions(entry) {
       var it = entry.item, L = app.lib, list = [], exact = entry.why === 'continue';
       var target = it.kind === 'movie' ? (exact ? it : app.versionFor(it)) : it;
@@ -232,7 +232,7 @@
       var keep = heroBtns ? heroBtns.i : 0;
       heroBtns = new UI.Buttons(actionsEl);
       heroBtns.set(featureActions(entry));
-      heroBtns.i = fade ? 0 : Math.min(keep, heroBtns.list.length - 1);
+      heroBtns.i = Math.min(keep, heroBtns.list.length - 1); // never reset the chosen button under the focus
       heroBtns.setFocused(zone === 'hero');
     }
     function setZone(z) {
@@ -241,8 +241,8 @@
       hintsEl.className = 'hints' + (zone === 'hero' ? ' hidden' : '');
       hintsHero.className = 'hints' + (zone === 'hero' ? '' : ' hidden');
       rows.setFocused(zone === 'rows' && s.focusedIn);
-      if (zone === 'hero') { showFeature(false); rot.start(); }
-      else { rot.stop(); hero.show(rows.current(), rows.rows[rows.r] && rows.rows[rows.r].heroNote ? rows.rows[rows.r].heroNote(rows.current()) : null); syncHints(rows.rows[rows.r]); }
+      if (zone === 'hero') { showFeature(false); }
+      else { hero.show(rows.current(), rows.rows[rows.r] && rows.rows[rows.r].heroNote ? rows.rows[rows.r].heroNote(rows.current()) : null); syncHints(rows.rows[rows.r]); }
     }
     var rows = new UI.Rows(rowsEl, {
       lib: app.lib,
@@ -258,7 +258,7 @@
         // A new visit starts on the rows; Back returns to where the viewer was.
         setZone(isBack ? zone : 'rows');
       },
-      leave: function () { rot.stop(); hero.leave(); },
+      leave: function () { hero.leave(); },
       // The spotlight's titles (read by the browser checks; ids only).
       featuredIds: function () { return feat.map(function (f) { return f.item.id; }); },
       zone: function () { return zone; },
@@ -286,7 +286,6 @@
       },
       dataChanged: function () { if (!el.className.match(/hidden/)) this.build(true); },
       key: function (k) {
-        rot.poke(); // any key pauses the rotation for a full period
         if (zone === 'hero') {
           var cur = feat[fIdx] && feat[fIdx].item;
           if (k === 'DOWN') { if (!rows.isEmpty()) setZone('rows'); return true; }
@@ -310,7 +309,7 @@
         return rows.key(k);
       },
       focus: function () { s.focusedIn = true; setZone(zone); },
-      blur: function () { s.focusedIn = false; rows.setFocused(false); if (heroBtns) heroBtns.setFocused(false); rot.stop(); },
+      blur: function () { s.focusedIn = false; rows.setFocused(false); if (heroBtns) heroBtns.setFocused(false); },
       click: function (tg) {
         for (var n = tg; n && n !== el; n = n.parentNode) {
           if (/\bhero-actions\b/.test(n.className || '') && heroBtns) {
@@ -362,7 +361,7 @@
     });
   }
   function newCollection(app, then) {
-    if (app.lib.collections().length >= ITV.library.COLLECTIONS_MAX) { app.toast(t('coll.max', { n: ITV.library.COLLECTIONS_MAX })); return; }
+    if (app.lib.collections().length >= ITV.library.COLLECTIONS_MAX) { app.toast(ITV.i18n.plural('coll.max', ITV.library.COLLECTIONS_MAX)); return; }
     UI.prompt({ title: t('coll.name'), maxLen: ITV.library.COLLECTION_NAME_MAX, onDone: function (name) {
       var c = app.lib.createCollection(name);
       if (c && then) then(c);
@@ -376,7 +375,7 @@
     var toggle = function (c) {
       var name = c.name;
       if (L.toggleInCollection(c.id, item.id)) app.toast(t('coll.added', { c: name }));
-      else if (L.inCollection(c.id, item.id) || c.ids.length >= ITV.library.COLLECTION_ITEMS_MAX) app.toast(t('coll.full', { n: ITV.library.COLLECTION_ITEMS_MAX }));
+      else if (L.inCollection(c.id, item.id) || c.ids.length >= ITV.library.COLLECTION_ITEMS_MAX) app.toast(ITV.i18n.plural('coll.full', ITV.library.COLLECTION_ITEMS_MAX));
       else app.toast(t('coll.removed', { c: name }));
       app.refreshScreens();
       if (done) done();
@@ -726,7 +725,7 @@
         render: function (it) {
           var c = D.h('div', 'card card-chip' + (it._chip === (params.sport || '') && params.sport ? ' chip-on' : ''));
           c.appendChild(D.dirAuto(D.h('div', 'chip-name', it.title), it.title));
-          if (it._n) c.appendChild(D.h('div', 'chip-kind', t('sports.progs', { n: it._n })));
+          if (it._n) c.appendChild(D.h('div', 'chip-kind', t('sports.progs', { n: ITV.i18n.formatCount(it._n) })));
           return c;
         },
         heroNote: function () { return t('sports.chipNote'); },
@@ -854,7 +853,7 @@
         if (at >= 0) grid.i = at;
         grid.setItems(items, true);
       } else grid.setItems(items);
-      var parts = []; if (query) parts.push(t('search.categoryQuery', { q: query })); parts.push(t('common.items', { n: items.length }), t('common.sort', { s: t('sort.' + sort) }));
+      var parts = []; if (query) parts.push(t('search.categoryQuery', { q: query })); parts.push(ITV.i18n.plural('common.items', items.length), t('common.sort', { s: t('sort.' + sort) }));
       var fl = FILTERS.filter(function (k) { return filt[k]; }).map(function (k) { return filterValue(k, filt[k]); });
       if (fl.length) parts.push(t('filter.active', { f: fl.join(', ') }));
       sub.textContent = (g ? g.name + '  ·  ' : '') + parts.join('  ·  ');

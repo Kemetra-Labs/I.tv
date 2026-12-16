@@ -1,7 +1,7 @@
 /* DOM helpers and content cards. All text goes through textContent: provider metadata is never parsed as HTML. */
 (function (root) {
   'use strict';
-  var ITV = root.ITV, U = ITV.util, IQ = ITV.imgqueue;
+  var ITV = root.ITV, U = ITV.util;
 
   function h(tag, cls, text) {
     var e = document.createElement(tag);
@@ -15,17 +15,23 @@
   // An isolated run inside a line of the UI's direction: provider text (dir auto) or numbers / times (dir ltr),
   // so brackets and digits around it keep their place in Arabic lines (CSS .iso: unicode-bidi isolate).
   function iso(text, dir) { var e = h('span', 'iso', text); e.setAttribute('dir', dir || 'auto'); return e; }
+  // A meta line (year · genre · rating · duration): the line itself keeps the UI's direction and
+  // reading order, and each part is an isolated run, so a Latin provider genre and an Arabic one
+  // sit in the same places instead of the whole line flipping with the first strong character
+  // (dir=auto on the joined string did that). Empty parts are skipped.
+  function metaLine(cls, parts) {
+    var el = h('div', cls), first = true;
+    (parts || []).forEach(function (p) {
+      if (p == null || p === '') return;
+      if (!first) el.appendChild(document.createTextNode('  \u00b7  '));
+      el.appendChild(iso(String(p)));
+      first = false;
+    });
+    return el;
+  }
 
   // Remember artwork that failed so we do not request it again (bounded).
   var badImg = new U.LRU(800);
-  // Remember artwork refused as absurdly large for its slot (url -> {px, edge}), so a
-  // raw provider cover_big is decoded at most once per session, not once per card. The same
-  // URL may still serve a bigger slot (backdrop) whose cap it fits.
-  var bigImg = new U.LRU(400);
-  // One queue for every picture in the app (js/core/imgqueue.js): focused / visible first,
-  // then next, then off-screen, at most MAX_CONCURRENT decodes in flight.
-  var imgQ = new IQ.Queue({ max: IQ.MAX_CONCURRENT });
-  var MAX_DATA_URL = 1500000; // an inline logo larger than ~1 MB is not a logo; refuse it
   var PALETTE = ['#3b2a4f', '#24384f', '#4a2b2b', '#2b4a3b', '#4a412b', '#2b3f4a', '#432b4a', '#2f2f46'];
 
   function initials(title) {
@@ -35,108 +41,34 @@
     return ((words[0] || '?').charAt(0) + w2).toUpperCase();
   }
 
-  /*
-   * Load one picture through the priority queue. done(ok, img) fires once; the returned
-   * cancel() drops a waiting job before it starts or aborts a running one and frees its
-   * slot at once. A picture decoded larger than the slot cap (maxPx / maxEdge) answers
-   * ok=false and is remembered, so it is never decoded again for a slot it cannot serve.
-   */
-  function loadImage(url, priority, maxPx, maxEdge, done) {
-    url = U.safeUrl(url);
-    var noop = function () {};
-    noop.setPriority = function () { return false; };
-    if (!url || badImg.get(url) || (url.indexOf('data:') === 0 && url.length > MAX_DATA_URL)) {
-      if (url) badImg.set(url, 1);
-      done(false, null);
-      return noop;
-    }
-    var known = bigImg.get(url);
-    if (known && (known.px > maxPx || known.edge > maxEdge)) { done(false, null); return noop; }
-    var img = new Image(), settled = false;
-    var job = imgQ.enqueue(priority, function (finish) {
-      var end = function (ok) {
-        if (settled) return;
-        settled = true;
-        finish();
-        done(ok, ok ? img : null);
-      };
-      img.onload = function () {
-        var px = (img.naturalWidth || 0) * (img.naturalHeight || 0);
-        if (IQ.tooBig(img.naturalWidth, img.naturalHeight, maxPx, maxEdge)) {
-          if (px) bigImg.set(url, { px: px, edge: Math.max(img.naturalWidth, img.naturalHeight) });
-          img.src = 'data:,'; // drop the oversize raster; the placeholder stays
-          end(false);
-          return;
-        }
-        end(true);
-      };
-      img.onerror = function () { badImg.set(url, 1); end(false); };
-      img.src = url;
-      // Already decoded (browser cache): answer now instead of holding the slot a frame.
-      if (img.complete && img.naturalWidth) img.onload();
-      else if (img.complete) img.onerror();
-      return function () { // cancelled while running: abort the download, free the slot
-        settled = true;
-        img.onload = img.onerror = null;
-        if (!img.complete) img.src = 'data:,';
-      };
-    });
-    var cancel = function () { job.cancel(); };
-    cancel.setPriority = function (p) { return job.setPriority(p); };
-    return cancel;
-  }
-
   // Artwork with a graceful placeholder: colored tile with initials until (or unless) the image loads.
-  // opts: {priority: imgqueue tier (default NEXT), backdrop: use the backdrop size cap}
-  function art(url, title, cls, opts) {
-    opts = opts || {};
+  function art(url, title, cls) {
     var box = h('div', 'art ' + (cls || ''));
     box.style.backgroundColor = PALETTE[parseInt(U.hash(title || '').slice(0, 2), 16) % PALETTE.length];
     var ph = h('div', 'art-ph', initials(title));
     box.appendChild(ph);
     url = U.safeUrl(url);
-    if (url) {
-      var answered = false;
-      box._job = loadImage(url, opts.priority == null ? IQ.NEXT : opts.priority,
-        opts.backdrop ? IQ.BACKDROP_MAX_PX : IQ.SLOT_MAX_PX,
-        opts.backdrop ? IQ.BACKDROP_MAX_EDGE : IQ.SLOT_MAX_EDGE,
-        function (ok, img) {
-          answered = true;
-          box._job = null;
-          if (!ok || !img) return;
-          img.className = 'art-img';
-          if (img.parentNode !== box) box.appendChild(img);
-          ph.style.display = 'none';
-          box._img = img;
-        });
-      // loadImage may have answered synchronously (cache / known-bad): nothing to cancel.
-      if (answered) box._job = null;
+    if (url && !badImg.get(url)) {
+      var img = new Image(), noted = false;
+      img.className = 'art-img';
+      var note = function () { if (!noted && ITV.visualNoteImage) { noted = true; ITV.visualNoteImage(img.naturalWidth, img.naturalHeight); } };
+      img.onload = function () { if (img.parentNode !== box) box.appendChild(img); ph.style.display = 'none'; note(); };
+      img.onerror = function () { badImg.set(url, 1); };
+      img.src = url;
+      // Already decoded (browser cache): show it now instead of flashing the placeholder for a frame.
+      if (img.complete && img.naturalWidth) { box.appendChild(img); ph.style.display = 'none'; note(); }
+      box._img = img;
     }
     return box;
   }
 
-  // Re-tier every waiting picture under el (focus moved): running loads are untouched.
-  function setArtPriority(el, priority) {
-    if (!el) return;
-    if (el._job) el._job.setPriority(priority);
-    var arts = el.getElementsByClassName ? el.getElementsByClassName('art') : [];
-    for (var i = 0; i < arts.length; i++) if (arts[i]._job) arts[i]._job.setPriority(priority);
-  }
-
   // Stop artwork downloads for cards scrolled out of view, so the posters you stop on load first.
-  // Waiting jobs are dropped before they start; running ones are aborted and free their slot.
   function release(el) {
-    if (!el) return;
     var arts = el.getElementsByClassName ? el.getElementsByClassName('art') : [];
-    var list = [];
-    if (el._job || el._img) list.push(el);
-    for (var i = 0; i < arts.length; i++) list.push(arts[i]);
-    for (var j = 0; j < list.length; j++) {
-      var box = list[j];
-      if (box._job) { var c = box._job; box._job = null; c(); }
-      var img = box._img;
+    for (var i = 0; i < arts.length; i++) {
+      var img = arts[i]._img;
       if (!img) continue;
-      box._img = null;
+      arts[i]._img = null;
       img.onload = img.onerror = null;
       if (!img.complete) img.src = 'data:,';
     }
@@ -160,7 +92,7 @@
   }
 
   /*
-   * card(item, {wide, lib, subtitle, progress, priority})
+   * card(item, {wide, lib, subtitle, progress})
    * wide: 16:9 landscape (channels, continue watching); otherwise 2:3 poster.
    * progress: a ratio to show, or null/undefined to read the title's own from lib
    * (lib.posterPercent: film, episode, or a series' latest started episode), so every
@@ -174,7 +106,7 @@
     var src = o.wide && item.kind !== 'live' && item.backdrop ? item.backdrop : item.logo || item._fallbackLogo || item.backdrop;
     if (item.kind !== 'live') src = U.artUrl(src, src === item.backdrop || o.wide ? 'w780' : 'w342');
     var name = title(item);
-    var a = art(src, name, item.kind === 'live' ? 'art-logo' : '', { priority: o.priority });
+    var a = art(src, name, item.kind === 'live' ? 'art-logo' : '');
     // Wide channel tiles without a logo show the channel's name (the number already has its badge).
     if (item.kind === 'live' && o.wide && a.firstChild) { a.firstChild.textContent = item.title; a.firstChild.className += ' art-ph-name'; dirAuto(a.firstChild); }
     el.appendChild(a);
@@ -216,5 +148,5 @@
     return box;
   }
 
-  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, hints: hints, initials: initials, release: release, loadImage: loadImage, setArtPriority: setArtPriority, imgQueue: imgQ };
+  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, metaLine: metaLine, hints: hints, initials: initials, release: release };
 })(this);
