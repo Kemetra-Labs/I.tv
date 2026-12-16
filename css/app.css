@@ -15,7 +15,9 @@
  *   Focus (one treatment everywhere): a 4 px white ring. Tiles (cards, buttons, keys, chips) also grow
  *     (scale 1.06, transform only); list rows use an inset ring and the focus fill (no scale, so a ring is
  *     never clipped by the list). Selected-but-not-focused rows keep a brand marker on the leading edge.
- *   Motion: transform and opacity only, 150-350 ms; no animation on lists.
+ *   Motion: transform and opacity only, 150-350 ms; no animation on lists. One named
+ *     exception: the poster-door shared-element flight (420 ms forward, 360 ms back,
+ *     js/core/posterdoor.js), the creative council's signature transition.
  *   Safe edges (overscan): text and controls stay at least 40 px from the top and 44 px from the
  *     bottom of the 1080 frame; backgrounds, video and scrims still bleed to the edge. The guide's
  *     picture-in-picture window is picture, not text, and keeps its tighter corner.
@@ -1341,3 +1343,78 @@ html .osd-pause-times[dir=auto] { text-align: center; }
 .theme-contrast .cal-swatch-hex, .theme-contrast .cal-section-title { color: #fff; }
 .theme-contrast .cal-frame { border-color: #ffd400; }
 .theme-contrast .cal-frame-label { color: #fff; }
+
+/* ---------- "the poster opens the door" (js/core/posterdoor.js, js/ui/poster-door.js) ----------
+   One overlay carrying the focused card's already-decoded picture flies from the card to
+   the detail poster (film) or full-screen backdrop (series) while the rows underneath fade
+   and withdraw and the detail content rises in a short stagger; Back reverses it. Modern
+   tier only (the compatibility tier, Reduce motion and High contrast never start it, and
+   Reduce motion would remove these transitions anyway). Transform and opacity only, no
+   new colour, size or radius: raised surface, 14 px card radius, the one 4 px white ring. */
+.poster-door { position: absolute; z-index: 7; overflow: hidden; border-radius: 14px;
+  background: #1d2028; box-shadow: 0 0 0 4px #fff; pointer-events: none;
+  -webkit-transform-origin: 0 0; transform-origin: 0 0; will-change: transform, opacity; }
+.poster-door-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  background-size: cover; background-position: center;
+  -webkit-transform-origin: 0 0; transform-origin: 0 0; will-change: transform; }
+.screen.door-under { z-index: 1; pointer-events: none; opacity: 1;
+  -webkit-transition: opacity .42s ease, -webkit-transform .42s ease;
+  transition: opacity .42s ease, transform .42s ease; }
+.screen.door-under.door-under-out { opacity: 0;
+  -webkit-transform: translateY(18px); transform: translateY(18px); }
+.scr-detail.door-entering { z-index: 2; background: transparent; }
+.scr-detail.door-leaving { background: transparent; }
+/* The overlay is the poster while it flies; the page's own poster appears as it lands. */
+.scr-detail.door-entering .detail-poster, .scr-detail.door-leaving .detail-poster { opacity: 0; }
+.screen.door-over { z-index: 3; pointer-events: none; }
+.screen.door-returning { opacity: .35;
+  -webkit-transform: translateY(14px); transform: translateY(14px);
+  -webkit-transition: opacity .36s ease, -webkit-transform .36s ease;
+  transition: opacity .36s ease, transform .36s ease; }
+.screen.door-returning.door-returned { opacity: 1;
+  -webkit-transform: none; transform: none; }
+.scr-detail.door-entering .detail-bg, .scr-detail.door-entering .detail-shade {
+  -webkit-transition: opacity .42s ease; transition: opacity .42s ease; }
+.scr-detail.door-leaving .detail-bg, .scr-detail.door-leaving .detail-shade {
+  -webkit-transition: opacity .36s ease; transition: opacity .36s ease; }
+.scr-detail.door-entering:not(.door-in) .detail-bg, .scr-detail.door-leaving.door-out .detail-bg { opacity: 0; }
+.scr-detail.door-entering:not(.door-in) .detail-shade, .scr-detail.door-leaving.door-out .detail-shade { opacity: 0; }
+.scr-detail.door-entering.door-in .detail-bg { opacity: .6; }
+.scr-detail.is-series.door-entering.door-in .detail-bg { opacity: .38; }
+.scr-detail.cinema.door-entering.door-in .detail-bg { opacity: .95; }
+.scr-detail.door-entering .detail-head, .scr-detail.door-entering .detail-buttons,
+.scr-detail.door-entering .detail-seasons, .scr-detail.door-entering .detail-synopsis,
+.scr-detail.door-entering .detail-episodes, .scr-detail.door-entering .hints,
+.scr-detail.door-leaving .detail-head, .scr-detail.door-leaving .detail-buttons,
+.scr-detail.door-leaving .detail-seasons, .scr-detail.door-leaving .detail-synopsis,
+.scr-detail.door-leaving .detail-episodes, .scr-detail.door-leaving .hints {
+  -webkit-transition: opacity .34s ease, -webkit-transform .34s ease;
+  transition: opacity .34s ease, transform .34s ease; }
+.scr-detail.door-entering .detail-buttons, .scr-detail.door-leaving .detail-buttons {
+  -webkit-transition-delay: .04s; transition-delay: .04s; }
+.scr-detail.door-entering .detail-seasons, .scr-detail.door-entering .detail-synopsis,
+.scr-detail.door-entering .detail-episodes, .scr-detail.door-leaving .detail-seasons,
+.scr-detail.door-leaving .detail-synopsis, .scr-detail.door-leaving .detail-episodes {
+  -webkit-transition-delay: .08s; transition-delay: .08s; }
+.scr-detail.door-entering:not(.door-in) .detail-head,
+.scr-detail.door-entering:not(.door-in) .detail-buttons,
+.scr-detail.door-entering:not(.door-in) .detail-seasons,
+.scr-detail.door-entering:not(.door-in) .detail-synopsis,
+.scr-detail.door-entering:not(.door-in) .detail-episodes,
+.scr-detail.door-entering:not(.door-in) .hints,
+.scr-detail.door-leaving.door-out .detail-head,
+.scr-detail.door-leaving.door-out .detail-buttons,
+.scr-detail.door-leaving.door-out .detail-seasons,
+.scr-detail.door-leaving.door-out .detail-synopsis,
+.scr-detail.door-leaving.door-out .detail-episodes,
+.scr-detail.door-leaving.door-out .hints { opacity: 0;
+  -webkit-transform: translateY(24px); transform: translateY(24px); }
+.scr-detail.door-entering.door-in .detail-head, .scr-detail.door-entering.door-in .detail-buttons,
+.scr-detail.door-entering.door-in .detail-seasons, .scr-detail.door-entering.door-in .detail-episodes {
+  opacity: 1; -webkit-transform: none; transform: none; }
+.scr-detail.door-entering.door-in .detail-synopsis { opacity: 1;
+  -webkit-transform: none; transform: none; }
+.scr-detail.cinema.door-entering.door-in .detail-synopsis { opacity: .65; }
+.scr-detail.door-entering.door-in .hints { opacity: 1;
+  -webkit-transform: none; transform: none; }
+.scr-detail.cinema.door-entering.door-in .hints { opacity: .38; }
