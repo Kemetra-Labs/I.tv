@@ -55,7 +55,7 @@ const check = (n, ok, info) => { results[n] = !!ok; if (!ok) console.log('FAIL',
     await launch(p, SRC, {});
     p.on('request', r => { if (/\.jpg/.test(r.url())) jpgAt.push({ url: r.url().replace(BASE, ''), t: Date.now() }); });
     await p.waitForTimeout(150);
-    const st = await ev(p, () => { const e = document.getElementById('intro'); if (!e) return null; const l = getComputedStyle(e.querySelector('.intro-logo')); return { cls: e.className, logo: l.animationName, logoOp: l.opacity, sweep: getComputedStyle(e.querySelector('.intro-sweep')).animationName, z: getComputedStyle(e).zIndex, body: document.body.className, heroBg: getComputedStyle(ITV.app.screens.home.el.querySelector('.hero-bg')).backgroundImage }; });
+    const st = await ev(p, () => { const e = document.getElementById('intro'); if (!e) return null; const l = getComputedStyle(e.querySelector('.intro-logo')); return { cls: e.className, logo: l.animationName, logoOp: l.opacity, sweep: getComputedStyle(e.querySelector('.intro-sweep')).animationName, z: getComputedStyle(e).zIndex, body: document.body.className, heroBg: getComputedStyle(ITV.app.screens.home.el.querySelector('.hero-bg-on')).backgroundImage }; });
     // The logo is still and visible (as on the webOS splash); only the light sweeps.
     check('introShows', st && st.cls === 'intro play' && st.logo === 'none' && st.logoOp === '1' && st.sweep === 'introSweep' && +st.z >= 95, st);
     // BR-PERF-2: no brand backdrop JPEG under the intro.
@@ -95,11 +95,11 @@ const check = (n, ok, info) => { results[n] = !!ok; if (!ok) console.log('FAIL',
     await shot(p, '03-rail');
     await press(p, lang === 'ar' ? 'LEFT' : 'RIGHT');
     // Home spotlight without artwork: the brand backdrop, not a flat panel.
-    const hero = await ev(p, () => { const bg = ITV.app.screens.home.el.querySelector('.hero-bg'); return { cls: bg.className, img: getComputedStyle(bg).backgroundImage }; });
+    const hero = await ev(p, () => { const bg = ITV.app.screens.home.el.querySelector('.hero-bg-on'); return { cls: bg.className, img: getComputedStyle(bg).backgroundImage }; });
     check('heroBrandBackdrop', /brand-bg/.test(hero.cls) && (lang === 'ar' ? /bg-brand-rtl\.jpg/ : /bg-brand\.jpg/).test(hero.img), hero);
     // Arabic: the mirrored backdrop from the left edge (its glow and glyph on the free left side).
     if (lang === 'ar') {
-      const pos = await ev(p, () => { const bg = ITV.app.screens.home.el.querySelector('.hero-bg'), r = bg.getBoundingClientRect(); return { pos: getComputedStyle(bg).backgroundPosition, left: r.left }; });
+      const pos = await ev(p, () => { const bg = ITV.app.screens.home.el.querySelector('.hero-bg-on'), r = bg.getBoundingClientRect(); return { pos: getComputedStyle(bg).backgroundPosition, left: r.left }; });
       check('rtlBackdropMirrored', pos.left === 0 && /^0(%|px) 0(%|px)$/.test(pos.pos), pos);
     }
     results.contrastHero = await contrast(p, ['.scr-home .hero-title', '.scr-home .hero-meta', '.scr-home .hero-kind']);
@@ -228,7 +228,7 @@ const check = (n, ok, info) => { results[n] = !!ok; if (!ok) console.log('FAIL',
     // High contrast: no decorative backgrounds.
     await ev(p, () => { ITV.app.lib.setPref('theme', 'contrast'); ITV.app.applyTheme(); ITV.app.go('settings', { section: 'about' }); });
     await p.waitForTimeout(300);
-    const hc = await ev(p, () => ({ before: getComputedStyle(document.querySelector('.scr-settings'), ':before').display, hero: getComputedStyle(ITV.app.screens.home.el.querySelector('.hero-bg')).backgroundImage }));
+    const hc = await ev(p, () => ({ before: getComputedStyle(document.querySelector('.scr-settings'), ':before').display, hero: getComputedStyle(ITV.app.screens.home.el.querySelector('.hero-bg-on')).backgroundImage }));
     check('contrastNoDecor', hc.before === 'none' && (hc.hero === 'none' || !/bg-brand/.test(hc.hero)), hc);
     await p.close();
   }

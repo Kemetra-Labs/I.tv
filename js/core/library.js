@@ -22,6 +22,11 @@
     // Off by default: Home is the first screen, and a stream there spends the subscription's
     // one connection (with sound) before the viewer asked for anything.
     homeLiveBg: false,
+    // Home artwork background (js/core/homeart.js): the focused title's backdrop behind the
+    // whole Home screen, dimmed. On by default (it reuses the hero's picture, no extra
+    // download); Settings > Display can turn it off if browsing feels slow on an old TV.
+    // Old saved data has no key and reads as on.
+    homeAmbientBg: true,
     textSize: 'normal', saverMin: 10, stillHours: 4, tipsSeen: false,
     // EXPERIMENTAL voice search (Settings > Experimental): off by default, and the Search voice key
     // appears only where the engine offers speech recognition (js/core/voice.js).
