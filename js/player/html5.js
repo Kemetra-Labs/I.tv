@@ -10,22 +10,23 @@
   function Html5Adapter(video) {
     this.v = video;
     this.onEvent = function () {};
+    this.session = null; // engine session of the current load, echoed with every event
     this.extTrack = null;
     this.early4 = 0; this.early4Url = '';
     var self = this;
-    function fwd(type) { return function () { self.onEvent(type); }; }
-    video.addEventListener('playing', function () { self.early4 = 0; self.onEvent('playing'); });
+    function fwd(type) { return function () { self.onEvent(type, null, self.session); }; }
+    video.addEventListener('playing', function () { self.early4 = 0; self.onEvent('playing', null, self.session); });
     video.addEventListener('waiting', fwd('waiting'));
     video.addEventListener('stalled', fwd('waiting'));
     video.addEventListener('pause', fwd('paused'));
     video.addEventListener('ended', fwd('ended'));
     // timeupdate also catches subtitle cues that arrived since the last check (see _checkCues).
-    video.addEventListener('timeupdate', function () { self._checkCues(); self.onEvent('time'); });
+    video.addEventListener('timeupdate', function () { self._checkCues(); self.onEvent('time', null, self.session); });
     video.addEventListener('loadedmetadata', function () {
       if (self.startAt > 0 && isFinite(video.duration)) { try { video.currentTime = self.startAt; } catch (e) { /* ignore */ } }
       self.startAt = 0;
-      self.onEvent('ready');
-      self.onEvent('tracks');
+      self.onEvent('ready', null, self.session);
+      self.onEvent('tracks', null, self.session);
     });
     video.addEventListener('error', function () {
       if (!video.getAttribute('src') || video.getAttribute('src') !== self.url) return; // our own reset or an old source
@@ -40,7 +41,7 @@
       self.early4Url = self.url;
       // Raw detail for diagnostics: MediaError code and the element's readyState / networkState.
       self.onEvent('error', { cls: c === 3 || (c === 4 && (!early4 || self.early4 > 2)) ? 'unsupported' : 'network',
-        detail: { mediaError: c, readyState: video.readyState, networkState: video.networkState } });
+        detail: { mediaError: c, readyState: video.readyState, networkState: video.networkState } }, self.session);
     });
     if (video.audioTracks && video.audioTracks.addEventListener) {
       video.audioTracks.addEventListener('addtrack', fwd('tracks'));
@@ -59,8 +60,9 @@
     this.styleEl = null;
   }
 
-  Html5Adapter.prototype.load = function (url, startSec) {
-    this.stop();
+  Html5Adapter.prototype.load = function (url, startSec, session) {
+    this.stop(); // events from the old source still carry its session and are dropped by the engine
+    this.session = session == null ? null : session;
     this.startAt = startSec || 0;
     this.url = url;
     this.v.src = url;
@@ -72,6 +74,7 @@
   Html5Adapter.prototype.seek = function (sec) { try { this.v.currentTime = sec; } catch (e) { /* not seekable */ } };
   Html5Adapter.prototype.stop = function () {
     var v = this.v;
+    this.session = null; // late events after a stop belong to no load
     try { v.pause(); } catch (e) { /* ignore */ }
     if (this.extTrack && this.extTrack.parentNode) this.extTrack.parentNode.removeChild(this.extTrack);
     this.extTrack = null;
