@@ -298,7 +298,6 @@
     var h = app.hidden();
     return list.filter(function (it) { return !app.isBlocked(it, h); });
   }
-  function progressFn(app) { return function (it) { return app.lib.percent(it.id); }; }
   // Lists of movies and series show one card per group of versions.
   function shown(app, list) { return app.collapse(visible(app, list)); }
   // The first n visible titles of a long list, one per group of versions (stops early).
@@ -483,7 +482,7 @@
     var C = app.catalog, L = app.lib, rows = [];
     var sub = function (it) { return app.subtitleFor(it); };
     var cw = unblocked(app, app.continueItems());
-    rows.push({ id: 'continue', title: t('row.continue'), type: 'wide', items: cw, progress: progressFn(app), sub: sub,
+    rows.push({ id: 'continue', title: t('row.continue'), type: 'wide', items: cw, sub: sub,
       onSelect: function (it) { app.openItem(it, { direct: true, askResume: true }); } });
     var P = app.personal();
     upNextRow(app, P, rows);
@@ -585,7 +584,7 @@
       });
       hist = unblocked(app, hist);
       return [
-        { id: 'continue', title: t('row.continue'), type: 'wide', items: unblocked(app, app.continueItems()), progress: progressFn(app), sub: function (it) { return app.subtitleFor(it); },
+        { id: 'continue', title: t('row.continue'), type: 'wide', items: unblocked(app, app.continueItems()), sub: function (it) { return app.subtitleFor(it); },
           onSelect: function (it) { app.openItem(it, { direct: true, askResume: true }); } },
         { id: 'watchlist', title: t('row.watchlist'), type: 'poster', exact: true, items: unblocked(app, byIds(app, L.watchlistIds())) }
       ].concat(collectionRows(app), [
@@ -758,7 +757,7 @@
       empty: function () { return t('empty.noSource'); }
     });
     var grid = new UI.Grid(gridWrap, {
-      cols: 5, cellW: 254, cellH: 468, lib: app.lib, progress: function (it) { return app.lib.percent(it.id); },
+      cols: 5, cellW: 254, cellH: 468, lib: app.lib,
       // Filtered by resolution or language, each card is the version that matched: it opens as shown.
       onSelect: function (it) { app.openItem(it, filt.res || filt.lang ? { exact: true } : null); }
     });

@@ -38,7 +38,8 @@
     this.rowEls = {};
   }
 
-  // rows: [{id, title, items, type:'poster'|'wide', sub(item), progress(item), onSelect(item, i), onKey(k, item, i), focusId}]
+  // rows: [{id, title, items, type:'poster'|'wide', sub(item), progress(item) (optional override; cards read
+  // their own progress from lib by default), onSelect(item, i), onKey(k, item, i), focusId}]
   Rows.prototype.setRows = function (rows, keepFocus) {
     var prevId = this.rows[this.r] && this.rows[this.r].id, prevC = {}, prevR = this.r, found = false;
     // Round 11: a background update keeps focus on the same title (by id) when its row still has it.
@@ -112,7 +113,7 @@
     for (var c = lo; c <= hi; c++) {
       if (!re.cards[c]) {
         var item = row.items[c];
-        var card = row.render ? row.render(item, c) : D.card(item, { wide: type === 'wide', lib: this.o.lib, subtitle: row.sub ? row.sub(item) : '', progress: row.progress ? row.progress(item) : 0 });
+        var card = row.render ? row.render(item, c) : D.card(item, { wide: type === 'wide', lib: this.o.lib, subtitle: row.sub ? row.sub(item) : '', progress: row.progress ? row.progress(item) : null });
         card.style[side] = (c * pitch) + 'px';
         card.setAttribute('data-c', c);
         re.cards[c] = card;
@@ -203,7 +204,7 @@
     for (var i = lo; i <= hi; i++) {
       if (!this.cells[i]) {
         var it = this.items[i];
-        var c = this.o.render ? this.o.render(it, i) : D.card(it, { lib: this.o.lib, wide: this.o.wide, progress: this.o.progress ? this.o.progress(it) : 0, subtitle: this.o.sub ? this.o.sub(it) : '' });
+        var c = this.o.render ? this.o.render(it, i) : D.card(it, { lib: this.o.lib, wide: this.o.wide, progress: this.o.progress ? this.o.progress(it) : null, subtitle: this.o.sub ? this.o.sub(it) : '' });
         c.style[side] = ((i % this.cols) * this.cellW) + 'px';
         c.style.top = (Math.floor(i / this.cols) * this.cellH) + 'px';
         c.setAttribute('data-i', i);

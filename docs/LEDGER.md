@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-16: progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-16: poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
@@ -112,6 +112,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Library | Stable ids, dedup with backup URLs, topics, search, sort | IMPLEMENTED AND VERIFIED (unit) | test/catalog.test.js |
 | Library | Favorites, watchlist, history, hidden categories, Hide adult (categories and per-title flag) | IMPLEMENTED AND VERIFIED (unit, desktop) | test/library.test.js, test/catalog.test.js |
 | Library | Continue Watching, resume, restart persistence, watched status, series progression, next-episode countdown | IMPLEMENTED AND VERIFIED (unit, desktop) | test/e2e/playback.js |
+| Library | Poster progress bars: every card of a started film or episode shows its ratio (Home rows, My List, Continue Watching, Movies / Series grids, Search), a series card reads its most recently started episode, an exact-version card reads the played version; no bar when unstarted or finished; dark track with a light outline, fill from the reading start in Arabic | IMPLEMENTED AND VERIFIED (unit); look on a TV panel DEVICE VALIDATION REQUIRED | test/poster-progress.test.js; TEST-MATRIX PP-1 |
 | Library (R5) | Arabic-aware search folds, typo tolerance | IMPLEMENTED AND VERIFIED (unit, desktop); speed on TV DEVICE VALIDATION REQUIRED | test/titles.test.js, r5.js |
 | Library (R5) | Arabic ↔ Latin spelling match | EXPERIMENTAL (off by default); IMPLEMENTED AND VERIFIED (unit, desktop) | r5.js |
 | Library (R5) | Title parser; Clean titles option (off by default) | IMPLEMENTED AND VERIFIED (unit) / IMPLEMENTED (option) | test/titles.test.js |

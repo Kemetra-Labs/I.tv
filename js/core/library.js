@@ -203,6 +203,39 @@
     var p = this.data.progress[id];
     return p && p.dur ? U.clamp(p.pos / p.dur, 0, 1) : (this.data.watched[id] ? 1 : 0);
   };
+  // The ratio a poster card's progress bar shows for a title, or 0 for no bar: a film or episode
+  // reads its own progress; a series reads its most recently started episode (the one Continue
+  // Watching lists for it), since progress is keyed by episode, never by series. A card kept as
+  // one exact version of a title (favorites, My List, a quality-filtered grid) still shows the
+  // bar when another version of the same group was the one played. Unstarted, finished and live
+  // titles read 0. The progress map is capped (PROGRESS_MAX), so the series scan stays cheap.
+  Library.prototype.posterPercent = function (item) {
+    if (!item || (item.kind !== 'movie' && item.kind !== 'episode' && item.kind !== 'series')) return 0;
+    var self = this;
+    function ratio(p) {
+      if (!p || !(p.dur > 0) || !(p.pos > 0)) return 0;
+      var r = U.clamp(p.pos / p.dur, 0, 1);
+      return r >= 1 ? 0 : r; // finished: no bar (the watched check keeps the tick)
+    }
+    function seriesRatio(seriesId) {
+      var best = null, p = self.data.progress;
+      for (var id in p) if (p.hasOwnProperty(id) && p[id].seriesId === seriesId && !self.data.watched[id] && ratio(p[id])) {
+        if (!best || p[id].ts > best.ts) best = p[id];
+      }
+      return ratio(best);
+    }
+    if (item.kind === 'series') {
+      var own = seriesRatio(item.id);
+      if (own || !item._g) return own;
+      var playedSeries = this.versionFor(item._g);
+      return playedSeries && playedSeries !== item.id ? seriesRatio(playedSeries) : 0;
+    }
+    if (this.data.watched[item.id]) return 0;
+    var mine = ratio(this.data.progress[item.id]);
+    if (mine || item.kind !== 'movie' || !item._g) return mine;
+    var played = this.versionFor(item._g);
+    return played && played !== item.id && !this.data.watched[played] ? ratio(this.data.progress[played]) : 0;
+  };
   Library.prototype.clearProgress = function (id) { delete this.data.progress[id]; this.touch('progress', true); };
 
   Library.prototype.markWatched = function (item, watched) {
