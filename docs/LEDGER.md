@@ -14,7 +14,7 @@ The top half of this file is current: architecture, the one capability table, th
 limitations, blockers, owner actions and next tasks. The "History" half below keeps each round's notes as written
 at the time (stale statements there are marked); where the two differ, the top half wins.
 
-Also 2026-12-16: auto quality (step to a known lighter copy only after repeated buffering, climb back when stable, HD floor, manual pin wins; see "Auto quality").
+Also 2026-12-16: focus stays visible (UI.Buttons windows overflowing rows / the seasons column so the chosen button is always inside its container; see the Look capability row). Also 2026-12-16: auto quality (step to a known lighter copy only after repeated buffering, climb back when stable, HD floor, manual pin wins; see "Auto quality").
 
 ## Objective
 
@@ -54,6 +54,7 @@ js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EP
            voice     EXPERIMENTAL voice search: Web Speech feature detection + one-press sessions (off by default)
            transfer  (R10, lazy) transfer codes: encode/decode/validate/merge
            playctl   (player controls PR) FF/RW skip ramp, Go to time fields and checks, previous/next episode
+           focusview (focus stays visible) which slice of an overflowing button row / column is drawn (pure logic)
            cinema    (cinema mode) Red-key eligibility, OSD timings and the class token (pure logic)
            autoq     (auto quality) step-down / climb-back decisions over known-quality copies (pure logic)
            homebg    (live Home background) adopt / start / hand-over / stop decisions over the one engine
@@ -167,6 +168,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Look (R6) | Visual system, OLED black default, Midnight and High contrast themes, one focus style, 24 px text floor | IMPLEMENTED AND VERIFIED (unit, desktop); look on a TV panel DEVICE VALIDATION REQUIRED | r6.test.js, r6.js |
 | Look (R6) | Home spotlight with slow idle rotation, quality tags, next-episode action | IMPLEMENTED AND VERIFIED (unit, desktop) | r6.js |
 | Look | Cinema mode (Red on a detail page or in a film / episode: backdrop / picture forward, interface dimmed around it, focused control full, badge, OSD hides sooner, remembered per profile and in Settings > Display; live keeps Red for the last channel) | IMPLEMENTED AND VERIFIED (unit); desktop checks added to player-controls e2e, not run here; look and Red key on a TV DEVICE VALIDATION REQUIRED | test/cinema.test.js; TEST-MATRIX CM-1 to CM-3 |
+| Look | Focus stays visible (UI.Buttons windows an overflowing row or column -- long seasons column, extra detail actions, player controls, episode-panel seasons -- so the chosen button and its ring stay inside the container, in Arabic RTL too; the window only moves when the choice leaves it and resets at the first button; replaces the player-only slide) | IMPLEMENTED AND VERIFIED (unit); look and remote feel on a TV DEVICE VALIDATION REQUIRED | test/focusview.test.js; TEST-MATRIX FV-1 to FV-2 |
 | Look | Live Home background (last / current channel, with sound, behind Home while browsing; same one engine as preview and full screen, adopted without a reload, handed over to the player / Live TV, stopped anywhere else; badge names the channel; hidden / adult / Kids channels never play; per profile, Settings > Playback) | EXPERIMENTAL (off by default: it spends the subscription's one connection on the first screen); IMPLEMENTED AND VERIFIED (unit, incl. the real engine never holding two loads); picture, sound and AVPlay rect behaviour on a TV DEVICE VALIDATION REQUIRED | test/homebg.test.js; TEST-MATRIX HB-1 to HB-3 |
 | Look | Home artwork background (the focused title's backdrop / poster behind the whole Home screen while browsing, dimmed under reading-side and bottom scrims so row and card text stays readable; the hero's own picture stretched full-frame, so no extra download or decode; 400 ms settle + load-before-show + 450 ms opacity crossfade, hidden layer emptied at rest; channels / chips without a backdrop fall back to the brand backdrop; suspended while the live channel background plays -- the channel wins; per profile, Settings > Display, on by default) | IMPLEMENTED AND VERIFIED (unit); the dimmed look, crossfade smoothness and browsing speed on an old TV DEVICE VALIDATION REQUIRED | test/homeart.test.js; TEST-MATRIX HA-1 to HA-3 |
 | Look | Arabic + RTL (incl. High contrast marker: final RTL-1; LTR code and key keyboards: R10, final RTL-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | i18n.test.js, every e2e suite in ar |

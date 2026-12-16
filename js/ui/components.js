@@ -333,14 +333,21 @@
     this.focusTo(i); if (this.o.onFocus) this.o.onFocus(this.current(), this.i); return true;
   };
 
-  /* ---------------- Buttons: horizontal row of actions ---------------- */
-  function Buttons(el, opts) { this.el = el; this.o = opts || {}; this.list = []; this.i = 0; this.focused = false; }
+  /* ---------------- Buttons: a row (or column) of actions ---------------- */
+  // The chosen button always stays inside the container: when the buttons overflow it (a long
+  // seasons column, more detail actions than fit, the player's controls row), the ones outside
+  // the visible window are not drawn and the rest reflow to the start (js/core/focusview.js).
+  // This replaces the slide the player used to do for its own row, on both axes and in RTL.
+  function Buttons(el, opts) { this.el = el; this.o = opts || {}; this.list = []; this.i = 0; this.focused = false; this.winLo = 0; }
   // list: [{label, action, icon}]
   Buttons.prototype.set = function (list, keep) {
-    this.list = list; if (!keep) this.i = 0; this.i = U.clamp(this.i, 0, Math.max(0, list.length - 1)); this.render();
+    this.list = list;
+    if (!keep) { this.i = 0; this.winLo = 0; }
+    this.i = U.clamp(this.i, 0, Math.max(0, list.length - 1)); this.render();
   };
   Buttons.prototype.render = function () {
     D.clear(this.el);
+    var els = [];
     for (var i = 0; i < this.list.length; i++) {
       // sticky: the chosen button stays marked after focus leaves the row (season pills).
       var on = i === this.i, cls = this.focused && on ? ' focused' : (!this.focused && on && this.o.sticky ? ' selected' : '');
@@ -349,7 +356,33 @@
       // act: a fixed name for the control (player controls), independent of the label's language.
       if (this.list[i].act) b.setAttribute('data-act', this.list[i].act);
       this.el.appendChild(b);
+      els.push(b);
     }
+    this.keepInView(els);
+  };
+  // Measure in flow coordinates (start edge first, so an Arabic row measures like an English
+  // one), ask focusview for the visible window, hide the buttons outside it. A container that
+  // is not laid out (its screen is hidden) shows everything; the next render fixes the window.
+  Buttons.prototype.keepInView = function (els) {
+    if (els.length < 2 || !this.el.getBoundingClientRect) return;
+    var c = this.el.getBoundingClientRect();
+    if (!c.width || !c.height) return;
+    var r0 = els[0].getBoundingClientRect(), r1 = els[1].getBoundingClientRect();
+    var column = r1.top > r0.top + r0.height / 2; // stacked buttons: the seasons column
+    var pos = [], sizes = [], k, r;
+    for (k = 0; k < els.length; k++) {
+      r = els[k].getBoundingClientRect();
+      if (column) { pos.push(r.top - c.top); sizes.push(r.height); }
+      else if (rtl()) { pos.push(c.right - r.right); sizes.push(r.width); }
+      else { pos.push(r.left - c.left); sizes.push(r.width); }
+    }
+    var start = pos[0], pad = Math.max(0, start);
+    for (k = 0; k < pos.length; k++) pos[k] -= start;
+    // 8px for the focus ring's shadow, so the ring itself stays inside the container.
+    var limit = (column ? c.height : c.width) - 2 * pad - 8;
+    var win = ITV.focusview.windowSlice(pos, sizes, limit, this.i, this.winLo);
+    this.winLo = win.lo;
+    for (k = 0; k < els.length; k++) if (k < win.lo || k > win.hi) els[k].style.display = 'none';
   };
   Buttons.prototype.setFocused = function (f) { this.focused = f; this.render(); };
   Buttons.prototype.key = function (k) {

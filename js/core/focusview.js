@@ -1,0 +1,53 @@
+/*
+ * Focus stays visible (no DOM): which slice of a button row / column is shown so the
+ * chosen button is always inside its container.
+ *
+ * UI.Buttons used to draw every button and let the overflow run off the container:
+ * a series with more than about five seasons sent the focus below the seasons
+ * column, and a film with eight actions sent it past the detail buttons' edge.
+ * On a TV an invisible focus looks like a dead app. The player had its own slide
+ * for its controls row; this is that idea generalised into the component, on both
+ * axes (a horizontal row of actions, the vertical seasons column).
+ *
+ * The caller measures the buttons in flow coordinates (start edge = 0, growing in
+ * reading order, so Arabic RTL rows measure the same as LTR ones) and this picks
+ * the visible window [lo, hi]. Buttons outside it are not drawn; the ones inside
+ * reflow to the container's start, so the chosen one lands inside the box with
+ * its focus ring. The window only moves when the choice leaves it (hovering with
+ * the Magic Remote never scrolls), and it slides back to the first button when
+ * the choice returns there or everything fits again.
+ */
+(function (root) {
+  'use strict';
+  var isNode = typeof module !== 'undefined' && module.exports;
+
+  // pos / sizes: each button's start and size along the axis, pos[0] = 0.
+  // limit: how much of the axis the container shows. focus: the chosen index.
+  // lo: the previous window's first index (the window is sticky).
+  // Returns { lo, hi }: draw lo..hi, hide the rest. focus is always inside,
+  // unless the button alone is wider than the container: then it is shown
+  // start-aligned on its own, so at least its start and ring are visible.
+  function windowSlice(pos, sizes, limit, focus, lo) {
+    var n = pos.length;
+    if (!n) return { lo: 0, hi: -1 };
+    focus = Math.max(0, Math.min(n - 1, focus || 0));
+    if (!(limit > 0) || pos[n - 1] + sizes[n - 1] <= limit) return { lo: 0, hi: n - 1 };
+    lo = Math.max(0, Math.min(focus, lo || 0));
+    // The choice moved past the window's end: hide the fewest from the start
+    // that bring it inside (it lands at the window's far edge).
+    while (lo < focus && pos[focus] + sizes[focus] - pos[lo] > limit) lo++;
+    var hi = focus;
+    while (hi + 1 < n && pos[hi + 1] + sizes[hi + 1] - pos[lo] <= limit) hi++;
+    // Room to spare (the list shrank, or the choice came back): pull earlier
+    // buttons back in rather than leave a gap at the start side.
+    while (lo > 0 && pos[hi] + sizes[hi] - pos[lo - 1] <= limit) {
+      lo--;
+      while (hi + 1 < n && pos[hi + 1] + sizes[hi + 1] - pos[lo] <= limit) hi++;
+    }
+    return { lo: lo, hi: hi };
+  }
+
+  var api = { windowSlice: windowSlice };
+  if (isNode) module.exports = api;
+  else { root.ITV = root.ITV || {}; root.ITV.focusview = api; }
+})(this);
