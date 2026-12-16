@@ -16,6 +16,8 @@ at the time (stale statements there are marked); where the two differ, the top h
 
 Also 2026-12-16: focus stays visible (UI.Buttons windows overflowing rows / the seasons column so the chosen button is always inside its container; see the Look capability row). Also 2026-12-16: auto quality (step to a known lighter copy only after repeated buffering, climb back when stable, HD floor, manual pin wins; see "Auto quality").
 
+Also 2026-12-16: connection budget (5 attempts per live source with 2/4/8/16 s waits, 10 attempts per play in total across alternates and auto-quality switches, then a capped stop message; see "Connection budget").
+
 ## Objective
 
 Turn I.tv from a one-screen webOS channel list into a reliable, remote-first personal entertainment
@@ -146,7 +148,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Live TV | CH+/CH- zap path speed | IMPLEMENTED AND VERIFIED (desktop: same speed, 2.1 → 0.2 storage writes per zap); TV speed DEVICE VALIDATION REQUIRED | zap-perf.js |
 | Live TV | MultiView / picture-in-picture (two streams) | NOT SUPPORTED on webOS; DEFERRED on Tizen (Tizen 7.0+, second provider connection) | docs/EXPERIMENTS.md |
 | Live TV | Local recording | NOT SUPPORTED on webOS; DEFERRED on Tizen | docs/EXPERIMENTS.md |
-| Player | Engine: retries/backoff, alternates, timeouts, stale callbacks, suspend/restore | IMPLEMENTED AND VERIFIED (unit) | engine.test.js, engine-r4.test.js |
+| Player | Engine: retries/backoff, alternates, timeouts, stale callbacks, suspend/restore; connection budget (5 attempts per live source, 2/4/8/16 s waits, 10 attempts per play across alternates and auto-quality switches, capped stop message, stable playing refills) | IMPLEMENTED AND VERIFIED (unit); provider connection behaviour on a TV DEVICE VALIDATION REQUIRED | engine.test.js, engine-r4.test.js, connection-budget.test.js; TEST-MATRIX CC-1 |
 | Player | Auto quality: repeated buffering steps to a known lighter copy (station alternatives, same-language/same-codec film versions), stability climbs back to the starting level, HD floor by default, manual pin wins, every change toasted + named in the OSD; renditions inside an HLS master playlist stay the TV's own choice (no app API on webOS/AVPlay), episodes and unknown-quality copies untouched | IMPLEMENTED AND VERIFIED (unit, incl. the real engine); buffering behaviour, switch latency and the badge on a TV DEVICE VALIDATION REQUIRED | test/autoq.test.js |
 | Player (PC) | Episodes panel in the player (seasons, playing episode focused, thumbnails, progress, watched; Xtream list loaded on demand) | IMPLEMENTED AND VERIFIED (unit, desktop en + ar; Xtream with stubbed responses); TV look and speed DEVICE VALIDATION REQUIRED | playctl.test.js, player-controls.js; TEST-MATRIX PC-6 |
 | Player (PC) | Previous / next episode (controls, NEXT / PREV keys, CH+ / CH- on episodes) across seasons | IMPLEMENTED AND VERIFIED (unit, desktop with synthetic key events); which remotes send NEXT / PREV DEVICE VALIDATION REQUIRED | player-controls.js; PC-2, PC-3 |
@@ -272,6 +274,32 @@ catalog already on screen keeps it until the new catalog is whole; `app.loading`
 queue, cache writes, saved version groups, guide load and the `done` callback keep their old order.
 Verified by unit tests (sliced build equals the synchronous catalog; partial stage order; cache fallback
 and cache-only restart keep the full order). Not verified on a TV; old-TV performance is unmeasured.
+
+## Connection budget (2026-12-16)
+
+Owner's numbers after the council review: one live source gets 5 connection attempts (the first
+try counts, so 4 reconnects) with 2 s, 4 s, 8 s, 16 s waits between them (was: 5 reconnects
+after the first try, 1/2/4/8/15 s waits, per source, with no total — a dead channel with ten
+copies could open about 60 provider connections). One play gets 10 attempts in total however
+many alternate sources it has; retries, next-source fallbacks and auto-quality switches all
+spend from the same budget (`engine.totalAttempts`, counted in `_start`, the only place a load
+begins). When the budget is spent the engine stops: the final diag is marked `capped` and the
+player / Live preview show `err.attempts` ("stopped after {n} connection attempts, so the
+provider does not block this subscription…", en + ar) instead of the last failure's message.
+The viewer's Settings > Playback choice (3/5/8, stored under the old `liveRetries` key) now
+counts attempts per source and is respected, but the 10 total still governs (8 chosen = 8 on
+the first source, 2 left for the alternate). Films/episodes keep 3 attempts per source under
+the same total. 30 s of continuous playing refills the budget on the same terms as the
+per-source counter (#10: a flapping stream does not refill); a new play, Try Again, and a
+source/quality the viewer picks by hand start a fresh budget. An auto-quality switch the
+budget cannot pay for does not happen and drops its stall evidence (`autoq.noteBlocked`), so
+the current stream keeps playing and one later hiccup cannot step down on stale evidence.
+Legacy engine options `liveRetries`/`vodRetries` still translate (+1: they counted reconnects).
+Verified by unit tests (per-source cap, wait growth, alternate hand-over, total across
+alternates, viewer setting under the cap, stable refill vs flapping, auto-quality spending
+and blocking, manual fresh budget, capped message en/ar). Not verified on a TV: whether the
+provider releases the previous connection on each switch is still DEVICE VALIDATION REQUIRED
+(TEST-MATRIX CC-1, AQ-1).
 
 ## Security and privacy notes
 

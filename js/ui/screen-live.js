@@ -400,7 +400,11 @@
       frameMsg.textContent = UI.playStatus(E);
     });
     app.engine.on('error', function (code, item) {
-      if (previewing && item === previewing && app.top() === screen) { frameMsg.textContent = t('err.' + code); frame.className = 'live-preview'; }
+      if (previewing && item === previewing && app.top() === screen) {
+        var d = app.engine.lastDiag;
+        frameMsg.textContent = d && d.capped ? t('err.attempts', { n: d.maxTotalAttempts }) : t('err.' + code);
+        frame.className = 'live-preview';
+      }
     });
 
     var screen = {

@@ -31,7 +31,21 @@
  *       format: 'hls'|'ts'|'mp4'|'mkv'|'webm'|'other'  (guessed from the URL path, see formatOf),
  *       source: n (1-based), sources: m, attempt: for action 'retry' the retry about to run (1..max),
  *       otherwise the retries already used on this source; maxAttempts,
+ *       totalAttempts / maxTotalAttempts: connection attempts spent / allowed for this play
+ *       (see the budget below); capped: true only on the final 'fail' the budget stopped,
  *       live: bool, kind: item.kind, itemId: stable catalog id (never contains a URL) }
+ *
+ * Connection budget (owner's numbers, 2026-12-16): one source gets 5 connection attempts
+ * (the first try counts, so 4 reconnects) with 2 s, 4 s, 8 s, 16 s waits between them, and
+ * one play gets 10 attempts in total however many alternate sources it has — retries,
+ * next-source fallbacks and auto-quality switches all spend from the same budget, so a dead
+ * channel with ten copies cannot open dozens of provider connections and get a
+ * single-connection subscription blocked. When the budget is spent the engine stops with a
+ * 'fail' diag marked capped and the UI says so. 30 s of continuous playing (stableResetMs)
+ * refills the budget like the per-source counter; a new play(), the viewer's own Try Again,
+ * and a source / quality the viewer picks by hand also start a fresh budget (their action,
+ * not the app hammering). An auto-quality switch the budget cannot pay for does not happen:
+ * the stream the viewer has keeps playing instead of being killed for a lighter copy.
  *
  * States: 'offline' means the TV reported no network (navigator.onLine / 'offline' event, through
  * engine.setOnline); no retries are spent while waiting. 'online' restarts at once; after
@@ -47,10 +61,11 @@
   var DEFAULTS = {
     startTimeoutMs: 20000,   // no picture after this long -> treat as failure
     stallTimeoutMs: 25000,   // buffering this long mid-play -> retry
-    liveRetries: 5,          // per URL, with exponential backoff
-    vodRetries: 2,
-    backoffBaseMs: 1000,
-    backoffCapMs: 15000,
+    liveAttempts: 5,         // connection attempts per live source, first try included
+    vodAttempts: 3,          // per film / episode source (the old vodRetries 2 + the first try)
+    maxAttemptsPerPlay: 10,  // total attempts for one play, across every alternate source
+    backoffBaseMs: 2000,     // waits between attempts: 2 s, 4 s, 8 s, 16 s
+    backoffCapMs: 16000,
     progressEveryMs: 15000,  // how often onProgress fires while playing (persisted by the caller)
     stableResetMs: 30000,    // continuous playing this long before the retry counter resets (a flapping
                              // stream that plays a frame then dies must still exhaust its retries)
@@ -60,7 +75,9 @@
   // [min, max, integer?] for every numeric option: bad values (NaN, strings, negatives, huge numbers
   // from a hand-edited backup) are clamped or replaced by the default, never passed to setTimeout.
   var LIMITS = {
-    startTimeoutMs: [1, 300000], stallTimeoutMs: [1, 300000], liveRetries: [0, 20, 1], vodRetries: [0, 10, 1],
+    startTimeoutMs: [1, 300000], stallTimeoutMs: [1, 300000],
+    liveAttempts: [1, 21, 1], vodAttempts: [1, 11, 1], maxAttemptsPerPlay: [1, 100, 1],
+    liveRetries: [0, 20, 1], vodRetries: [0, 10, 1], // legacy names, translated below
     backoffBaseMs: [0, 60000], backoffCapMs: [0, 120000], progressEveryMs: [0, 600000], stableResetMs: [0, 300000], offlineWaitMs: [0, 900000], netPollMs: [10, 60000]
   };
   function validate(base, opts) {
@@ -73,6 +90,16 @@
       if (L[2]) v = Math.round(v);
       out[k] = U.clamp(v, L[0], L[1]);
     }
+    // Before the budget, options counted reconnects (liveRetries 5 = the first try + 5 more).
+    // Attempts count the first try, so a legacy value keeps its old meaning (+1); the new
+    // name wins when both are given. liveRetries stays readable as attempts - 1.
+    if (!opts.hasOwnProperty('liveAttempts') && typeof out.liveRetries === 'number') out.liveAttempts = U.clamp(out.liveRetries + 1, 1, 21);
+    if (!opts.hasOwnProperty('vodAttempts') && typeof out.vodRetries === 'number') out.vodAttempts = U.clamp(out.vodRetries + 1, 1, 11);
+    if (typeof out.liveAttempts !== 'number') out.liveAttempts = DEFAULTS.liveAttempts;
+    if (typeof out.vodAttempts !== 'number') out.vodAttempts = DEFAULTS.vodAttempts;
+    if (typeof out.maxAttemptsPerPlay !== 'number') out.maxAttemptsPerPlay = DEFAULTS.maxAttemptsPerPlay;
+    out.liveRetries = out.liveAttempts - 1;
+    out.vodRetries = out.vodAttempts - 1;
     if (out.backoffCapMs < out.backoffBaseMs) out.backoffCapMs = out.backoffBaseMs;
     if (typeof opts.isOnline === 'function') out.isOnline = opts.isOnline;
     return out;
@@ -114,7 +141,8 @@
     this.preview = false;
     this.urls = [];
     this.urlIdx = 0;
-    this.attempt = 0;
+    this.attempt = 0;        // reconnects already spent on the current source
+    this.totalAttempts = 0;  // connection attempts spent by this play (the budget)
     this.live = false;
     this.lastPos = 0;
     this.error = null;
@@ -130,7 +158,10 @@
 
   // Change options at runtime (Settings > Playback). Validated like the constructor's.
   Engine.prototype.setOptions = function (opts) { this.o = validate(this.o, opts); return this.o; };
-  Engine.prototype.maxRetries = function () { return this.live ? this.o.liveRetries : this.o.vodRetries; };
+  // Reconnects allowed on one source (attempts minus the first try); the UI counts these.
+  Engine.prototype.maxRetries = function () { return (this.live ? this.o.liveAttempts : this.o.vodAttempts) - 1; };
+  // Attempts left in this play's budget; an automatic load may only start while this is > 0.
+  Engine.prototype.attemptsLeft = function () { return Math.max(0, this.o.maxAttemptsPerPlay - this.totalAttempts); };
   // Final review (F3): the 'offline' flag comes from the window events, and a TV can miss the 'online'
   // event (Wi-Fi back while the app was suspended or hidden). When the platform check (navigator.onLine)
   // says online, that wins and clears the flag, so one missed event cannot block every later play.
@@ -196,6 +227,7 @@
     this.quality = this._makeQuality(opts, this.urlIdx);
     this.lastSeekAt = 0;
     this.attempt = 0;
+    this.totalAttempts = 0; // a new play, a fresh connection budget
     this.lastPos = opts.startAt || 0;
     this.error = null;
     this.suspended = null;     // a new play replaces anything kept from a suspension
@@ -235,7 +267,7 @@
     var fromQ = c.currentQ();
     c.setManual(idx);
     this._clear('qup');
-    if (idx !== this.urlIdx) this._switchTo(idx);
+    if (idx !== this.urlIdx) this._switchTo(idx, true); // the viewer's pick: fresh budget
     this.emit('quality', { action: 'manual', q: c.currentQ(), fromQ: fromQ, idx: idx });
     return true;
   };
@@ -253,6 +285,12 @@
     var c = this.quality;
     if (!c || !d) return;
     if (d.action === 'floor') { this.emit('quality', d); return; }
+    // An auto switch is a new provider connection and spends from the play's budget.
+    // With none left it does not happen — the current stream keeps playing (and if it
+    // then truly fails, the budget stops the play with the capped message). The stall
+    // evidence is dropped, so one later hiccup cannot step down on stale evidence once
+    // stable playing refills the budget.
+    if (!this.attemptsLeft()) { if (c.noteBlocked) c.noteBlocked(); return; }
     c.applied(d.idx, Date.now(), d.action);
     this._switchTo(d.idx);
     this.emit('quality', d);
@@ -287,16 +325,19 @@
     // Switching source by hand is a manual choice: auto quality stands down for this play.
     var c = this.quality, wasAuto = !!(c && c.auto && !c.manual), fromQ = c ? c.currentQ() : 0;
     if (c) c.setManual(to);
-    this._switchTo(to);
+    this._switchTo(to, true); // the viewer's pick: fresh budget
     if (wasAuto && c.currentQ()) this.emit('quality', { action: 'manual', q: c.currentQ(), fromQ: fromQ, idx: to });
     return true;
   };
   // The switch itself, shared by the manual and auto paths: position kept for VOD, the
   // current connection closed first, late events from the old source dropped by session.
-  Engine.prototype._switchTo = function (idx) {
+  // freshBudget: the viewer asked for this switch, so it starts a new budget; an auto
+  // quality switch spends from the budget the play already has.
+  Engine.prototype._switchTo = function (idx, freshBudget) {
     if (!this.live) { var p = this.position(); if (p > 0) this.lastPos = p; }
     this.urlIdx = idx;
     this.attempt = 0;
+    if (freshBudget) this.totalAttempts = 0;
     this.error = null;
     this.switching = true;
     this.session++; // late events from the old source mean nothing now
@@ -310,9 +351,18 @@
     this._clear();
     var self = this;
     if (!this.urls.length) { this._diag(ERR.UNAVAILABLE, {}, 'fail'); this._fail(ERR.UNAVAILABLE); return; }
+    // The play's connection budget is spent: no automatic load may open another provider
+    // connection. Stop here with the capped message instead of trying one more source.
+    if (!this.attemptsLeft()) {
+      var code = this.error || ERR.NETWORK;
+      this._diag(code, {}, 'fail', true);
+      this._fail(code);
+      return;
+    }
     // No network: wait for it instead of spending an attempt on a load that cannot work.
     if (!this._isOnline()) { this._waitNetwork(ERR.OFFLINE, {}); return; }
     this._set('loading');
+    this.totalAttempts++; // every load is a provider connection, whatever happens next
     try {
       this.a.load(this.urls[this.urlIdx], this.live ? 0 : this.lastPos, this.session);
     } catch (e) {
@@ -325,12 +375,16 @@
   // The retry counter resets only after stableResetMs of continuous playing. Resetting on the
   // first 'playing' frame let a stream that plays a second and dies reconnect forever, never
   // reaching the alternate source or a final error (and opening a new provider connection each
-  // cycle, which single-connection subscriptions punish).
+  // cycle, which single-connection subscriptions punish). The play's connection budget
+  // refills on the same terms: a stream that played cleanly for half a minute has earned a
+  // fresh budget for whatever happens next; a flapping one has not.
   Engine.prototype._armStableReset = function () {
-    if (!this.attempt || this.timers.stable) return;
-    if (!this.o.stableResetMs) { this.attempt = 0; return; }
+    if ((!this.attempt && !this.totalAttempts) || this.timers.stable) return;
+    if (!this.o.stableResetMs) { this.attempt = 0; this.totalAttempts = 0; return; }
     var self = this;
-    this._timer('stable', this.o.stableResetMs, function () { if (self.state === 'playing') self.attempt = 0; });
+    this._timer('stable', this.o.stableResetMs, function () {
+      if (self.state === 'playing') { self.attempt = 0; self.totalAttempts = 0; }
+    });
   };
 
   Engine.prototype._event = function (session, type, data) {
@@ -398,10 +452,11 @@
     }
   };
 
-  Engine.prototype._diag = function (cls, raw, action) {
+  Engine.prototype._diag = function (cls, raw, action, capped) {
     var d = {
       t: Date.now(), cls: cls, action: action, raw: raw || {}, format: this.format(),
       source: this.urlIdx + 1, sources: this.urls.length, attempt: this.attempt, maxAttempts: this.maxRetries(),
+      totalAttempts: this.totalAttempts, maxTotalAttempts: this.o.maxAttemptsPerPlay, capped: !!capped,
       live: !!this.live, kind: this.item ? this.item.kind : '', itemId: this.item ? this.item.id : ''
     };
     this.lastDiag = d;
@@ -410,16 +465,26 @@
   };
 
   // Bounded retries with backoff, then alternate URLs, then a final error. Never loops forever.
+  // The play's total budget governs both steps: with none left, neither a retry nor the next
+  // alternate may open a connection, however many alternates remain.
   Engine.prototype._handleError = function (code, raw) {
     this._clear();
     try { this.a.stop(); } catch (e) { /* ignore */ }
-    // The network went away: failures say nothing about the stream. Wait instead of retrying.
-    if (!this._isOnline()) { this._waitNetwork(code, raw); return; }
     var max = this.maxRetries();
     // Codec errors and invalid addresses don't get better (a live 'unsupported' gets one more try:
     // some TVs report a refused first connection that way).
     var retryable = (code !== ERR.UNSUPPORTED && code !== ERR.UNAVAILABLE) || (code === ERR.UNSUPPORTED && this.live && this.attempt === 0);
-    if (retryable && this.attempt < max) {
+    var canRetry = retryable && this.attempt < max;
+    var hasNext = this.urlIdx < this.urls.length - 1;
+    if (!this.attemptsLeft() && (canRetry || hasNext)) {
+      // The budget, not this source, is what stopped the play: say so (diag.capped).
+      this._diag(code, raw, 'fail', true);
+      this._fail(code);
+      return;
+    }
+    // The network went away: failures say nothing about the stream. Wait instead of retrying.
+    if (!this._isOnline()) { this._waitNetwork(code, raw); return; }
+    if (canRetry) {
       var delay = U.backoff(this.attempt, this.o.backoffBaseMs, this.o.backoffCapMs);
       this.attempt++;
       this.error = code;
@@ -504,7 +569,9 @@
   Engine.prototype.retry = function () {
     if (!this.item) return;
     // Back to where the viewer started — or to their pinned quality, which still wins.
+    // Try Again is the viewer's own action: a fresh connection budget.
     this.attempt = 0;
+    this.totalAttempts = 0;
     this.urlIdx = this.quality && this.quality.manual ? this.quality.idx : this.startIdx;
     if (this.quality) this.quality.resetTo(this.urlIdx);
     this.error = null; this.offlineSpent = 0; this.switching = false;
@@ -532,7 +599,7 @@
     var held = this.a.paused();
     if ((this.state === 'playing' || this.state === 'buffering') && !held) { this.a.pause(); if (!this.live) this.emit('progress', this.position(), this.duration()); }
     else if (this.state === 'paused' || (this.state === 'buffering' && held)) this.a.play();
-    else if (this.state === 'ended' && this.item) { this.lastPos = 0; this.emit('load', this.item, { preview: this.preview }); this._start(); }
+    else if (this.state === 'ended' && this.item) { this.lastPos = 0; this.totalAttempts = 0; this.emit('load', this.item, { preview: this.preview }); this._start(); }
   };
   Engine.prototype.pause = function () { if (this.state === 'playing' || this.state === 'buffering') this.togglePause(); };
   Engine.prototype.resume = function () { if (this.state === 'paused') this.a.play(); };

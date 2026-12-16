@@ -47,8 +47,10 @@ test('options are validated and clamped', function () {
   assert.strictEqual(o.offlineWaitMs, P.DEFAULTS.offlineWaitMs);
   assert.strictEqual(o.progressEveryMs, P.DEFAULTS.progressEveryMs);
   assert.strictEqual(P.validate(P.DEFAULTS, { liveRetries: 4.6 }).liveRetries, 5);
-  // Defaults are unchanged from before round 4.
-  assert.strictEqual(P.DEFAULTS.liveRetries, 5); assert.strictEqual(P.DEFAULTS.startTimeoutMs, 20000);
+  // Owner's budget defaults: 5 attempts per source, 10 per play, 2/4/8/16 s waits.
+  assert.strictEqual(P.DEFAULTS.liveAttempts, 5); assert.strictEqual(P.DEFAULTS.maxAttemptsPerPlay, 10);
+  assert.strictEqual(P.DEFAULTS.backoffBaseMs, 2000); assert.strictEqual(P.DEFAULTS.backoffCapMs, 16000);
+  assert.strictEqual(P.DEFAULTS.startTimeoutMs, 20000);
   var e = new P.Engine(new FakeAdapter(), { liveRetries: '8' });
   assert.strictEqual(e.o.liveRetries, 8);
   e.setOptions({ liveRetries: 3, startTimeoutMs: -1 });

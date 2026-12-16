@@ -481,6 +481,9 @@
     }
     // A clearer message per failure class, using the engine's diagnostic (format guess, live or not).
     function errorText(code) {
+      // The connection budget stopped this play: name the cap, not just the last failure.
+      var diag = E.lastDiag;
+      if (diag && diag.capped) return t('err.attempts', { n: diag.maxTotalAttempts });
       if (code === 'offline' || !ITV.platform.online()) return t('err.offline');
       if (code !== 'unsupported') return t('err.' + code);
       // Name the format only when the platform really decoded and refused it: an HTML5 error 4 before

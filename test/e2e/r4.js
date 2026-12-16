@@ -176,7 +176,7 @@ const shots = process.env.SHOTS || require('os').tmpdir();
     await press(at > cur ? 'DOWN' : 'UP', Math.abs(at - cur)); await press('OK', times || 1); return true;
   };
   check('retriesRow', await pick(await t('set.retries')));            // 5 -> 8
-  check('retriesApplied', (await ev(() => ITV.app.engine.o.liveRetries)) === 8);
+  check('retriesApplied', (await ev(() => ITV.app.engine.o.liveAttempts)) === 8);
   check('timeoutRow', await pick(await t('set.startTimeout')));        // 20 -> 30 s
   check('timeoutApplied', (await ev(() => ITV.app.engine.o.startTimeoutMs)) === 30000);
   check('subSizeRow', await pick(await t('set.subSize')));             // m -> l
@@ -187,7 +187,7 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   r.cueCss = await ev(() => Array.prototype.map.call(document.querySelectorAll('style'), s => s.textContent).join(' '));
   check('cueCssApplied', /video::cue/.test(r.cueCss) && /130%/.test(r.cueCss));
   await p.reload(); await p.waitForTimeout(1500);
-  r.persisted = await ev(() => { var pr = JSON.parse(localStorage.getItem('itv.p.default.prefs')); return { r: pr.liveRetries, s: pr.startTimeoutSec, sz: pr.subSize, c: pr.subColor, bg: pr.subBg, pos: pr.subPos, eng: ITV.app.engine.o.liveRetries }; });
+  r.persisted = await ev(() => { var pr = JSON.parse(localStorage.getItem('itv.p.default.prefs')); return { r: pr.liveRetries, s: pr.startTimeoutSec, sz: pr.subSize, c: pr.subColor, bg: pr.subBg, pos: pr.subPos, eng: ITV.app.engine.o.liveAttempts }; });
   // The player (created on first use) draws its own subtitle line with the saved look.
   await ev(() => { var a = ITV.app; a.play(a.catalog.kinds.movie.filter(m => /Long/.test(m.title))[0], { restart: true }); });
   await p.waitForTimeout(800);
