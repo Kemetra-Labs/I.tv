@@ -71,18 +71,21 @@ test('xtream', function () {
     }, 1);
   }
   return new Promise(function (resolve, reject) {
-    var early = null;
+    var early = [];
     XT.loadCatalog(src, fakeGet, function (err, res) {
       try {
         assert.ifError(err);
         assert.strictEqual(res.items.length, 2);
         assert.deepStrictEqual(res.items.map(function (x) { return x.kind; }), ['live', 'movie']); // order kept
-        assert(early && early.length === 1 && early[0].kind === 'live'); // channels arrive before the rest
+        // Progressive stages: channels first, then channels + movies, each a cumulative copy.
+        assert.deepStrictEqual(early.map(function (x) { return x.kind; }), ['live', 'movie']);
+        assert.deepStrictEqual(early[0].items.map(function (x) { return x.kind; }), ['live']);
+        assert.deepStrictEqual(early[1].items.map(function (x) { return x.kind; }), ['live', 'movie']);
         assert.deepStrictEqual(res.unsupported, ['series']);
         XT.loadCatalog(src, function (u, cb) { cb(null, { user_info: { auth: 0 } }); }, function (e2) {
           try { assert.strictEqual(e2.code, 'auth_failed'); console.log('xtream tests passed'); resolve(); } catch (x) { reject(x); }
         });
       } catch (e) { reject(e); }
-    }, null, function (live) { early = live; });
+    }, null, function (items, kind) { early.push({ kind: kind, items: items }); });
   });
 });

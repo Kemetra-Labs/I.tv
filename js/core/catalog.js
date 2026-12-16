@@ -111,69 +111,119 @@
    * A title bucket whose members carry two different TMDB ids is not merged by title (the ids say they
    * differ). Every title keeps its own id; the group only decides what grids show once.
    */
-  function buildVariants(cat, cand) {
-    // One pass over the titles. Most share their keys with nobody, so each key only records its first
-    // position (one map per kind and field: a movie never joins a series, and no 'kind|key' string is
-    // built per title). A TMDB key seen again links the two titles at once; a title key seen again
-    // starts a bucket (keyed by its first position), linked once it is complete, because a bucket
-    // whose titles carry two different TMDB ids is not merged. Union-find over positions in a plain
-    // array; the root of a group is always its first position.
-    var n = cand.length, firstT = { movie: Object.create(null), series: Object.create(null) },
-      firstM = { movie: Object.create(null), series: Object.create(null) }, parent = null, buckets = null, bucketOrder = [], i, x;
-    function find(a) { var r = a; while (parent[r] >= 0) r = parent[r]; while (parent[a] >= 0) { var nx = parent[a]; parent[a] = r; a = nx; } return r; }
-    function union(a, b) {
-      if (!parent) { parent = new Array(n); for (var z = 0; z < n; z++) parent[z] = -1; }
-      a = find(a); b = find(b);
-      if (a !== b) { if (a < b) parent[b] = a; else parent[a] = b; }
-    }
-    for (x = 0; x < n; x++) {
-      var c = cand[x], kind = c.it.kind, f;
-      if (c.tmdb) { var fm = firstM[kind]; f = fm[c.tmdb]; if (f === undefined) fm[c.tmdb] = x; else union(f, x); }
-      if (c.title) {
-        var ft = firstT[kind]; f = ft[c.title];
-        if (f === undefined) ft[c.title] = x;
-        else {
-          buckets = buckets || [];
-          if (!buckets[f]) { buckets[f] = [f]; bucketOrder.push(f); }
-          buckets[f].push(x);
+  /*
+   * The grouping pass as a job (like channels.AltJob): step(budget) does about budget units of work
+   * and returns true when done, so the app can spread a huge catalog's build over time slices
+   * instead of freezing an old TV in one synchronous pass. step() with no budget does it all at
+   * once and gives exactly the groups the old one-pass buildVariants gave: same scan order, same
+   * buckets, same group ids (roots in position order, '_' suffixes in that order).
+   * Phases: 0 scan candidates (TMDB links at once, title keys into buckets), 1 link each bucket
+   * unless its TMDB ids conflict, 2 collect members per root, 3 name and assign each group.
+   */
+  function VariantJob(cat, cand) {
+    this.cat = cat; this.cand = cand; this.n = cand.length;
+    this.phase = 0; this.x = 0;
+    this.firstT = { movie: Object.create(null), series: Object.create(null) };
+    this.firstM = { movie: Object.create(null), series: Object.create(null) };
+    this.parent = []; this.linked = false; // sparse union-find: parent[a] >= 0 only for a non-root
+    this.buckets = []; this.bucketOrder = [];
+    this.b = 0; this.bx = 0; this.bStage = 0; this.bTm = ''; this.bConflict = false;
+    this.members = []; this.order = [];
+    this.o = 0; this.ox = 0; this.oStage = 0; this.oKey = ''; this.oGid = ''; this.oGroup = null;
+  }
+  VariantJob.prototype.rootOf = function (a) {
+    var parent = this.parent, r = a;
+    while (parent[r] >= 0) r = parent[r];
+    while (parent[a] >= 0) { var nx = parent[a]; parent[a] = r; a = nx; }
+    return r;
+  };
+  VariantJob.prototype.union = function (a, b) {
+    a = this.rootOf(a); b = this.rootOf(b);
+    if (a !== b) { if (a < b) this.parent[b] = a; else this.parent[a] = b; this.linked = true; }
+  };
+  VariantJob.prototype.step = function (budget) {
+    var left = budget > 0 ? budget : Infinity, cand = this.cand, n = this.n;
+    while (this.phase < 4 && left > 0) {
+      if (this.phase === 0) {
+        var end = Math.min(n, this.x + left);
+        left -= end - this.x;
+        for (; this.x < end; this.x++) {
+          var c = cand[this.x], kind = c.it.kind, f;
+          if (c.tmdb) { var fm = this.firstM[kind]; f = fm[c.tmdb]; if (f === undefined) fm[c.tmdb] = this.x; else this.union(f, this.x); }
+          if (c.title) {
+            var ft = this.firstT[kind]; f = ft[c.title];
+            if (f === undefined) ft[c.title] = this.x;
+            else {
+              if (!this.buckets[f]) { this.buckets[f] = [f]; this.bucketOrder.push(f); }
+              this.buckets[f].push(this.x);
+            }
+          }
+        }
+        if (this.x >= n) { this.phase = 1; this.firstT = this.firstM = null; }
+      } else if (this.phase === 1) {
+        if (this.b >= this.bucketOrder.length) { this.phase = this.linked ? 2 : 4; this.x = 0; continue; }
+        var list = this.buckets[this.bucketOrder[this.b]];
+        if (this.bStage === 0) {
+          // A bucket whose titles carry two different TMDB ids is not merged by title.
+          while (left > 0 && this.bx < list.length && !this.bConflict) {
+            var tm = cand[list[this.bx++]].tmdb; left--;
+            if (!tm) continue;
+            if (!this.bTm) this.bTm = tm; else if (tm !== this.bTm) this.bConflict = true;
+          }
+          if (this.bConflict || this.bx >= list.length) { this.bStage = 1; this.bx = 1; }
+        } else {
+          if (!this.bConflict) while (left > 0 && this.bx < list.length) { this.union(list[0], list[this.bx++]); left--; }
+          if (this.bConflict || this.bx >= list.length) {
+            this.b++; this.bx = 0; this.bStage = 0; this.bTm = ''; this.bConflict = false;
+          }
+        }
+      } else if (this.phase === 2) {
+        var end2 = Math.min(n, this.x + left);
+        left -= end2 - this.x;
+        for (; this.x < end2; this.x++) {
+          if (!(this.parent[this.x] >= 0)) continue; // a root (listed with its first member) or never linked
+          var r = this.rootOf(this.x);
+          if (!this.members[r]) { this.members[r] = [r]; this.order.push(r); }
+          this.members[r].push(this.x);
+        }
+        if (this.x >= n) {
+          // Members in position order, the root first; groups in the order of their roots (ids that
+          // collide get their '_' suffix in that order, as before). Sorting the group roots is the
+          // one unsliced step left: one entry per group, not per title.
+          this.order.sort(function (a, z) { return a - z; });
+          this.phase = 3; this.buckets = null; this.bucketOrder = null;
+        }
+      } else {
+        if (this.o >= this.order.length) { this.phase = 4; continue; }
+        var m = this.members[this.order[this.o]];
+        if (this.oStage === 0) {
+          // A stable id from the evidence (the smallest TMDB key, else the title key), not from positions.
+          while (left > 0 && this.ox < m.length) {
+            var tm2 = cand[m[this.ox++]].tmdb; left--;
+            if (tm2 && (!this.oKey || tm2 < this.oKey)) this.oKey = tm2;
+          }
+          if (this.ox >= m.length) {
+            var key = (this.oKey || cand[m[0]].title);
+            key = cand[m[0]].it.kind + '|' + key;
+            this.oGid = 'v' + U.hash(key);
+            while (this.cat.variants[this.oGid]) this.oGid += '_';
+            this.oGroup = []; this.oStage = 1; this.ox = 0;
+          }
+        } else {
+          while (left > 0 && this.ox < m.length) {
+            var it = cand[m[this.ox++]].it; left--;
+            it._g = this.oGid; this.oGroup.push(it);
+          }
+          if (this.ox >= m.length) {
+            this.cat.variants[this.oGid] = this.oGroup;
+            this.cat.variantGroups++; this.cat.variantExtra += this.oGroup.length - 1;
+            this.o++; this.ox = 0; this.oStage = 0; this.oKey = ''; this.oGid = ''; this.oGroup = null;
+          }
         }
       }
     }
-    for (var b = 0; b < bucketOrder.length; b++) {
-      var list = buckets[bucketOrder[b]], tm0 = '', conflict = false;
-      for (i = 0; i < list.length && !conflict; i++) {
-        var tm = cand[list[i]].tmdb;
-        if (!tm) continue;
-        if (!tm0) tm0 = tm; else if (tm !== tm0) conflict = true; // conflicting TMDB ids: different titles that share a name and year
-      }
-      if (conflict) continue;
-      for (i = 1; i < list.length; i++) union(list[0], list[i]);
-    }
-    if (!parent) return;
-    // Members in position order, the root first; groups in the order of their roots (ids that collide
-    // get their '_' suffix in that order, as before).
-    var members = [], order = [];
-    for (x = 0; x < n; x++) {
-      if (parent[x] < 0) continue; // a root (listed with its first member) or a title never linked
-      var r = find(x);
-      if (!members[r]) { members[r] = [r]; order.push(r); }
-      members[r].push(x);
-    }
-    order.sort(function (a, z) { return a - z; });
-    for (var o = 0; o < order.length; o++) {
-      var m = members[order[o]];
-      // A stable id from the evidence (the smallest TMDB key, else the title key), not from positions.
-      var key = '';
-      for (i = 0; i < m.length; i++) if (cand[m[i]].tmdb && (!key || cand[m[i]].tmdb < key)) key = cand[m[i]].tmdb;
-      if (!key) key = cand[m[0]].title;
-      key = cand[m[0]].it.kind + '|' + key;
-      var gid = 'v' + U.hash(key), g = [];
-      while (cat.variants[gid]) gid += '_';
-      for (i = 0; i < m.length; i++) { cand[m[i]].it._g = gid; g.push(cand[m[i]].it); }
-      cat.variants[gid] = g;
-      cat.variantGroups++; cat.variantExtra += g.length - 1;
-    }
-  }
+    return this.phase >= 4;
+  };
 
   /*
    * Saved version groups (final review TV-2): grouping costs about a third of a catalog build on lists with
@@ -185,83 +235,171 @@
    * kinds[kind], catalog order).
    */
   var VARIANT_V = 1;
-  function applyGroups(cat, snap, maxYear) {
-    if (!snap || snap.v !== VARIANT_V || snap.pm !== META_V || snap.y !== maxYear || !(snap.list instanceof Array)) return false;
-    var set = [], ok = true, i, j;
-    for (i = 0; i < snap.list.length && ok; i++) {
-      var e = snap.list[i], kl = e instanceof Array && (e[1] === 'movie' || e[1] === 'series') ? cat.kinds[e[1]] : null;
-      if (!kl || typeof e[0] !== 'string' || e.length < 4 || cat.variants[e[0]]) { ok = false; break; }
-      var g = [];
-      for (j = 2; j < e.length; j++) {
-        var it = kl[e[j]];
-        if (!it || it._g) { ok = false; break; }
-        it._g = e[0]; set.push(it); g.push(it);
-      }
-      if (ok) { cat.variants[e[0]] = g; cat.variantGroups++; cat.variantExtra += g.length - 1; }
-    }
-    if (ok) return true;
-    for (i = 0; i < set.length; i++) delete set[i]._g;
-    cat.variants = Object.create(null); cat.variantGroups = 0; cat.variantExtra = 0;
-    return false;
+  // The saved-groups header fits this build (same grouping / title-parser versions and year limit).
+  function groupsHeaderOk(snap, maxYear) {
+    return !!snap && snap.v === VARIANT_V && snap.pm === META_V && snap.y === maxYear && snap.list instanceof Array;
   }
+
+  function emptyCatalog() {
+    var cat = Object.create(Catalog.prototype);
+    cat.items = [];
+    cat.byId = {};
+    cat.kinds = { live: [], movie: [], series: [], episode: [] };
+    cat.groups = { live: [], movie: [], series: [] };
+    cat.topics = {};
+    cat.duplicates = 0;
+    cat.variants = Object.create(null); // variant group id -> its titles (round 5: quality versions)
+    cat.variantGroups = 0; cat.variantExtra = 0;
+    cat.byGroup = {};      // 'kind|group' -> items, so category lists don't rescan the catalog
+    cat.adultGroups = {};  // 'kind|group' -> 1 when every title in it is flagged adult by the provider
+    cat.adultCount = {};
+    cat.groupsRestored = false;
+    return cat;
+  }
+
+  /*
+   * Building a catalog as a job, for the same reason as VariantJob: step(budget) does about budget
+   * units (items normalized, saved groups applied, candidates collected, grouping units) and
+   * returns true when the catalog is complete. The app steps it in ~8 ms slices and publishes a
+   * stage (live, then live + movies, then everything) only when that stage's job is done, so the
+   * published catalog is always whole and caches keyed by catalog identity stay valid. step() with
+   * no budget builds at once, in the input order, with the same result as the old constructor.
+   * job.processed / job.total count input items; job.phase is 'items', 'grouping' or 'done'.
+   * opts.groups: a variantSnapshot() of this very item set (see above).
+   */
+  function BuildJob(items, opts) {
+    this.catalog = emptyCatalog();
+    this.items = items || [];
+    this.total = this.items.length;
+    this.processed = 0;
+    this.phase = 'items';
+    this.maxYear = new Date().getFullYear() + 1;
+    this.snap = opts && opts.groups;
+    // Null-prototype maps: a category named '__proto__' or 'constructor' stays plain data.
+    this.groupSeen = { live: Object.create(null), movie: Object.create(null), series: Object.create(null) };
+    this.adultCount = {};
+    this.vcand = [];
+    this.variantJob = null;
+    this.gIdx = 0; this.gMember = 0; this.gList = null; this.gGroup = null; this.gSet = [];
+    this.vx = 0;
+  }
+  BuildJob.prototype.addItem = function (it) {
+    var cat = this.catalog;
+    if (!it || !it.id || !cat.kinds[it.kind]) return;
+    var prev = cat.byId[it.id];
+    if (prev) {
+      // Same identity twice: keep the first, remember other URLs as fallbacks.
+      cat.duplicates++;
+      if (it.url && it.url !== prev.url) (prev.alts || (prev.alts = [])).indexOf(it.url) < 0 && prev.alts.push(it.url);
+      return;
+    }
+    it._n = U.normalize(it.title);
+    it._s = T.searchKey(it._n); // the same string for plain ASCII titles: no extra memory
+    // Item objects are reused across staged builds (live, then live + movies, then all): a version
+    // group from an earlier stage must not leak into this one (saved groups check for a clean _g).
+    if (it._g) it._g = undefined;
+    cat.byId[it.id] = it;
+    cat.items.push(it);
+    if (it.kind === 'movie' || it.kind === 'series') {
+      if (this.snap) parseMeta(it, this.maxYear); else this.vcand.push(titleMeta(it, this.maxYear));
+    }
+    it._ord = cat.kinds[it.kind].length; // playlist position, the tie-break when numbers repeat
+    cat.kinds[it.kind].push(it);
+    if (it.kind !== 'episode') {
+      var gk = it.kind, seen = this.groupSeen[gk];
+      // One lookup per title: the group record carries its 'kind|group' key and item list, so no key
+      // string is built per title (measured: about a fifth of the build time at 100k entries).
+      var rec = seen[it.group];
+      if (!rec) {
+        var key = gk + '|' + it.group, g = { name: it.group, kind: gk, count: 0, topics: topicsOf(it.group) };
+        cat.groups[gk].push(g);
+        rec = seen[it.group] = { g: g, key: key, list: cat.byGroup[key] = [] };
+      }
+      rec.g.count++;
+      rec.list.push(it);
+      if (it.adult) this.adultCount[rec.key] = (this.adultCount[rec.key] || 0) + 1;
+      var tp = it.topics = rec.g.topics;
+      for (var t = 0; t < tp.length; t++) (cat.topics[tp[t]] || (cat.topics[tp[t]] = [])).push(it);
+    }
+    if (it.seasons) cat.attachSeasons(it, it.seasons);
+  };
+  // One saved group entry at a time; false (with everything rolled back) when the snapshot does
+  // not fit this item set exactly, so grouping runs instead. Budget counts group members.
+  BuildJob.prototype.applyGroupsStep = function (budget) {
+    var cat = this.catalog, snap = this.snap, left = budget;
+    while (left > 0) {
+      if (!this.gList) {
+        if (this.gIdx >= snap.list.length) { cat.groupsRestored = true; return 'done'; }
+        var e = snap.list[this.gIdx];
+        var kl = e instanceof Array && (e[1] === 'movie' || e[1] === 'series') ? cat.kinds[e[1]] : null;
+        if (!kl || typeof e[0] !== 'string' || e.length < 4 || cat.variants[e[0]]) return this.groupsFailed();
+        this.gList = kl; this.gGroup = []; this.gMember = 2;
+      }
+      var entry = snap.list[this.gIdx];
+      while (left > 0 && this.gMember < entry.length) {
+        var it = this.gList[entry[this.gMember++]]; left--;
+        if (!it || it._g) return this.groupsFailed();
+        it._g = entry[0]; this.gSet.push(it); this.gGroup.push(it);
+      }
+      if (this.gMember >= entry.length) {
+        cat.variants[entry[0]] = this.gGroup;
+        cat.variantGroups++; cat.variantExtra += this.gGroup.length - 1;
+        this.gIdx++; this.gList = null; this.gGroup = null;
+      }
+    }
+    return 'more';
+  };
+  BuildJob.prototype.groupsFailed = function () {
+    var cat = this.catalog;
+    for (var i = 0; i < this.gSet.length; i++) this.gSet[i]._g = undefined;
+    cat.variants = Object.create(null); cat.variantGroups = 0; cat.variantExtra = 0;
+    cat.groupsRestored = false;
+    this.gSet = []; this.gList = null; this.gGroup = null;
+    return 'failed';
+  };
+  BuildJob.prototype.step = function (budget) {
+    var left = budget > 0 ? budget : Infinity, cat = this.catalog;
+    while (left > 0 && this.phase !== 'done') {
+      if (this.phase === 'items') {
+        var end = Math.min(this.total, this.processed + left);
+        left -= end - this.processed;
+        while (this.processed < end) this.addItem(this.items[this.processed++]);
+        if (this.processed < this.total) break;
+        cat.adultCount = this.adultCount;
+        for (var ak in this.adultCount) {
+          if (this.adultCount.hasOwnProperty(ak) && cat.byGroup[ak] && this.adultCount[ak] === cat.byGroup[ak].length) cat.adultGroups[ak] = 1;
+        }
+        this.phase = 'grouping';
+        this.groupStage = this.snap && groupsHeaderOk(this.snap, this.maxYear) ? 'saved' : this.snap ? 'collect' : 'variants';
+      } else if (this.groupStage === 'saved') {
+        var r = this.applyGroupsStep(left);
+        if (r === 'done') { this.phase = 'done'; break; }
+        if (r === 'failed') { this.groupStage = 'collect'; continue; }
+        break; // budget spent inside the saved groups
+      } else if (this.groupStage === 'collect') {
+        // The saved groups did not fit: collect the grouping candidates from the built items.
+        var items = cat.items, end2 = Math.min(items.length, this.vx + left);
+        left -= end2 - this.vx;
+        for (; this.vx < end2; this.vx++) {
+          var vi = items[this.vx];
+          if (vi.kind === 'movie' || vi.kind === 'series') this.vcand.push(titleMeta(vi, this.maxYear));
+        }
+        if (this.vx < items.length) break;
+        this.groupStage = 'variants';
+      } else {
+        if (!this.variantJob) this.variantJob = new VariantJob(cat, this.vcand);
+        if (this.variantJob.step(left)) this.phase = 'done';
+        break; // the variant job spent the budget (or finished)
+      }
+    }
+    return this.phase === 'done';
+  };
 
   // opts.groups: a variantSnapshot() of this very item set (see above).
   function Catalog(items, opts) {
-    this.items = [];
-    this.byId = {};
-    this.kinds = { live: [], movie: [], series: [], episode: [] };
-    this.groups = { live: [], movie: [], series: [] };
-    this.topics = {};
-    this.duplicates = 0;
-    this.variants = Object.create(null); // variant group id -> its titles (round 5: quality versions)
-    this.variantGroups = 0; this.variantExtra = 0;
-    this.byGroup = {};      // 'kind|group' -> items, so category lists don't rescan the catalog
-    this.adultGroups = {};  // 'kind|group' -> 1 when every title in it is flagged adult by the provider
-    // Null-prototype maps: a category named '__proto__' or 'constructor' stays plain data.
-    var groupSeen = { live: Object.create(null), movie: Object.create(null), series: Object.create(null) }, adultCount = {};
-    var vcand = [], maxYear = new Date().getFullYear() + 1, snap = opts && opts.groups;
-    for (var i = 0; i < (items || []).length; i++) {
-      var it = items[i];
-      if (!it || !it.id || !this.kinds[it.kind]) continue;
-      var prev = this.byId[it.id];
-      if (prev) {
-        // Same identity twice: keep the first, remember other URLs as fallbacks.
-        this.duplicates++;
-        if (it.url && it.url !== prev.url) (prev.alts || (prev.alts = [])).indexOf(it.url) < 0 && prev.alts.push(it.url);
-        continue;
-      }
-      it._n = U.normalize(it.title);
-      it._s = T.searchKey(it._n); // the same string for plain ASCII titles: no extra memory
-      this.byId[it.id] = it;
-      this.items.push(it);
-      if (it.kind === 'movie' || it.kind === 'series') { if (snap) parseMeta(it, maxYear); else vcand.push(titleMeta(it, maxYear)); }
-      it._ord = this.kinds[it.kind].length; // playlist position, the tie-break when numbers repeat
-      this.kinds[it.kind].push(it);
-      if (it.kind !== 'episode') {
-        var gk = it.kind, seen = groupSeen[gk];
-        // One lookup per title: the group record carries its 'kind|group' key and item list, so no key
-        // string is built per title (measured: about a fifth of the build time at 100k entries).
-        var rec = seen[it.group];
-        if (!rec) {
-          var key = gk + '|' + it.group, g = { name: it.group, kind: gk, count: 0, topics: topicsOf(it.group) };
-          this.groups[gk].push(g);
-          rec = seen[it.group] = { g: g, key: key, list: this.byGroup[key] = [] };
-        }
-        rec.g.count++;
-        rec.list.push(it);
-        if (it.adult) adultCount[rec.key] = (adultCount[rec.key] || 0) + 1;
-        var tp = it.topics = rec.g.topics;
-        for (var t = 0; t < tp.length; t++) (this.topics[tp[t]] || (this.topics[tp[t]] = [])).push(it);
-      }
-      if (it.seasons) this.attachSeasons(it, it.seasons);
-    }
-    this.adultCount = adultCount;
-    this.groupsRestored = !!snap && applyGroups(this, snap, maxYear);
-    if (snap && !this.groupsRestored) {
-      for (i = 0; i < this.items.length; i++) { var vi = this.items[i]; if (vi.kind === 'movie' || vi.kind === 'series') vcand.push(titleMeta(vi, maxYear)); }
-    }
-    if (!this.groupsRestored) buildVariants(this, vcand);
-    for (var ak in adultCount) if (adultCount.hasOwnProperty(ak) && this.byGroup[ak] && adultCount[ak] === this.byGroup[ak].length) this.adultGroups[ak] = 1;
+    var job = new BuildJob(items, opts);
+    job.step();
+    return job.catalog;
   }
 
   // The version groups in the saved form opts.groups takes (see applyGroups); null when there are none.
@@ -608,7 +746,7 @@
     });
   }
 
-  var api = { Catalog: Catalog, isHidden: isHidden, fromM3u: fromM3u, topicsOf: topicsOf, sort: sort, serialize: serialize,
+  var api = { Catalog: Catalog, BuildJob: BuildJob, isHidden: isHidden, fromM3u: fromM3u, topicsOf: topicsOf, sort: sort, serialize: serialize,
     facets: facets, filter: filter, yearOf: yearOf, genresOf: genresOf, FACET_MIN: FACET_MIN, FACET_SHARE: FACET_SHARE, TOPICS: TOPICS.map(function (t) { return t[0]; }) };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.catalog = api; }

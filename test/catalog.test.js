@@ -129,3 +129,61 @@ test('own channel numbers reorder lists and swap with the channel that had the n
   d.renumber(lib2.setChannelNumber(d.get('z'), 3, d.kinds.live));
   assert.deepStrictEqual(d.kinds.live.map(function (x) { return x.id + ':' + x.num; }), ['z:3', 'x:9', 'y:9']);
 });
+
+// Progressive loading: the sliced build and the staged subsets give the synchronous catalog.
+test('BuildJob in small steps equals the synchronous catalog, in the same order', function () {
+  function items() {
+    return [
+      { id: 'x:m:1', kind: 'movie', title: 'Inception (2010) 4K', group: 'Movies', url: 'u1', tmdb: '7' },
+      { id: 'x:l:1', kind: 'live', title: 'Sports One', group: 'Sports', url: 'u2' },
+      { id: 'x:s:1', kind: 'series', title: 'Great Show (2020)', group: 'Series', url: 'u3',
+        seasons: [{ season: 1, episodes: [{ id: 'x:e:1', kind: 'episode', title: 'Pilot', url: 'u4' }] }] },
+      { id: 'x:m:2', kind: 'movie', title: 'Inception (2010)', group: 'Movies', url: 'u5' },
+      { id: 'x:l:1', kind: 'live', title: 'Sports One', group: 'Sports', url: 'backup' }, // duplicate id
+      { id: 'x:m:3', kind: 'movie', title: 'Late Night (2021)', group: 'Private', url: 'u6', adult: true },
+      { id: 'x:s:2', kind: 'series', title: 'Great Show (2020) HD', group: 'Series', url: 'u7' },
+      { id: 'x:l:2', kind: 'live', title: 'Kids One', group: 'أطفال', url: 'u8' }
+    ];
+  }
+  function shape(c) {
+    return {
+      items: c.items.map(function (x) { return x.id + '|' + (x._g || '') + '|' + x._ord; }),
+      kinds: Object.keys(c.kinds).map(function (k) { return k + ':' + c.kinds[k].map(function (x) { return x.id; }).join(','); }),
+      groups: Object.keys(c.groups).map(function (k) { return k + ':' + c.groups[k].map(function (g) { return g.name + '=' + g.count; }).join(','); }),
+      variants: Object.keys(c.variants).map(function (k) { return k + ':' + c.variants[k].map(function (x) { return x.id; }).join(','); }),
+      duplicates: c.duplicates, adultGroups: c.adultGroups
+    };
+  }
+  var sync = new CAT.Catalog(items());
+  var job = new CAT.BuildJob(items()), phases = {}, last = -1, guard = 0;
+  while (!job.step(2)) {
+    phases[job.phase] = true;
+    assert(job.processed >= last && job.processed <= job.total, 'progress only moves forward');
+    last = job.processed;
+    assert(++guard < 1000, 'the job finishes');
+  }
+  assert.strictEqual(job.phase, 'done');
+  assert.strictEqual(job.processed, job.total);
+  assert(phases.grouping, 'grouping is its own sliced phase');
+  assert.deepStrictEqual(shape(job.catalog), shape(sync));
+
+  // Staged subsets reuse the same item objects (live, then live + movies, then everything):
+  // the final catalog still matches, and saved version groups still apply after a stage set _g.
+  var staged = items();
+  var liveOnly = new CAT.Catalog(staged.filter(function (it) { return it.kind === 'live'; }));
+  assert.deepStrictEqual(liveOnly.items.map(function (x) { return x.id; }), ['x:l:1', 'x:l:2']);
+  var withMovies = new CAT.Catalog(staged.filter(function (it) { return it.kind === 'live' || it.kind === 'movie'; }));
+  assert.strictEqual(withMovies.count('series'), 0);
+  assert(withMovies.get('x:m:1')._g, 'the movie stage grouped its versions');
+  var snap = JSON.parse(JSON.stringify(sync.variantSnapshot()));
+  var full = new CAT.Catalog(staged, { groups: snap });
+  assert.strictEqual(full.groupsRestored, true, 'saved groups apply on reused item objects');
+  assert.deepStrictEqual(shape(full), shape(sync));
+  // A snapshot that does not fit is rolled back in slices too, then grouping runs.
+  var bad = { v: snap.v, pm: snap.pm, y: snap.y, list: snap.list.concat([['vBad', 'movie', 0, 99]]) };
+  var job2 = new CAT.BuildJob(items(), { groups: bad });
+  guard = 0;
+  while (!job2.step(1)) assert(++guard < 1000, 'the rollback job finishes');
+  assert.strictEqual(job2.catalog.groupsRestored, false);
+  assert.deepStrictEqual(shape(job2.catalog), shape(sync));
+});
