@@ -322,6 +322,14 @@
         out.push({ label: t('set.homeAmbientBg'), value: pref('homeAmbientBg') !== false ? t('common.on') : t('common.off'), note: t('set.homeAmbientBgNote'), action: function () {
           setPref('homeAmbientBg', pref('homeAmbientBg') === false);
         } });
+        // Visual capability (appended last): auto/modern/compat classification and measurement
+        // only; no artwork ceiling moves in any mode yet (js/core/visualcap.js).
+        var vc = app.visualCap ? app.visualCap() : { override: 'auto', tier: 'compat' };
+        out.push({ label: t('set.visualMode'),
+          value: vc.override === 'auto' ? t('visual.auto') + ' (' + t('visual.' + vc.tier) + ')' : t('visual.' + vc.override),
+          note: t('set.visualModeNote'), action: function () {
+            setPref('visualMode', cycle(['auto', 'modern', 'compat'], vc.override));
+          } });
       } else if (sec === 'language') {
         [['', t('set.langAuto')], ['en', 'English'], ['ar', 'العربية']].forEach(function (l) {
           out.push({ label: l[1], value: (pref('lang') || '') === l[0] ? '✓' : '', action: function () { setLanguage(app, l[0]); } });

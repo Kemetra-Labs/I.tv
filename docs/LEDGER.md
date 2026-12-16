@@ -751,6 +751,54 @@ dipped through black), and an off switch for the effect.
   over a bright poster, crossfade smoothness and browsing speed on an old TV are DEVICE
   VALIDATION REQUIRED (TEST-MATRIX HA-1 to HA-3).
 
+## Visual capability layer: classify and measure, raise nothing (2026-12-16)
+
+UX council idea 5, at the council's strict timing: measurement preparation only, no blind
+ceiling raise before a real-device session with numbers. The owner's TV is a modern 2024
+56-inch LG; the oldest supported platform (webOS 3 / Chromium 38, Tizen 2017 / Chromium 47)
+stays the floor and loses nothing.
+
+- **Tier gate.** `js/core/visualcap.js` classifies modern/compat from the Chromium engine
+  major already in the user agent (`ITV.platform.info`): engine >= 85 is modern (roughly
+  2022-and-later TV engines), the floor and any unknown engine are compat. Settings >
+  Display > Visual capability (appended last, per profile, pref `visualMode`) offers
+  Automatic / Modern / Compatibility; forcing a mode is explicit and reversible, and the
+  note says plainly that nothing else changes yet. Imported settings accept only the
+  three offered values.
+- **Ceilings unchanged, by construction.** `visualcap.ceilings()` returns today's sizes
+  for both tiers and for a manual Modern override alike: backdrop w1280, poster w342,
+  wide w780, no neighbour prefetch, `raised: false`. No call site was repointed, so
+  backdrop/poster sharpness, prefetch and effects behave exactly as before this PR.
+  Raising any of them for the modern tier is a later change that must cite device-session
+  numbers (TEST-MATRIX VC-2/VC-3), not this classification.
+- **Measurement.** A sampler window runs on the first session that actually browses
+  (60 s; an idle window stores nothing and the next launch retries) and on demand from
+  Health Center > App > Measure visual performance now (30 s). It records key-press to
+  painted focus (dispatch start to the next rAF frame; median/p95/max over arrow
+  presses), frame intervals and an estimated dropped-frame count while an arrow is held
+  (intervals past two 60 Hz frames), and the count plus decoded pixel sizes of artwork
+  loaded in the window (largest picture, total megapixels). Download bytes are not
+  claimed: they are not honestly measurable for cross-origin provider artwork, and the
+  Health row says so. The frame loop runs only around arrow keys inside a window;
+  outside one, artwork notes are a single boolean check. Every entry point is guarded
+  so diagnostics cannot break input.
+- **Storage and display.** The last measurement (numbers and enums only, bounded and
+  rebuilt field by field) persists in the existing local Health record, shows in Health
+  Center > App next to the detected/forced tier and engine, is cleared with the other
+  diagnostics, and rides in the sanitized report as `visual.current` (with
+  `ceilingsRaised: false`) and `visual.lastMeasurement`. Nothing leaves the TV.
+- **Deferred by measurement, not implemented:** a UHD-panel (3840-wide canvas) experiment
+  and blur / Ken Burns touches. Both are separate, later experiments gated on VC-2/VC-3
+  numbers, modern tier only, off under Reduce motion, compat untouched; see TEST-MATRIX
+  VC-4. The A/B session plan (ambient artwork background, live Home background, w1280
+  backdrop sharpness on the 56-inch panel) is TEST-MATRIX VC-3.
+- **Tests:** `test/visualcap.test.js` (8 tests: detection incl. floor/unknown, override
+  resolution, ceilings identical in both tiers, sampler with a fake clock/rAF incl. a
+  100 ms stall, auto-stop and idle-window rule, preference default/per-profile/import
+  check, Health persistence/sanitization/report, en + ar strings and wiring). Tier
+  accuracy, measurement overhead and every number on real hardware are DEVICE
+  VALIDATION REQUIRED (TEST-MATRIX VC-1 to VC-4).
+
 # History
 
 Each round's notes as written at the time, kept for reference. Status words and counts below describe that moment;

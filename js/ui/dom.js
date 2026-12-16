@@ -35,13 +35,14 @@
     box.appendChild(ph);
     url = U.safeUrl(url);
     if (url && !badImg.get(url)) {
-      var img = new Image();
+      var img = new Image(), noted = false;
       img.className = 'art-img';
-      img.onload = function () { if (img.parentNode !== box) box.appendChild(img); ph.style.display = 'none'; };
+      var note = function () { if (!noted && ITV.visualNoteImage) { noted = true; ITV.visualNoteImage(img.naturalWidth, img.naturalHeight); } };
+      img.onload = function () { if (img.parentNode !== box) box.appendChild(img); ph.style.display = 'none'; note(); };
       img.onerror = function () { badImg.set(url, 1); };
       img.src = url;
       // Already decoded (browser cache): show it now instead of flashing the placeholder for a frame.
-      if (img.complete && img.naturalWidth) { box.appendChild(img); ph.style.display = 'none'; }
+      if (img.complete && img.naturalWidth) { box.appendChild(img); ph.style.display = 'none'; note(); }
       box._img = img;
     }
     return box;
