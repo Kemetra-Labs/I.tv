@@ -15,7 +15,7 @@ both an old and a new TV where possible: see the platform matrix in docs/REPORT-
 
 Suggested order: 1, FR-1 (does the app start at all on webOS 3), 2, 7, 8, 14, then the rest by round.
 
-Rows: 101 (100 apply to LG webOS, 95 to Samsung Tizen; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR). Ids are stable: earlier notes and the ledger refer to them.
+Rows: 111 (110 apply to LG webOS, 105 to Samsung Tizen; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR, the 10 CP rows with the phone companion). The CP rows need the Android app from `companion-android/` on a phone on the same Wi-Fi as the TV; record the phone model and Android version too. Ids are stable: earlier notes and the ledger refer to them.
 
 | ID | Round | Area | Test | LG webOS | Samsung Tizen |
 | --- | --- | --- | --- | --- | --- |
@@ -120,8 +120,25 @@ Rows: 101 (100 apply to LG webOS, 95 to Samsung Tizen; the 7 BR rows were added 
 | PC-6 | Player controls | Episodes panel | Blue or the Episodes control opens the panel over the video while playback continues (no stutter): current season, playing episode highlighted and focused, thumbnails when the provider has them, minutes, progress and watched ticks; Left / Right change season (mirrored in Arabic); OK plays another episode and resumes it where it was left, saving the current one's position; Back closes. Xtream: a series whose list was not loaded shows "Loading…" and then the list. Time to open on the slowest TV with a long season (100+ episodes) | pending | pending |
 | PC-7 | Player controls | Go to time | Green or the Go to time control: digits type minutes (and hours on videos of an hour or more), Left / Right move between fields, Down reaches the keypad for remotes without digits; a time past the end is refused with a message; OK seeks there and the preview mark on the time bar matched it; Back cancels without seeking. Check seek precision on HLS VOD | pending | pending |
 | PC-8 | Player controls | Arabic | Language Arabic: controls row and hints read right to left with media glyphs (««, »», ▕◀, ▶▏) unmirrored; the episodes panel sits on the left; Go to time fields stay hours : minutes : seconds from left to right; Arabic text renders with the TV's fonts | pending | pending |
+| CP-1 | Companion | Android app | The companion APK (CI build of `companion-android/`) installs on an Android 8.0+ phone (minSdk 26); Start listening shows a notification with Stop and the phone's `IP:port`; Stop ends it; nothing listens after a phone restart | pending | pending |
+| CP-2 | Companion | Connect | Settings > Phone companion: turn on, type the phone's address with the remote (IP keyboard, field stays left to right in Arabic); the status goes to "Type the code on <phone>" within a few seconds; a public or malformed address is refused with a message | pending | pending |
+| CP-3 | Companion | Pairing | The 6-digit code and its countdown show on the TV; typing it on the phone pairs within a few seconds (record the time from the last digit to "Connected": the TV computes X25519 in ES5); a wrong code fails ("Pairing failed") and Pair a phone shows a new code; 5 wrong codes lock pairing for a minute, also after restarting the app | pending | pending |
+| CP-4 | Companion | Keys | Phone arrows, OK, Back, Home, Play/Pause and the color keys act like the remote on Home, Movies, Live TV and the player, with no noticeable lag; in Settings / Sources / Health only Back and Home work and the TV says "Do this with the TV remote." | pending | pending |
+| CP-5 | Companion | Text and search | Search typed on the phone (English and Arabic) appears in Search and results list on the phone; text goes into a focused TV prompt; the PIN pad never takes phone text | pending | pending |
+| CP-6 | Companion | Play / favorites | Play from the phone's results starts the title on the TV; Favorite / My List from the phone show in the TV's library; on a Kids profile a hidden title is refused and never listed | pending | pending |
+| CP-7 | Companion | TV suspend | Leave the app (Home button / another app), come back: the connection closed while away and reconnects within ~10 s without pairing again; record whether the TV keeps the socket open in the background (it should not) | pending | pending |
+| CP-8 | Companion | Phone sleep / Wi-Fi | Lock the phone for 5 minutes, toggle its Wi-Fi, or move it out of range: the TV shows "The phone cannot be reached. Trying again in n s" (backoff up to 60 s) and reconnects on its own when the phone listens again; the app stays responsive the whole time | pending | pending |
+| CP-9 | Companion | Revoke | Remove this phone on the TV (asks first, Cancel focused): the phone is disconnected at once, cannot reconnect with its old pairing, and can pair again with a new code | pending | pending |
+| CP-10 | Companion | Password confirm | With the TMDB key prompt open, text from the phone asks on the TV (Allow / Decline, 60 s); Decline sends nothing into the field; Allow fills it; the phone never sees the field's content | pending | pending |
 
 ## Automated evidence available today (not device evidence)
+
+- Phone companion: `test/companion.test.js` (the protocol doc's vectors including the full pairing transcript,
+  replay / forged MAC / strict JSON, timers, rate limits, lockout, address checks, Kids / PIN / protected-screen
+  rules, outbound filtering, no secure random means no pairing), `test/companion-link.test.js` (backoff,
+  connect timeout, no reconnect after fatal close codes, oversize frames, suspend / off, revoke) and `test/e2e/companion.js [en|ar]` (desktop
+  Chromium against the JVM phone engine over a loopback WebSocket). Not device evidence for CP-1 to CP-10;
+  the Android app itself has never run on a phone.
 
 - Branding: `test/brand.test.js` (intro timing and skip rules, icon / splash / backdrop sizes, logo SVGs, strings) and
   `test/e2e/branding.js [en|ar]` (intro shows, minimum time, key skip, hard cap with storage that never answers,

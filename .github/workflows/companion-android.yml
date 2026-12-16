@@ -1,0 +1,79 @@
+# Builds and tests the Android companion (companion-android/). The TV app is not touched by this workflow.
+# No secrets: the APK is debug-signed with the runner's throwaway debug key. Release signing is an owner step
+# (companion-android/README.md "Release build").
+name: companion-android
+
+on:
+  pull_request:
+    paths:
+      - "companion-android/**"
+      - ".github/workflows/companion-android.yml"
+      - "docs/COMPANION-PROTOCOL-VECTORS.json"
+  push:
+    branches: [main]
+    paths:
+      - "companion-android/**"
+      - ".github/workflows/companion-android.yml"
+      - "docs/COMPANION-PROTOCOL-VECTORS.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: companion-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: companion-android
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      # Refuses a gradle-wrapper.jar that is not an official Gradle release.
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The runner image ships an Android SDK (ANDROID_HOME). Use its own sdkmanager; no third-party setup action.
+      - name: Install the SDK packages the app compiles against
+        run: |
+          SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)"
+          echo "Using $SDKM"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+
+      - name: Protocol, logic and bridge tests (plain JVM)
+        run: ./gradlew --no-daemon :protocol:test :logic:test :bridge-cli:test
+
+      - name: App unit tests, lint and debug APK
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zezo-tv-companion-debug-apk
+          path: companion-android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload test and lint reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: companion-android-reports
+          path: |
+            companion-android/*/build/reports/
+            companion-android/*/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -191,7 +191,7 @@
     var zone = 'sec';
     // New sections go last, so the positions of the existing ones never change.
     var returnTo = null;
-    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'display', 'personal', 'about', 'health', 'library'];
+    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'display', 'personal', 'about', 'health', 'library', 'companion'];
     var sections = new UI.VList(secEl, {
       rowH: 84, height: 840,
       render: function (s) { return D.h('div', 'set-sec', t('set.' + s)); },
@@ -211,6 +211,8 @@
       onSelect: function (r) { if (r.action) r.action(); }
     });
     function setZone(z) { zone = z; sections.setFocused(z === 'sec'); rows.setFocused(z === 'rows'); }
+    // The companion's status, pairing code and countdown change on their own: redraw while that section is shown.
+    app.onCompanionChange = function () { var tp = app.top(); if (tp && tp.el === el && sections.current() === 'companion') refill(); };
     function fill(keepIdx) { rows.setItems(build(sections.current()), keepIdx); }
     function refill() { fill(rows.i); }
     function pref(k) { return app.lib.pref(k); }
@@ -386,6 +388,9 @@
         }
         out.push({ label: t('set.tmdbClear'), action: function () { clearTmdbCache(function () { app.toast(t('set.tmdbCleared')); }); } });
         out.push({ label: t('set.tmdbAttr'), note: t('set.tmdbLogo'), info: true });
+      } else if (sec === 'companion') {
+        // Phone companion (js/ui/companion-ui.js): off by default; changes wait for the PIN when one is set.
+        out = ITV.companionUI ? ITV.companionUI.rows(app, refill) : [];
       } else if (sec === 'about') {
         var pi = ITV.platform.info();
         out.push({ label: t('set.version'), value: ITV.brand.NAME + ' ' + app.version, info: true, brand: true });
@@ -416,7 +421,7 @@
           app.setTmdbConf({ on: true, key: key }); app.toast(t('set.tmdbKeySaved')); refill();
         };
         // A Latin key: the keyboard is not mirrored in Arabic (final review RTL-2, as transfer codes).
-        var enter = function () { UI.prompt({ title: t('set.tmdbKey'), note: t('set.tmdbKeyNote'), layout: 'key', layouts: ['key'], caps: true, ltr: true, maxLen: 400, onDone: save }); };
+        var enter = function () { UI.prompt({ title: t('set.tmdbKey'), note: t('set.tmdbKeyNote'), layout: 'key', layouts: ['key'], caps: true, ltr: true, maxLen: 400, secret: true, onDone: save }); };
         if (!tc.key) { enter(); return; }
         UI.menu({ title: t('set.tmdbKey'), items: [{ label: t('set.tmdbKey'), value: 'edit' }, { label: t('set.tmdbKeyRemove'), value: 'remove' }],
           onPick: function (it) {

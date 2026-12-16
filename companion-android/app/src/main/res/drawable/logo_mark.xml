@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- assets/logo-mark.svg as an Android vector (rounded square, gradient, highlight, Z + play). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="56dp" android:height="56dp"
+    android:viewportWidth="120" android:viewportHeight="120">
+    <path android:pathData="M32,4H88A28,28 0,0 1,116 32V88A28,28 0,0 1,88 116H32A28,28 0,0 1,4 88V32A28,28 0,0 1,32 4Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="4" android:startY="4" android:endX="116" android:endY="116">
+                <item android:offset="0" android:color="#FFFF5A82" />
+                <item android:offset="0.55" android:color="#FFE0245A" />
+                <item android:offset="1" android:color="#FFA5113F" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M32,4H88A28,28 0,0 1,116 32V88A28,28 0,0 1,88 116H32A28,28 0,0 1,4 88V32A28,28 0,0 1,32 4Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="4" android:endX="0" android:endY="116">
+                <item android:offset="0" android:color="#38FFFFFF" />
+                <item android:offset="0.5" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M32,31H86L36,81H66"
+        android:strokeColor="#FFFFFFFF" android:strokeWidth="14"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M70,69L91,81L70,93Z"
+        android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"
+        android:strokeLineJoin="round" />
+</vector>

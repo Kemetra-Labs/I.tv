@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keyboard screen: type on the phone, send into the text field focused on the TV. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            style="@style/Zezo.Title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:accessibilityHeading="true"
+            android:text="@string/keyboard_title" />
+
+        <TextView
+            android:id="@+id/status"
+            style="@style/Zezo.Body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:accessibilityLiveRegion="polite" />
+
+        <TextView
+            android:id="@+id/field"
+            style="@style/Zezo.Body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:accessibilityLiveRegion="polite" />
+
+        <EditText
+            android:id="@+id/text"
+            style="@style/Zezo.Field"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="top|start"
+            android:hint="@string/keyboard_hint"
+            android:imeOptions="actionSend|flagNoPersonalizedLearning"
+            android:importantForAutofill="no"
+            android:inputType="text|textNoSuggestions|textMultiLine"
+            android:maxLength="1024"
+            android:minLines="2"
+            android:textAlignment="viewStart"
+            android:textDirection="anyRtl" />
+
+        <TextView
+            android:id="@+id/count"
+            style="@style/Zezo.Note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/send"
+                style="@style/Zezo.Button"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:text="@string/send_text" />
+
+            <Button
+                android:id="@+id/sendEnter"
+                style="@style/Zezo.Button.Brand"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/send_enter" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/Zezo.Note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/lan_note" />
+    </LinearLayout>
+</ScrollView>

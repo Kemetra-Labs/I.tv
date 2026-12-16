@@ -1,0 +1,287 @@
+{
+  "about": "Zezo T.V companion protocol v1 test vectors. See docs/COMPANION-PROTOCOL.md section 'Test vectors'. Hex is lowercase; strings are compared exactly.",
+  "version": 1,
+  "sha256": [
+    {
+      "in": "abc",
+      "out": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "in": "مرحبا",
+      "out": "80eff1a750bb540045622ad23c148c8875790515e3f768c77d5dff8c1d221b49"
+    }
+  ],
+  "hmac": [
+    {
+      "token": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "sid": "0123456789abcdef0123456789abcdef",
+      "dir": "P",
+      "c": 2,
+      "t": "key",
+      "p": "{\"k\":\"OK\"}",
+      "macInput": "itv1|0123456789abcdef0123456789abcdef|P|2|key|{\"k\":\"OK\"}",
+      "mac": "cbc37ad27841c82513016b4cf5a194587bf3abb99a810e5bdbebc2e962560f5a",
+      "wire": "{\"t\":\"key\",\"c\":2,\"p\":\"{\\\"k\\\":\\\"OK\\\"}\",\"m\":\"cbc37ad27841c82513016b4cf5a194587bf3abb99a810e5bdbebc2e962560f5a\"}"
+    },
+    {
+      "token": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "sid": "0123456789abcdef0123456789abcdef",
+      "dir": "P",
+      "c": 7,
+      "t": "text",
+      "p": "{\"s\":\"مرحبا \\\"world\\\" \\\\ 1/2\",\"submit\":true}",
+      "macInput": "itv1|0123456789abcdef0123456789abcdef|P|7|text|{\"s\":\"مرحبا \\\"world\\\" \\\\ 1/2\",\"submit\":true}",
+      "mac": "ed90c50fecc988646fc6bb7e105ea7404159c2ce4eb6e85017c628e009a8b351",
+      "wire": "{\"t\":\"text\",\"c\":7,\"p\":\"{\\\"s\\\":\\\"مرحبا \\\\\\\"world\\\\\\\" \\\\\\\\ 1/2\\\",\\\"submit\\\":true}\",\"m\":\"ed90c50fecc988646fc6bb7e105ea7404159c2ce4eb6e85017c628e009a8b351\"}"
+    },
+    {
+      "token": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "sid": "0123456789abcdef0123456789abcdef",
+      "dir": "T",
+      "c": 1,
+      "t": "auth",
+      "p": "{}",
+      "macInput": "itv1|0123456789abcdef0123456789abcdef|T|1|auth|{}",
+      "mac": "1b171af1ab90c0f8f261040913f1ded1e94ffde2c2dac75f3d725128fedfc20e",
+      "wire": "{\"t\":\"auth\",\"c\":1,\"p\":\"{}\",\"m\":\"1b171af1ab90c0f8f261040913f1ded1e94ffde2c2dac75f3d725128fedfc20e\"}"
+    },
+    {
+      "token": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "sid": "0123456789abcdef0123456789abcdef",
+      "dir": "T",
+      "c": 3,
+      "t": "res",
+      "p": "{\"to\":2,\"ok\":false,\"code\":\"kids_blocked\"}",
+      "macInput": "itv1|0123456789abcdef0123456789abcdef|T|3|res|{\"to\":2,\"ok\":false,\"code\":\"kids_blocked\"}",
+      "mac": "a743f1a8462baa9f3bdbe5448bad7bec57f41d3cfd9449a3a3d40c10a3c379c1",
+      "wire": "{\"t\":\"res\",\"c\":3,\"p\":\"{\\\"to\\\":2,\\\"ok\\\":false,\\\"code\\\":\\\"kids_blocked\\\"}\",\"m\":\"a743f1a8462baa9f3bdbe5448bad7bec57f41d3cfd9449a3a3d40c10a3c379c1\"}"
+    }
+  ],
+  "pairing": {
+    "inputs": {
+      "tvId": "00112233445566778899aabbccddeeff",
+      "phoneId": "ffeeddccbbaa99887766554433221100",
+      "tvName": "Living room TV",
+      "phoneName": "Pixel 8",
+      "skT": "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+      "skP": "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
+      "nT": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+      "nP": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "code": "493027",
+      "rT": ["c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0", "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1", "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2", "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3", "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4", "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5"],
+      "rP": ["d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0", "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1", "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2", "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3", "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4", "d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5"]
+    },
+    "pkT": "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+    "pkP": "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+    "h0Input": "itv-pair-v1|00112233445566778899aabbccddeeff|ffeeddccbbaa99887766554433221100|8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a|de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f|a0a1a2a3a4a5a6a7a8a9aaabacadaeaf|b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "h0": "088d32e50a006f1d135657533456a00123eca495f207981a6b2e47f76ef4b562",
+    "sid": "856c3afb7164d317322a3c0960efad5e",
+    "commitInputT0": "itv-pair-v1|commit|T|0|4|088d32e50a006f1d135657533456a00123eca495f207981a6b2e47f76ef4b562",
+    "commitsT": ["994ef145575c2bd1981654f94b1049eb8cf711e37a8a9061602f3803e1e26cf0", "b07dd9acf5da089e2d71572cf9882ed31b26cec07057883c5b29b537c58ca073", "86a3f9d02bda3ea85f42fd8ab963b23fcad64c7adefb365c00a9c2013a7653c2", "5cc2568dbc20bbae0dc407941d088139fd1bb69adaa0455ef1301c6a08d618e8", "304185c38fa9d73a12bd4f4dd516885f55a3c1f55e7cf59a853ce7eff26ba03b", "92005ce925b03a5f0c8854a77c2fe747f1e3ffeb24cfa2399d9b8bcbb625a0ea"],
+    "commitsP": ["3d95695cde53debf6e145b7c203ec07335450f4e24f81f2a1d0b524d63097b96", "4abb16760479d4c9273e9a2dfb67bade2da4171c4ce6f67dc422effc342c6ca6", "b73bb7c852a662094acb8692e264050d10e139a81011eaa7afea0c9f5df40d06", "853d15df8639028f4dcd029699ec9eccc5f85a30f9999ef3a0627b78b7c568ea", "47c305a0936e0d3e53c813bafa16e5186df3e0badc5209247fbf61e94f6c4f00", "fc61d30d50123654e504885efd3f0f5ad4d22298cb4ca951edb4d827ff25ab8e"],
+    "shared": "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
+    "tokenInput": "itv-pair-v1|token|088d32e50a006f1d135657533456a00123eca495f207981a6b2e47f76ef4b562|493027",
+    "token": "52d98cdf34873d715384780a4922dba049605aecb11340451c5115e0e258bb15",
+    "messages": [
+      {
+        "from": "T",
+        "text": "{\"t\":\"hello\",\"c\":0,\"p\":\"{\\\"v\\\":1,\\\"mode\\\":\\\"pair\\\",\\\"tv\\\":\\\"00112233445566778899aabbccddeeff\\\",\\\"name\\\":\\\"Living room TV\\\",\\\"pk\\\":\\\"8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a\\\",\\\"n\\\":\\\"a0a1a2a3a4a5a6a7a8a9aaabacadaeaf\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"hello\",\"c\":0,\"p\":\"{\\\"v\\\":1,\\\"mode\\\":\\\"pair\\\",\\\"tv\\\":\\\"00112233445566778899aabbccddeeff\\\",\\\"phone\\\":\\\"ffeeddccbbaa99887766554433221100\\\",\\\"name\\\":\\\"Pixel 8\\\",\\\"pk\\\":\\\"de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f\\\",\\\"n\\\":\\\"b0b1b2b3b4b5b6b7b8b9babbbcbdbebf\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pc\",\"c\":0,\"p\":\"{\\\"i\\\":0,\\\"c\\\":\\\"3d95695cde53debf6e145b7c203ec07335450f4e24f81f2a1d0b524d63097b96\\\"}\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"pt\",\"c\":0,\"p\":\"{\\\"i\\\":0,\\\"c\\\":\\\"994ef145575c2bd1981654f94b1049eb8cf711e37a8a9061602f3803e1e26cf0\\\",\\\"r\\\":\\\"c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pr\",\"c\":0,\"p\":\"{\\\"i\\\":0,\\\"r\\\":\\\"d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pc\",\"c\":0,\"p\":\"{\\\"i\\\":1,\\\"c\\\":\\\"4abb16760479d4c9273e9a2dfb67bade2da4171c4ce6f67dc422effc342c6ca6\\\"}\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"pt\",\"c\":0,\"p\":\"{\\\"i\\\":1,\\\"c\\\":\\\"b07dd9acf5da089e2d71572cf9882ed31b26cec07057883c5b29b537c58ca073\\\",\\\"r\\\":\\\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pr\",\"c\":0,\"p\":\"{\\\"i\\\":1,\\\"r\\\":\\\"d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pc\",\"c\":0,\"p\":\"{\\\"i\\\":2,\\\"c\\\":\\\"b73bb7c852a662094acb8692e264050d10e139a81011eaa7afea0c9f5df40d06\\\"}\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"pt\",\"c\":0,\"p\":\"{\\\"i\\\":2,\\\"c\\\":\\\"86a3f9d02bda3ea85f42fd8ab963b23fcad64c7adefb365c00a9c2013a7653c2\\\",\\\"r\\\":\\\"c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pr\",\"c\":0,\"p\":\"{\\\"i\\\":2,\\\"r\\\":\\\"d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pc\",\"c\":0,\"p\":\"{\\\"i\\\":3,\\\"c\\\":\\\"853d15df8639028f4dcd029699ec9eccc5f85a30f9999ef3a0627b78b7c568ea\\\"}\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"pt\",\"c\":0,\"p\":\"{\\\"i\\\":3,\\\"c\\\":\\\"5cc2568dbc20bbae0dc407941d088139fd1bb69adaa0455ef1301c6a08d618e8\\\",\\\"r\\\":\\\"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pr\",\"c\":0,\"p\":\"{\\\"i\\\":3,\\\"r\\\":\\\"d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pc\",\"c\":0,\"p\":\"{\\\"i\\\":4,\\\"c\\\":\\\"47c305a0936e0d3e53c813bafa16e5186df3e0badc5209247fbf61e94f6c4f00\\\"}\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"pt\",\"c\":0,\"p\":\"{\\\"i\\\":4,\\\"c\\\":\\\"304185c38fa9d73a12bd4f4dd516885f55a3c1f55e7cf59a853ce7eff26ba03b\\\",\\\"r\\\":\\\"c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pr\",\"c\":0,\"p\":\"{\\\"i\\\":4,\\\"r\\\":\\\"d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pc\",\"c\":0,\"p\":\"{\\\"i\\\":5,\\\"c\\\":\\\"fc61d30d50123654e504885efd3f0f5ad4d22298cb4ca951edb4d827ff25ab8e\\\"}\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"pt\",\"c\":0,\"p\":\"{\\\"i\\\":5,\\\"c\\\":\\\"92005ce925b03a5f0c8854a77c2fe747f1e3ffeb24cfa2399d9b8bcbb625a0ea\\\",\\\"r\\\":\\\"c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"pr\",\"c\":0,\"p\":\"{\\\"i\\\":5,\\\"r\\\":\\\"d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5\\\"}\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"auth\",\"c\":1,\"p\":\"{}\",\"m\":\"319b8114cc0cc7b51af9b2ac9c6c62d72b082559df9810c3fc5f14db0737fb1a\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"auth\",\"c\":1,\"p\":\"{}\",\"m\":\"c1d569c19aae2fa7e45ba32900b23eb3a3e030c7ee88bf47f97c704b7ffbe790\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"state\",\"c\":2,\"p\":\"{\\\"screen\\\":\\\"home\\\",\\\"field\\\":\\\"none\\\",\\\"playing\\\":\\\"\\\",\\\"kids\\\":false}\",\"m\":\"76636f7ffdc67467cc0d418d66d719d099378bb77cc5b6b46323daf9d543666d\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"key\",\"c\":2,\"p\":\"{\\\"k\\\":\\\"OK\\\"}\",\"m\":\"9d3d268d30009a8c9a47091414c859915f9e0c08d405e50e15406ec624be5c2a\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"res\",\"c\":3,\"p\":\"{\\\"to\\\":2,\\\"ok\\\":true}\",\"m\":\"67c4032da9e14297d5c5b71d984227e43b26c12a132caf54d4f59344bb1f8888\"}"
+      }
+    ]
+  },
+  "resume": {
+    "inputs": {
+      "token": "52d98cdf34873d715384780a4922dba049605aecb11340451c5115e0e258bb15",
+      "nT": "1111111111111111aaaaaaaaaaaaaaaa",
+      "nP": "2222222222222222bbbbbbbbbbbbbbbb"
+    },
+    "sid": "d25d2f6bf2cd609cbcb3b7709b35c1e1",
+    "messages": [
+      {
+        "from": "T",
+        "text": "{\"t\":\"hello\",\"c\":0,\"p\":\"{\\\"v\\\":1,\\\"mode\\\":\\\"resume\\\",\\\"tv\\\":\\\"00112233445566778899aabbccddeeff\\\",\\\"phone\\\":\\\"ffeeddccbbaa99887766554433221100\\\",\\\"name\\\":\\\"Living room TV\\\",\\\"n\\\":\\\"1111111111111111aaaaaaaaaaaaaaaa\\\"}\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"hello\",\"c\":0,\"p\":\"{\\\"v\\\":1,\\\"mode\\\":\\\"resume\\\",\\\"tv\\\":\\\"00112233445566778899aabbccddeeff\\\",\\\"phone\\\":\\\"ffeeddccbbaa99887766554433221100\\\",\\\"name\\\":\\\"Pixel 8\\\",\\\"n\\\":\\\"2222222222222222bbbbbbbbbbbbbbbb\\\"}\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"auth\",\"c\":1,\"p\":\"{}\",\"m\":\"70630583ccb9b8eb1b688b718b141cab4965f9b42b809cbc7603f26aaa5762dc\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"auth\",\"c\":1,\"p\":\"{}\",\"m\":\"33d2e0b53f0b9ddbfcdd2b7c96b075b17fb117135b84c88723172795423fd090\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"state\",\"c\":2,\"p\":\"{\\\"screen\\\":\\\"home\\\",\\\"field\\\":\\\"none\\\",\\\"playing\\\":\\\"\\\",\\\"kids\\\":false}\",\"m\":\"4f8f6545a15505e1a27fcb2eaeb83ec2210b9872c995c6ab5cf883ee990a5b9e\"}"
+      },
+      {
+        "from": "P",
+        "text": "{\"t\":\"search\",\"c\":2,\"p\":\"{\\\"q\\\":\\\"news\\\"}\",\"m\":\"3c38b19d767ff4390aabf0780ec66ff3ff571c25e5a2ed9983179b017a3fe552\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"res\",\"c\":3,\"p\":\"{\\\"to\\\":2,\\\"ok\\\":true}\",\"m\":\"2d767135ecbfeeb434f633147cdc025110251767159d7ea069ef09cd540d5da2\"}"
+      },
+      {
+        "from": "T",
+        "text": "{\"t\":\"results\",\"c\":4,\"p\":\"{\\\"q\\\":\\\"news\\\",\\\"items\\\":[{\\\"id\\\":\\\"s1:live:101\\\",\\\"k\\\":\\\"live\\\",\\\"title\\\":\\\"News 24\\\"},{\\\"id\\\":\\\"s1:movie:7\\\",\\\"k\\\":\\\"movie\\\",\\\"title\\\":\\\"Breaking News\\\",\\\"y\\\":2019}]}\",\"m\":\"4b83ee22c9d5f5da469d7b2016cc59b73ae4780ef4b32e82ccf6fa50c0ebbe43\"}"
+      }
+    ]
+  },
+  "reject": [
+    {
+      "why": "not JSON",
+      "text": "hello",
+      "close": 4000
+    },
+    {
+      "why": "unknown envelope key",
+      "text": "{\"t\":\"hello\",\"c\":0,\"p\":\"{}\",\"x\":1}",
+      "close": 4000
+    },
+    {
+      "why": "duplicate key",
+      "text": "{\"t\":\"hello\",\"t\":\"pc\",\"c\":0,\"p\":\"{}\"}",
+      "close": 4000
+    },
+    {
+      "why": "payload is an object, not a string",
+      "text": "{\"t\":\"hello\",\"c\":0,\"p\":{}}",
+      "close": 4000
+    },
+    {
+      "why": "handshake type with a MAC",
+      "text": "{\"t\":\"hello\",\"c\":0,\"p\":\"{}\",\"m\":\"0000000000000000000000000000000000000000000000000000000000000000\"}",
+      "close": 4000
+    },
+    {
+      "why": "operation without a counter",
+      "text": "{\"t\":\"key\",\"c\":0,\"p\":\"{\\\"k\\\":\\\"OK\\\"}\"}",
+      "close": 4000
+    },
+    {
+      "why": "uppercase MAC hex",
+      "text": "{\"t\":\"key\",\"c\":3,\"p\":\"{\\\"k\\\":\\\"UP\\\"}\",\"m\":\"C21CBA2E1A3D22A23CB12B128F60FD64CEB41066A4718AE3EAE1759315F4F930\"}",
+      "close": 4000
+    },
+    {
+      "why": "counter above 1e9",
+      "text": "{\"t\":\"key\",\"c\":1000000001,\"p\":\"{}\",\"m\":\"0000000000000000000000000000000000000000000000000000000000000000\"}",
+      "close": 4002
+    },
+    {
+      "why": "fractional counter",
+      "text": "{\"t\":\"key\",\"c\":1.5,\"p\":\"{}\",\"m\":\"0000000000000000000000000000000000000000000000000000000000000000\"}",
+      "close": 4000
+    },
+    {
+      "why": "payload nested too deep",
+      "text": "{\"t\":\"hello\",\"c\":0,\"p\":\"{\\\"a\\\":[[[[[[1]]]]]]}\"}",
+      "close": 4000
+    }
+  ],
+  "badMac": {
+    "why": "valid envelope, last MAC digit changed; the TV (resume session above, after the phone's counter 2) must close 4001",
+    "text": "{\"t\":\"key\",\"c\":3,\"p\":\"{\\\"k\\\":\\\"UP\\\"}\",\"m\":\"c21cba2e1a3d22a23cb12b128f60fd64ceb41066a4718ae3eae1759315f4f931\"}",
+    "close": 4001
+  }
+}

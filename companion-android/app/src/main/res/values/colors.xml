@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Brand colours from the TV app (css/app.css palette and assets/logo-mark.svg). -->
+<resources>
+    <color name="ink">#FF000000</color>
+    <color name="surface">#FF121419</color>
+    <color name="raised">#FF1D2028</color>
+    <color name="focus_fill">#FF262A33</color>
+    <color name="line">#FF2C303A</color>
+    <color name="text">#FFEEF1F6</color>
+    <color name="text2">#FFC6CCD8</color>
+    <color name="muted">#FF9AA3B5</color>
+    <color name="brand">#FFFF3D6E</color>
+    <color name="brand_button">#FFE0245A</color>
+    <color name="brand_dark">#FFA5113F</color>
+    <color name="brand_light">#FFFF5A82</color>
+    <color name="warm">#FFFFB347</color>
+    <color name="ok">#FF5FD38D</color>
+    <color name="key_red">#FFE5383B</color>
+    <color name="key_green">#FF2FBF71</color>
+    <color name="key_yellow">#FFFFC531</color>
+    <color name="key_blue">#FF3D7BFF</color>
+</resources>

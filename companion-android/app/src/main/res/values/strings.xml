@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English. Every name here must also exist in values-ar/strings.xml (checked by :logic StringsParityTest). -->
+<resources>
+    <string name="app_name" translatable="false">Zezo T.V</string>
+    <string name="app_subtitle">Phone companion</string>
+
+    <!-- Connect -->
+    <string name="connect_title">Connect TV</string>
+    <string name="connect_intro">Start listening on this phone. Then, on the TV, open Zezo T.V Settings, choose Phone companion and enter the address below.</string>
+    <string name="start_listening">Start listening</string>
+    <string name="stop_listening">Stop listening</string>
+    <string name="status_stopped">Not listening. The TV cannot reach this phone.</string>
+    <string name="status_waiting_tv">Waiting for the TV to connect…</string>
+    <string name="status_wait_code">%1$s wants to pair. Enter the 6-digit code shown on the TV.</string>
+    <string name="status_pairing">Checking the code…</string>
+    <string name="status_wait_auth">Connecting…</string>
+    <string name="status_connected">Connected to %1$s</string>
+    <string name="status_kids">Kids profile on the TV</string>
+    <string name="no_wifi">Connect this phone to the same Wi-Fi network as the TV, then try again.</string>
+    <string name="wifi_off">Wi-Fi is off. Turn it on and join the same network as the TV.</string>
+    <string name="address_label">Address to enter on the TV</string>
+    <string name="code_hint">6-digit code</string>
+    <string name="pair_button">Pair</string>
+    <string name="code_bad_format">Enter the 6 digits shown on the TV.</string>
+    <string name="code_reused">This code already failed. Wait for the TV to show a new code.</string>
+    <string name="code_locked">Too many wrong codes. Wait a minute, then try again.</string>
+    <string name="code_not_waiting">The TV is not asking to pair right now.</string>
+    <string name="open_remote">Remote</string>
+    <string name="open_keyboard">Keyboard</string>
+    <string name="open_search">Search</string>
+    <string name="open_paired">Paired TVs</string>
+    <string name="privacy_note">No accounts, no analytics, no ads, no cloud. This phone talks only to your TV, on your Wi-Fi, and only while listening is on.</string>
+    <string name="lan_note">Messages are signed so no one else can control your TV, but they are not encrypted: someone on your Wi-Fi could read what you type here.</string>
+    <string name="notif_permission_note">Notifications are off for this app, so you will not see the listening notice. Listening still stops when you tap Stop listening.</string>
+
+    <!-- Notification -->
+    <string name="notif_channel">Connection to TV</string>
+    <string name="notif_channel_desc">Shown while this phone is listening for your TV.</string>
+    <string name="notif_title">Listening for your TV</string>
+    <string name="notif_text">Enter %1$s on the TV</string>
+    <string name="notif_stop">Stop</string>
+
+    <!-- Remote -->
+    <string name="remote_title">Remote</string>
+    <string name="not_connected">Not connected to a TV. Open Connect TV first.</string>
+    <string name="volume_note">Use the TV remote for volume and power.</string>
+    <string name="key_up">Up</string>
+    <string name="key_down">Down</string>
+    <string name="key_left">Left</string>
+    <string name="key_right">Right</string>
+    <string name="key_ok">OK</string>
+    <string name="key_back">Back</string>
+    <string name="key_home">Home</string>
+    <string name="key_info">Info</string>
+    <string name="key_guide">Guide</string>
+    <string name="key_play_pause">Play or pause</string>
+    <string name="key_stop">Stop</string>
+    <string name="key_rw">Rewind</string>
+    <string name="key_ff">Fast forward</string>
+    <string name="key_prev">Previous</string>
+    <string name="key_next">Next</string>
+    <string name="key_ch_up">Channel up</string>
+    <string name="key_ch_down">Channel down</string>
+    <string name="key_red">Red</string>
+    <string name="key_green">Green</string>
+    <string name="key_yellow">Yellow</string>
+    <string name="key_blue">Blue</string>
+    <string name="label_ch_up">CH +</string>
+    <string name="label_ch_down">CH −</string>
+    <string name="digits_title">Numbers</string>
+
+    <!-- Keyboard -->
+    <string name="keyboard_title">Keyboard</string>
+    <string name="keyboard_hint">Text to send to the TV</string>
+    <string name="send_text">Send</string>
+    <string name="send_enter">Send and Enter</string>
+    <string name="field_none">No text field is selected on the TV. Select one with the remote first.</string>
+    <string name="field_text">A text field is selected on the TV. Sending replaces its text.</string>
+    <string name="field_search">The search field is selected on the TV.</string>
+    <string name="field_number">A number field is selected on the TV.</string>
+    <string name="field_password">A password field is selected on the TV. The TV will ask you to confirm there. Text is not encrypted on your Wi-Fi; typing it on the TV is safer.</string>
+    <string name="text_count">%1$d / %2$d</string>
+
+    <!-- Search -->
+    <string name="search_title">Search</string>
+    <string name="search_hint">Search the TV</string>
+    <string name="search_button">Search</string>
+    <string name="search_empty">No results.</string>
+    <string name="search_help">Tap a result to play it on the TV. Touch and hold for more.</string>
+    <string name="kind_live">Channel</string>
+    <string name="kind_movie">Movie</string>
+    <string name="kind_series">Series</string>
+    <string name="kind_episode">Episode</string>
+    <string name="action_play">Play on TV</string>
+    <string name="action_fav_add">Add to favorites</string>
+    <string name="action_fav_remove">Remove from favorites</string>
+    <string name="action_list_add">Add to My List</string>
+    <string name="action_list_remove">Remove from My List</string>
+
+    <!-- Paired TVs -->
+    <string name="paired_title">Paired TVs</string>
+    <string name="paired_empty">No paired TVs yet.</string>
+    <string name="paired_since">Paired on %1$s</string>
+    <string name="paired_connected">Connected now</string>
+    <string name="forget">Forget</string>
+    <string name="forget_confirm">Forget %1$s? To use it again, pair with a new code from the TV.</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- Messages (logic Msg) -->
+    <string name="done_ok">Done</string>
+    <string name="not_sent">Not sent. Wait a moment and try again.</string>
+    <string name="err_bad_request">The TV refused this request.</string>
+    <string name="err_unknown_op">The TV does not support this. Update Zezo T.V on the TV.</string>
+    <string name="err_rate_limited">Too fast. Wait a moment.</string>
+    <string name="err_not_found">The TV could not find this title.</string>
+    <string name="err_kids_blocked">Not allowed on the Kids profile.</string>
+    <string name="err_pin_required">This needs the PIN. Do it on the TV.</string>
+    <string name="err_no_field">No text field is selected on the TV.</string>
+    <string name="err_confirm_on_tv">Confirm on the TV.</string>
+    <string name="err_declined">Declined on the TV.</string>
+    <string name="err_busy">The TV is busy. Try again.</string>
+    <string name="err_unsupported">Not supported on this TV.</string>
+    <string name="err_failed">That did not work.</string>
+    <string name="err_pair_failed">The code did not match. The TV shows a new code: try again with it.</string>
+    <string name="err_pair_locked">Too many wrong codes. Wait a minute, then try again.</string>
+    <string name="err_pair_expired">Pairing took too long. Start again on the TV.</string>
+    <string name="err_unknown_pairing">This TV is no longer paired with this phone. Pair again.</string>
+    <string name="err_bad_version">The TV and this app use different versions. Update both.</string>
+    <string name="err_disconnected">The TV disconnected.</string>
+    <string name="err_another_tv">Another TV is already connected.</string>
+</resources>

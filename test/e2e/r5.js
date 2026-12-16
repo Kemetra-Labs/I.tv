@@ -97,7 +97,9 @@ const shots = process.env.SHOTS || require('os').tmpdir();
 
   /* 2. Settings > Library: the transliteration toggle (off by default) */
   await ev(() => ITV.app.go('settings')); await p.waitForTimeout(300);
-  const secAt = (await labels('.set-sections .set-sec')).indexOf(await t('set.library'));
+  // Both positions from the same snapshot: the section list is windowed (10 rows) and scrolls once more sections exist.
+  const secLabels = await labels('.set-sections .set-sec');
+  const secAt = secLabels.indexOf(await t('set.library')), aboutAt = secLabels.indexOf(await t('set.about'));
   check('librarySection', secAt > 0);
   await press('DOWN', secAt); await press(END); await p.waitForTimeout(200);
   r.libRows = await labels('.set-rows .set-label');
@@ -107,7 +109,7 @@ const shots = process.env.SHOTS || require('os').tmpdir();
   await press('DOWN', trAt); await press('OK'); await p.waitForTimeout(150);
   check('translitOn', await ev(() => ITV.app.lib.pref('searchTranslit') === true));
   await p.screenshot({ path: shots + '/r5-' + lang + '-settings-library.png' });
-  await press(START); await press('UP', secAt - (await labels('.set-sections .set-sec')).indexOf(await t('set.about'))); await p.waitForTimeout(200);
+  await press(START); await press('UP', secAt - aboutAt); await p.waitForTimeout(200);
   r.aboutLabels = await labels('.set-rows .set-label');
   check('aboutRows', r.aboutLabels[0] === await t('set.version') && r.aboutLabels.indexOf(await t('set.cleanTitles')) < 0);
   await ev(() => ITV.app.back());
