@@ -31,8 +31,7 @@
     var times = D.h('div', 'osd-times'), tCur = D.h('span', 'osd-tcur'), tEnd = D.h('span', 'osd-tend'), tLeft = D.h('span', 'osd-tleft');
     times.appendChild(tCur); times.appendChild(tEnd); times.appendChild(tLeft);
     var btnEl = D.h('div', 'osd-buttons');
-    // The controls row can be wider than the screen (live channels with catch-up, backups, ...):
-    // it slides so the focused control stays in view.
+    // The clip bounds the controls row to the screen; UI.Buttons keeps the focus inside it.
     var btnClip = D.h('div', 'osd-buttons-clip');
     btnClip.appendChild(btnEl);
     // Round 6: what the remote does right now, under the controls (changes with live / video and the mode).
@@ -78,23 +77,9 @@
     var item = null, live = false, mode = 'none'; // mode: none | osd | buttons | error | next
     var lastZap = 0, timers = {}, seekTarget = null, seekStreak = 0, lastSeekKey = 0, zapItem = null, langApplied = false, countdown = 0;
     var ramp = new PC.SkipRamp(), previewTarget = null, epPending = null;
-    var buttons = new UI.Buttons(btnEl), btnShift = 0, errButtons = new UI.Buttons(errBtns), nextButtons = new UI.Buttons(nextBtns);
-
-    var baseRender = buttons.render;
-    buttons.render = function () { baseRender.call(buttons); keepFocusedInView(); };
-    function keepFocusedInView() {
-      var f = btnEl.querySelector('.btn.focused') || btnEl.querySelector('.btn');
-      if (!f) { btnShift = 0; btnEl.style.transform = btnEl.style.webkitTransform = ''; return; }
-      var c = btnClip.getBoundingClientRect(), r = f.getBoundingClientRect(), pad = 90, d = 0;
-      if (!c.width) return; // OSD not laid out
-      if (r.right > c.right - pad) d = c.right - pad - r.right;
-      else if (r.left < c.left + pad) d = c.left + pad - r.left;
-      // Never leave a gap at the row's start side when everything fits again.
-      if (!d && btnEl.scrollWidth <= c.width - 2 * pad) d = -btnShift;
-      if (!d) return;
-      btnShift += d;
-      btnEl.style.transform = btnEl.style.webkitTransform = btnShift ? 'translateX(' + Math.round(btnShift) + 'px)' : '';
-    }
+    // The controls row can be wider than the screen (live channels with catch-up, backups, ...):
+    // UI.Buttons windows it so the focused control stays in view (js/core/focusview.js).
+    var buttons = new UI.Buttons(btnEl), errButtons = new UI.Buttons(errBtns), nextButtons = new UI.Buttons(nextBtns);
     function active() { return app.top() && app.top().name === 'player'; }
     function clearT(n) { clearTimeout(timers[n]); clearInterval(timers[n]); }
 
