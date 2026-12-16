@@ -79,6 +79,9 @@
   /*
    * card(item, {wide, lib, subtitle, progress})
    * wide: 16:9 landscape (channels, continue watching); otherwise 2:3 poster.
+   * progress: a ratio to show, or null/undefined to read the title's own from lib
+   * (lib.posterPercent: film, episode, or a series' latest started episode), so every
+   * poster of a started title carries its bar without each row opting in.
    */
   function card(item, o) {
     o = o || {};
@@ -103,8 +106,9 @@
     if (item.kind === 'live' && item.num) el.appendChild(h('div', 'card-num', String(item.num)));
     // Round 6: quality tag on movie and series art (HD and better; parsed from the provider's title).
     else if (item._q >= 2 && item.kind !== 'live' && ITV.titles) el.appendChild(h('div', 'qbadge', ITV.titles.qualityLabel(item._q)));
-    var pct = o.progress != null ? o.progress : 0;
-    if (pct > 0 && pct < 1) el.appendChild(progressBar(pct));
+    var pct = o.progress != null ? o.progress : (lib && lib.posterPercent ? lib.posterPercent(item) : 0);
+    // A just-started title still shows a visible sliver (15 s of a long film rounds to 0%).
+    if (pct > 0 && pct < 1) el.appendChild(progressBar(Math.max(pct, 0.03)));
     var cap = h('div', 'card-cap');
     cap.appendChild(dirAuto(h('div', 'card-title', name), name));
     if (o.subtitle) cap.appendChild(dirAuto(h('div', 'card-sub', o.subtitle), o.subtitle));

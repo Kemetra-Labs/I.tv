@@ -138,9 +138,13 @@ Rows: 111 (110 apply to LG webOS, 105 to Samsung Tizen; the 7 BR rows were added
 | CP-8 | Companion | Phone sleep / Wi-Fi | Lock the phone for 5 minutes, toggle its Wi-Fi, or move it out of range: the TV shows "The phone cannot be reached. Trying again in n s" (backoff up to 60 s) and reconnects on its own when the phone listens again; the app stays responsive the whole time | pending | pending |
 | CP-9 | Companion | Revoke | Remove this phone on the TV (asks first, Cancel focused): the phone is disconnected at once, cannot reconnect with its old pairing, and can pair again with a new code | pending | pending |
 | CP-10 | Companion | Password confirm | With the TMDB key prompt open, text from the phone asks on the TV (Allow / Decline, 60 s); Decline sends nothing into the field; Allow fills it; the phone never sees the field's content | pending | pending |
+| PP-1 | Poster progress | Bars on posters | Start a film and an episode part-way, Back out: their posters show a progress bar at the right ratio on Home (Continue Watching and any other row holding them), in My List and in the Movies / Series grids and Search; the series poster shows its latest started episode's ratio; an unstarted and a finished title show no bar; the bar stays readable over a bright poster from viewing distance and does not cover the title. Arabic: the fill grows from the right. A film played in one quality version shows the bar on its card in Favorites / My List even when that card is another version | pending | pending |
 
 ## Automated evidence available today (not device evidence)
 
+- Poster progress bars: `test/poster-progress.test.js` (film / episode / series ratios, most recent episode,
+  exact-version cards, unstarted and finished show none, card wiring on every row and grid, CSS track and
+  RTL fill). Node only; not device evidence for PP-1.
 - Cinema mode: `test/cinema.test.js` (Red eligibility incl. live / catch-up exclusion, toggle and
   suspended-on-live state, OSD timings, class token, per-profile preference with old data, transfer
   codes, en + ar strings, wiring and CSS focus exemption) and the cinema checks in
