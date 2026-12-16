@@ -5,7 +5,7 @@
  */
 (function (root) {
   'use strict';
-  var ITV = root.ITV, U = ITV.util, D = ITV.dom;
+  var ITV = root.ITV, U = ITV.util, D = ITV.dom, IQ = ITV.imgqueue;
   function rtl() { return ITV.i18n.rtl(); }
   // Set while a pointer hover (Magic Remote) is dispatched: click() then only moves focus, so one
   // press on the focused item selects it, as LG's pointer convention expects.
@@ -73,6 +73,7 @@
     } else this.lost = null;
     var top = 0;
     for (var j = 0; j < this.rows.length; j++) { this.rows[j].top = top; top += ROW_H[this.rows[j].type || 'poster']; }
+    D.release(this.track); // waiting artwork of the old rows never starts
     D.clear(this.track);
     this.rowEls = {};
     this.render();
@@ -94,6 +95,17 @@
     this.track.style.webkitTransform = this.track.style.transform;
   };
 
+  // Artwork tier for a card (js/core/imgqueue.js): the focused card and the visible span of
+  // the focused and next rows first, the cards just past the edges next, the rest of the
+  // virtualized window last. Recomputed on every render, so waiting loads follow focus.
+  Rows.prototype.artPriority = function (i, c, sc, type) {
+    var vis = type === 'wide' ? 4 : type === 'chip' ? 5 : 6; // cards across the 1920 frame
+    if (i === this.r && c === this.rows[i].c) return IQ.FOCUSED;
+    if ((i === this.r || i === this.r + 1) && c >= sc && c < sc + vis) return IQ.FOCUSED;
+    if (i >= this.r - 1 && i <= this.r + 2 && c >= sc - 2 && c < sc + vis + 2) return IQ.NEXT;
+    return IQ.OFFSCREEN;
+  };
+
   Rows.prototype.renderRow = function (i) {
     var row = this.rows[i], type = row.type || 'poster', pitch = PITCH[type];
     var re = this.rowEls[i];
@@ -113,12 +125,13 @@
     for (var c = lo; c <= hi; c++) {
       if (!re.cards[c]) {
         var item = row.items[c];
-        var card = row.render ? row.render(item, c) : D.card(item, { wide: type === 'wide', lib: this.o.lib, subtitle: row.sub ? row.sub(item) : '', progress: row.progress ? row.progress(item) : null });
+        var card = row.render ? row.render(item, c) : D.card(item, { wide: type === 'wide', lib: this.o.lib, subtitle: row.sub ? row.sub(item) : '', progress: row.progress ? row.progress(item) : null, priority: this.artPriority(i, c, sc, type) });
         card.style[side] = (c * pitch) + 'px';
         card.setAttribute('data-c', c);
         re.cards[c] = card;
         re.strip.appendChild(card);
       }
+      D.setArtPriority(re.cards[c], this.artPriority(i, c, sc, type));
       re.cards[c].className = re.cards[c].className.replace(/ focused/g, '') + (this.focused && i === this.r && c === row.c ? ' focused' : '');
     }
     var shift = sc * pitch * (rtl() ? 1 : -1);
@@ -154,7 +167,7 @@
   };
 
   Rows.prototype.notify = function () { if (this.o.onFocus) this.o.onFocus(this.current(), this.rows[this.r]); };
-  Rows.prototype.refreshCards = function () { this.track.innerHTML = ''; this.rowEls = {}; this.render(); };
+  Rows.prototype.refreshCards = function () { D.release(this.track); this.track.innerHTML = ''; this.rowEls = {}; this.render(); };
 
   // Pointer (Magic Remote / mouse): click a card to focus it, click again to select.
   Rows.prototype.click = function (target) {
@@ -191,10 +204,19 @@
   Grid.prototype.setItems = function (items, keep) {
     this.items = items || [];
     this.i = keep ? U.clamp(this.i, 0, Math.max(0, this.items.length - 1)) : 0;
+    D.release(this.track);
     D.clear(this.track); this.cells = {};
     this.render();
   };
   Grid.prototype.current = function () { return this.items[this.i] || null; };
+  // Artwork tier: focused cell and the visible rows first, the rows just past them next.
+  Grid.prototype.artPriority = function (idx) {
+    if (idx === this.i) return IQ.FOCUSED;
+    var row = Math.floor(this.i / this.cols), cellRow = Math.floor(idx / this.cols);
+    if (cellRow >= row && cellRow < row + this.visibleRows) return IQ.FOCUSED;
+    if (cellRow === row - 1 || cellRow === row + this.visibleRows) return IQ.NEXT;
+    return IQ.OFFSCREEN;
+  };
   Grid.prototype.render = function () {
     var row = Math.floor(this.i / this.cols);
     var firstRow = Math.max(0, row - 1);
@@ -204,12 +226,13 @@
     for (var i = lo; i <= hi; i++) {
       if (!this.cells[i]) {
         var it = this.items[i];
-        var c = this.o.render ? this.o.render(it, i) : D.card(it, { lib: this.o.lib, wide: this.o.wide, progress: this.o.progress ? this.o.progress(it) : null, subtitle: this.o.sub ? this.o.sub(it) : '' });
+        var c = this.o.render ? this.o.render(it, i) : D.card(it, { lib: this.o.lib, wide: this.o.wide, progress: this.o.progress ? this.o.progress(it) : null, subtitle: this.o.sub ? this.o.sub(it) : '', priority: this.artPriority(i) });
         c.style[side] = ((i % this.cols) * this.cellW) + 'px';
         c.style.top = (Math.floor(i / this.cols) * this.cellH) + 'px';
         c.setAttribute('data-i', i);
         this.cells[i] = c; this.track.appendChild(c);
       }
+      D.setArtPriority(this.cells[i], this.artPriority(i));
       this.cells[i].className = this.cells[i].className.replace(/ focused/g, '') + (this.focused && i === this.i ? ' focused' : '');
     }
     var y = Math.max(0, row - 1) * this.cellH;
@@ -273,6 +296,7 @@
     return U.clamp(this.i - Math.floor(this.visible / 2), 0, Math.max(0, this.items.length - this.visible));
   };
   VList.prototype.render = function () {
+    D.release(this.el); // thumbs of rows leaving the window stop loading
     D.clear(this.el);
     this.drawn = null;
     if (!this.items.length) { if (this.o.empty) this.el.appendChild(D.h('div', 'empty', this.o.empty())); return; }
@@ -283,6 +307,7 @@
       var row = this.o.render(this.items[i], i, i === this.i);
       row.className += ' vrow' + (i === this.i ? (this.focused ? ' focused' : ' selected') : '');
       row.setAttribute('data-i', i);
+      D.setArtPriority(row, i === this.i ? IQ.FOCUSED : IQ.NEXT);
       this.el.appendChild(row);
     }
     if (this.items.length > this.visible) {
@@ -306,6 +331,8 @@
     if (!a || !b) { this.render(); return; }
     a.className = a.className.replace(/ (focused|selected)\b/g, '');
     b.className = b.className.replace(/ (focused|selected)\b/g, '') + (this.focused ? ' focused' : ' selected');
+    D.setArtPriority(a, IQ.NEXT);
+    D.setArtPriority(b, IQ.FOCUSED);
   };
   VList.prototype.move = function (d) {
     if (!this.items.length) return;

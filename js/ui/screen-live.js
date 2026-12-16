@@ -158,7 +158,7 @@
         var r = D.h('div', 'chan');
         r.appendChild(D.h('span', 'chan-num', String(ch.num || '')));
         var logo = D.h('span', 'chan-logo');
-        logo.appendChild(D.art(ch.logo, ch.title, 'art-logo'));
+        logo.appendChild(D.art(ch.logo, ch.title, 'art-logo', { priority: focused ? ITV.imgqueue.FOCUSED : ITV.imgqueue.NEXT }));
         r.appendChild(logo);
         var txt = D.h('span', 'chan-text');
         txt.appendChild(D.dirAuto(D.h('span', 'chan-name', ch.title), ch.title));

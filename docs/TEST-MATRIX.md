@@ -15,7 +15,7 @@ both an old and a new TV where possible: see the platform matrix in docs/REPORT-
 
 Suggested order: 1, FR-1 (does the app start at all on webOS 3), 2, 7, 8, 14, then the rest by round.
 
-Rows: 111 (110 apply to LG webOS, 105 to Samsung Tizen; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR, the 10 CP rows with the phone companion). The CP rows need the Android app from `companion-android/` on a phone on the same Wi-Fi as the TV; record the phone model and Android version too. Ids are stable: earlier notes and the ledger refer to them.
+Rows: 115 (114 apply to LG webOS, 109 to Samsung Tizen; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR, the 10 CP rows with the phone companion, the 4 IP rows with image priority / detail backdrop). The CP rows need the Android app from `companion-android/` on a phone on the same Wi-Fi as the TV; record the phone model and Android version too. Ids are stable: earlier notes and the ledger refer to them.
 
 | ID | Round | Area | Test | LG webOS | Samsung Tizen |
 | --- | --- | --- | --- | --- | --- |
@@ -149,8 +149,17 @@ Rows: 111 (110 apply to LG webOS, 105 to Samsung Tizen; the 7 BR rows were added
 | CP-9 | Companion | Revoke | Remove this phone on the TV (asks first, Cancel focused): the phone is disconnected at once, cannot reconnect with its old pairing, and can pair again with a new code | pending | pending |
 | CP-10 | Companion | Secret text locked out | With the TMDB key prompt open, the phone's keyboard screen says a secret field cannot be typed from the phone and its Send buttons are disabled; a forced text/key from a test phone is answered `secret_blocked`, the TV toasts why (en + ar) and nothing is typed; same on the source form's password, username and M3U / EPG link fields, while the source name and server address still take phone text; the phone never sees the field's content | pending | pending |
 | PP-1 | Poster progress | Bars on posters | Start a film and an episode part-way, Back out: their posters show a progress bar at the right ratio on Home (Continue Watching and any other row holding them), in My List and in the Movies / Series grids and Search; the series poster shows its latest started episode's ratio; an unstarted and a finished title show no bar; the bar stays readable over a bright poster from viewing distance and does not cover the title. Arabic: the fill grows from the right. A film played in one quality version shows the bar on its card in Favorites / My List even when that card is another version | pending | pending |
+| IP-1 | Image priority | Focused first | Cold start to Home on a large catalog, then hold Right through a poster row and Down through rows: the focused and visible posters appear first, off-screen cards fill in after, no placeholder stays on a card the focus rests on; record time from stopping to the focused poster being sharp. Repeat in the Movies grid and in Arabic | pending | pending |
+| IP-2 | Image priority | Detail backdrop | Open a film and a series with backdrops, then one whose backdrop arrives late (provider details / TMDB): the backdrop fades in over the shade, never pops or flashes half-decoded, text stays readable throughout; Back and return shows the same backdrop without a reload flash; cinema mode and High contrast dimming unchanged | pending | pending |
+| IP-3 | Image priority | Oversize artwork | A title whose provider artwork is a raw oversize image (cover_big far larger than the card): the card and detail page show the placeholder or a sane picture, browsing stays responsive, memory does not grow title after title; a normal large poster and a 4K backdrop still show | pending | pending |
+| IP-4 | Image priority | Rail slide | Open and close the nav rail (remote and Magic Remote hover, English and Arabic, each theme): the panel slides smoothly, icons do not move, labels fade in, the closed rail never blocks clicks or hover on the cards beside it, and the clock stays in the icon strip | pending | pending |
 
 ## Automated evidence available today (not device evidence)
+
+- Image priority / detail backdrop: `test/imgqueue.test.js` (concurrency cap, tier order and FIFO,
+  promotion of waiting jobs, waiting/running cancellation, synchronous-cache drain, oversize bounds
+  for legitimate vs raw artwork, scheduler settle-0 and load cancellation, queue/detail/rail wiring
+  and no `transition: width`). Node only; not device evidence for IP-1 to IP-4.
 
 - Poster progress bars: `test/poster-progress.test.js` (film / episode / series ratios, most recent episode,
   exact-version cards, unstarted and finished show none, card wiring on every row and grid, CSS track and

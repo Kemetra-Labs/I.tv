@@ -137,8 +137,8 @@
       var hasNum = it.num && new RegExp('(^|\\D)' + it.num + '(\\D|$)').test(String(it.title));
       titleEl.textContent = (it.kind === 'live' && it.num && !hasNum ? it.num + '  ' : '') + it.title;
       D.dirAuto(titleEl, it.title);
-      D.clear(logoEl);
-      if (it.kind === 'live') logoEl.appendChild(D.art(it.logo, it.title, 'art-logo'));
+      D.release(logoEl); D.clear(logoEl);
+      if (it.kind === 'live') logoEl.appendChild(D.art(it.logo, it.title, 'art-logo', { priority: ITV.imgqueue.FOCUSED }));
       var sub = '';
       if (it.kind === 'episode') sub = app.subtitleFor(it);
       else if (it.kind === 'live') {
@@ -596,12 +596,12 @@
     var epSeasonBtns = new UI.Buttons(epSeasons, { sticky: true });
     var epList = new UI.VList(epBody, {
       rowH: 136, height: 816,
-      render: function (ep) {
+      render: function (ep, idx, focused) {
         var playing = item && ep.id === item.id;
         var r = D.h('div', 'epp-row' + (playing ? ' playing' : ''));
         var th = D.h('div', 'epp-thumb');
         // A still only when the provider gives one; otherwise the episode number.
-        if (ep.logo) th.appendChild(D.art(U.artUrl(ep.logo, 'w300'), ep.title || '', ''));
+        if (ep.logo) th.appendChild(D.art(U.artUrl(ep.logo, 'w300'), ep.title || '', '', { priority: focused ? ITV.imgqueue.FOCUSED : ITV.imgqueue.NEXT }));
         else th.appendChild(D.h('span', 'epp-num', String(ep.episode || '')));
         r.appendChild(th);
         var txt = D.h('div', 'epp-text');

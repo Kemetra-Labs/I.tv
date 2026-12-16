@@ -26,13 +26,11 @@
     this.box = null;
     this.clearTimer = null;
     this.art = new ITV.homeart.Scheduler({
+      // Through the image queue at the focused tier (it is the focused title's picture),
+      // with the backdrop size cap; the scheduler cancels it when focus moves on.
       load: function (url, done) {
-        var img = new Image(), settled = false;
-        var finish = function (ok) { if (!settled) { settled = true; done(ok); } };
-        img.onload = function () { finish(true); };
-        img.onerror = function () { finish(false); };
-        img.src = url;
-        if (img.complete) finish(!!img.naturalWidth); // already decoded (browser cache)
+        return D.loadImage(url, ITV.imgqueue.FOCUSED, ITV.imgqueue.BACKDROP_MAX_PX, ITV.imgqueue.BACKDROP_MAX_EDGE,
+          function (ok) { done(ok); });
       },
       onCommit: function (url) { self.swapBg(url); }
     });
@@ -68,7 +66,7 @@
   Hero.prototype.show = function (item, note) {
     var app = this.app;
     if (this.box) { this.el.removeChild(this.box); this.box = null; }
-    if (this.logo) { this.el.removeChild(this.logo); this.logo = null; }
+    if (this.logo) { D.release(this.logo); this.el.removeChild(this.logo); this.logo = null; }
     if (!item) { this.setBg(''); return; }
     this.setBg(ITV.homeart.artFor(item));
     var box = this.box = D.h('div', 'hero-text');
@@ -111,7 +109,7 @@
     if (item.kind === 'live') {
       this.logo = D.h('div', 'hero-logo');
       // A programme card (Sports Center, Sports on now) shows its channel's logo / initials.
-      this.logo.appendChild(D.art(item.logo, (item._ch || item).title, 'art-logo'));
+      this.logo.appendChild(D.art(item.logo, (item._ch || item).title, 'art-logo', { priority: ITV.imgqueue.FOCUSED }));
       this.el.appendChild(this.logo);
     }
     return box;

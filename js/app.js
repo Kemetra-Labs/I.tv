@@ -92,6 +92,7 @@
   function renderRail() {
     var rail = $('rail');
     D.clear(rail);
+    rail.appendChild(D.h('div', 'rail-bg')); // the sliding panel behind the icons (css: transform only)
     // Zezo T.V: the mark always, the wordmark beside it when the rail opens (our own SVG files, as <img>).
     var brand = D.h('div', 'rail-brand');
     brand.appendChild(ITV.brand.img('mark', 'rail-mark'));
