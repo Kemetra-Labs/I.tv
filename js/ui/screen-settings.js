@@ -305,6 +305,11 @@
         out.push({ label: t('set.a11ySpeak'), value: pref('a11ySpeak') !== false ? t('common.on') : t('common.off'), note: t('set.a11ySpeakNote'), action: function () {
           setPref('a11ySpeak', pref('a11ySpeak') === false); app.applySpeech();
         } });
+        // Cinema mode (appended last): the same preference the Red key toggles on detail pages
+        // and in films / episodes, so it can also be turned off here without opening a title.
+        out.push({ label: t('cinema.label'), value: pref('cinemaMode') ? t('common.on') : t('common.off'), note: t('set.cinemaNote'), action: function () {
+          setPref('cinemaMode', !pref('cinemaMode'));
+        } });
       } else if (sec === 'language') {
         [['', t('set.langAuto')], ['en', 'English'], ['ar', 'العربية']].forEach(function (l) {
           out.push({ label: l[1], value: (pref('lang') || '') === l[0] ? '✓' : '', action: function () { setLanguage(app, l[0]); } });

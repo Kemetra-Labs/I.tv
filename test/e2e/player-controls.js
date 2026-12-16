@@ -11,7 +11,7 @@
 // SHOTS=/tmp/shots node test/e2e/player-controls.js [en|ar]
 const { chromium } = require('playwright');
 const KEYS = { LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', UP: 'ArrowUp', DOWN: 'ArrowDown', OK: 'Enter', BACK: 'Escape',
-  CH_UP: 'PageUp', CH_DOWN: 'PageDown', FF: '.', RW: ',', PLAY_PAUSE: ' ', PAUSE: 'Pause', BLUE: 'b', GREEN: 'g' };
+  CH_UP: 'PageUp', CH_DOWN: 'PageDown', FF: '.', RW: ',', PLAY_PAUSE: ' ', PAUSE: 'Pause', BLUE: 'b', GREEN: 'g', RED: 'r' };
 // Remote codes desktop keyboards do not have (LG / Samsung media keys), sent as key events with that keyCode.
 const CODES = { NEXT: 10233, PREV: 10232, PLAY: 415 };
 const lang = process.argv[2] === 'ar' ? 'ar' : 'en';
@@ -68,7 +68,7 @@ const r = {}, fail = [];
   await playingState();
   r.epHints = await ev(() => Array.prototype.map.call(document.querySelectorAll('.osd-hints .hint'), x => x.textContent));
   const tEpisodes = await t('player.episodes');
-  check('epHints', r.epHints.length === 6 && r.epHints.some(x => x.indexOf(tEpisodes) >= 0) && r.epHints.some(x => x.indexOf('CH') >= 0));
+  check('epHints', r.epHints.length === 7 && r.epHints.some(x => x.indexOf(tEpisodes) >= 0) && r.epHints.some(x => x.indexOf('CH') >= 0));
   await press('UP');
   r.epActs = await acts();
   check('epControls', ['playpause', 'rw', 'ff', 'prev', 'next', 'episodes', 'goto'].every(a => r.epActs.indexOf(a) >= 0)
@@ -445,7 +445,7 @@ const r = {}, fail = [];
   r.filmHints = await ev(() => document.querySelectorAll('.osd-hints .hint').length);
   await press('UP');
   r.filmActs = await acts();
-  check('filmControls', r.filmHints === 3 && r.filmActs.indexOf('episodes') < 0 && r.filmActs.indexOf('next') < 0 && r.filmActs.indexOf('prev') < 0 && r.filmActs.indexOf('goto') >= 0 && r.filmActs.indexOf('ff') >= 0);
+  check('filmControls', r.filmHints === 4 && r.filmActs.indexOf('episodes') < 0 && r.filmActs.indexOf('next') < 0 && r.filmActs.indexOf('prev') < 0 && r.filmActs.indexOf('goto') >= 0 && r.filmActs.indexOf('ff') >= 0);
   await press('BACK');
   // A film's NEXT key fast-forwards (seeking), Blue does nothing.
   const f0 = await pos();
@@ -453,6 +453,21 @@ const r = {}, fail = [];
   check('filmNextSkips', (await pos()) - f0 >= 9);
   await press('BLUE'); await p.waitForTimeout(150);
   check('filmNoPanel', await ev(() => /hidden/.test(document.querySelector('.ep-panel').className)));
+  // Cinema mode: Red dims the OSD around the picture and is remembered; the focused control
+  // stays at full strength; Red again turns it off. (Detail page and live Red: unit tests.)
+  await press('RED');
+  check('cinemaOn', await ev(() => /\bcinema\b/.test(document.querySelector('.scr-player').className)
+    && !/hidden/.test(document.querySelector('.scr-player .cinema-badge').className)
+    && ITV.app.lib.pref('cinemaMode') === true));
+  await press('UP'); await p.waitForTimeout(200);
+  check('cinemaFocusFull', await ev(() => {
+    var f = document.querySelector('.osd-buttons .btn.focused'), o = document.querySelector('.osd-buttons .btn:not(.focused)');
+    return !!f && !!o && getComputedStyle(f).opacity === '1' && parseFloat(getComputedStyle(o).opacity) < 0.5;
+  }));
+  await press('RED');
+  check('cinemaOff', await ev(() => !/\bcinema\b/.test(document.querySelector('.scr-player').className)
+    && /hidden/.test(document.querySelector('.scr-player .cinema-badge').className)
+    && ITV.app.lib.pref('cinemaMode') === false));
   await leavePlayer();
   await ev(() => ITV.app.play(ITV.app.catalog.kinds.live[0]));
   await playingState();

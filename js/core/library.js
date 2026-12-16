@@ -36,7 +36,10 @@
     reduceMotion: false, a11ySpeak: true,
     // EXPERIMENTAL voice search (Settings > Experimental): off by default, and the Search voice key
     // appears only where the engine offers speech recognition (js/core/voice.js).
-    voiceSearch: false
+    voiceSearch: false,
+    // Cinema mode (Red on a detail page or in a film / episode): dim the interface around the
+    // artwork or picture. Remembered per profile; old saved data has no key and reads as off.
+    cinemaMode: false
   };
   var LIVE_SORTS = ['number', 'name', 'most', 'recent'], LIVE_MERGES = ['strict', 'all', 'off'];
   // Choices offered in Settings > Playback; anything else (old or hand-edited data) means the default.

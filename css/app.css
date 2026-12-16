@@ -952,3 +952,66 @@ html .osd-pause-times[dir=auto] { text-align: center; }
 .theme-contrast .te-field.focused { background: #fff; color: #000; }
 .text-large .epp-title { font-size: 31px; }
 .text-large .epp-meta, .text-large .te-note { font-size: 26px; }
+
+/* ---------- cinema mode (Red on a detail page or in a film / episode; js/core/cinema.js) ---------- */
+/* The interface dims around the content: the backdrop / picture, the poster and title, the time
+   bar and whatever has the focus stay at full strength, so focus is never lost in the dimming.
+   Opacity only (no filters, no blur: old TV GPUs); Reduce motion removes the fades as usual.
+   Subtitles, the paused badge, the episodes panel and the error / next boxes are never dimmed. */
+.cinema-badge { position: absolute; top: 36px; right: 90px; z-index: 4; padding: 10px 24px; border-radius: 26px;
+  background: rgba(18,20,25,.82); border: 1px solid #2c303a; color: #c6ccd8; font-size: 24px; white-space: nowrap; }
+.cinema-badge .key { margin-right: 10px; }
+[dir=rtl] .cinema-badge { right: auto; left: 90px; }
+[dir=rtl] .cinema-badge .key { margin-right: 0; margin-left: 10px; }
+.theme-contrast .cinema-badge { background: #000; border-color: #fff; color: #fff; }
+/* In the player the badge sits under the OSD title / status line, on the picture's end side. */
+.scr-player .cinema-badge { top: 260px; opacity: .85; }
+
+.detail-bg { -webkit-transition: opacity .3s; transition: opacity .3s; }
+.scr-detail .detail-meta, .scr-detail .detail-plot, .scr-detail .detail-credits, .scr-detail .detail-warn,
+.scr-detail .detail-buttons .btn, .scr-detail .detail-seasons .btn, .scr-detail .hints {
+  -webkit-transition: opacity .25s; transition: opacity .25s; }
+.scr-detail.cinema .detail-bg { opacity: .95; }
+.scr-detail.cinema .detail-shade {
+  background: linear-gradient(90deg, rgba(0,0,0,.88) 30%, rgba(0,0,0,.35) 65%, rgba(0,0,0,.08) 100%),
+    linear-gradient(0deg, rgba(0,0,0,.85) 22%, rgba(0,0,0,0) 60%); }
+[dir=rtl] .scr-detail.cinema .detail-shade {
+  background: linear-gradient(270deg, rgba(0,0,0,.88) 30%, rgba(0,0,0,.35) 65%, rgba(0,0,0,.08) 100%),
+    linear-gradient(0deg, rgba(0,0,0,.85) 22%, rgba(0,0,0,0) 60%); }
+.theme-midnight .scr-detail.cinema .detail-shade {
+  background: linear-gradient(90deg, rgba(11,18,32,.88) 30%, rgba(11,18,32,.35) 65%, rgba(11,18,32,.08) 100%),
+    linear-gradient(0deg, rgba(11,18,32,.85) 22%, rgba(11,18,32,0) 60%); }
+[dir=rtl] .theme-midnight .scr-detail.cinema .detail-shade {
+  background: linear-gradient(270deg, rgba(11,18,32,.88) 30%, rgba(11,18,32,.35) 65%, rgba(11,18,32,.08) 100%),
+    linear-gradient(0deg, rgba(11,18,32,.85) 22%, rgba(11,18,32,0) 60%); }
+.scr-detail.cinema .detail-meta, .scr-detail.cinema .detail-plot, .scr-detail.cinema .detail-credits,
+.scr-detail.cinema .detail-warn, .scr-detail.cinema .detail-info .pbar, .scr-detail.cinema .hints,
+.scr-detail.cinema .detail-buttons .btn:not(.focused), .scr-detail.cinema .detail-seasons .btn:not(.focused),
+.scr-detail.cinema .detail-episodes .ep:not(.focused) { opacity: .38; }
+/* The chosen season / episode keeps its marker readable while another zone has the focus. */
+.scr-detail.cinema .detail-seasons .btn.selected:not(.focused), .scr-detail.cinema .detail-episodes .ep.selected { opacity: .65; }
+
+.scr-player.cinema .osd-top { background: linear-gradient(180deg, rgba(0,0,0,.45) 0%, rgba(0,0,0,.2) 55%, rgba(0,0,0,0) 100%); }
+.scr-player.cinema .osd-bottom { background: linear-gradient(0deg, rgba(0,0,0,.55) 0%, rgba(0,0,0,.3) 50%, rgba(0,0,0,0) 100%); }
+.scr-player.cinema .osd-title, .scr-player.cinema .osd-sub, .scr-player.cinema .osd-src,
+.scr-player.cinema .osd-status, .scr-player.cinema .osd-times { opacity: .6; }
+.scr-player.cinema .osd-buttons .btn:not(.focused), .scr-player.cinema .osd-hints { opacity: .38; }
+
+/* High contrast: cinema quiets the decoration, never the text. The backdrop stays faint, the
+   shade stays strong and dimming stops at .85, so contrast ratios are kept. */
+.theme-contrast .scr-detail.cinema .detail-bg { opacity: .35; }
+.theme-contrast .scr-detail.cinema .detail-shade {
+  background: linear-gradient(90deg, #000 35%, rgba(0,0,0,.6) 70%, rgba(0,0,0,.3) 100%),
+    linear-gradient(0deg, #000 30%, rgba(0,0,0,0) 70%); }
+[dir=rtl] .theme-contrast .scr-detail.cinema .detail-shade {
+  background: linear-gradient(270deg, #000 35%, rgba(0,0,0,.6) 70%, rgba(0,0,0,.3) 100%),
+    linear-gradient(0deg, #000 30%, rgba(0,0,0,0) 70%); }
+.theme-contrast .scr-detail.cinema .detail-meta, .theme-contrast .scr-detail.cinema .detail-plot,
+.theme-contrast .scr-detail.cinema .detail-credits, .theme-contrast .scr-detail.cinema .detail-warn,
+.theme-contrast .scr-detail.cinema .hints, .theme-contrast .scr-detail.cinema .detail-buttons .btn:not(.focused),
+.theme-contrast .scr-detail.cinema .detail-seasons .btn:not(.focused),
+.theme-contrast .scr-detail.cinema .detail-episodes .ep:not(.focused),
+.theme-contrast .scr-player.cinema .osd-title, .theme-contrast .scr-player.cinema .osd-sub,
+.theme-contrast .scr-player.cinema .osd-src, .theme-contrast .scr-player.cinema .osd-status,
+.theme-contrast .scr-player.cinema .osd-times, .theme-contrast .scr-player.cinema .osd-buttons .btn:not(.focused),
+.theme-contrast .scr-player.cinema .osd-hints { opacity: .85; }

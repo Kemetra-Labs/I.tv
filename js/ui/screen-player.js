@@ -1,13 +1,14 @@
 /* Full-screen player: OSD, seeking, track menus, live zapping, errors, next-episode countdown; the
- * player controls PR: episodes panel, previous / next episode, FF / RW skip ramp, pause indicator, Go to time. */
+ * player controls PR: episodes panel, previous / next episode, FF / RW skip ramp, pause indicator, Go to time;
+ * cinema mode (Red in a film / episode: dimmed OSD that hides sooner; live keeps Red for the last channel). */
 (function (root) {
   'use strict';
   var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t;
-  var OSD_MS = 5000, ZAP_DELAY = 350, SEEK_APPLY = 650;
+  var ZAP_DELAY = 350, SEEK_APPLY = 650;
   // Episodes panel closes after this long without a key; CH+/CH-/NEXT/PREV wait this long for more
   // presses before opening the chosen episode (one provider connection, not one per press).
   var EP_MS = 20000, EP_DELAY = 600, SKIP_SHOW = 1500;
-  var PC = ITV.playctl;
+  var PC = ITV.playctl, CIN = ITV.cinema;
   var ASPECTS = ['contain', 'cover', 'fill'];
   // Container names for messages (technical names, the same in every language).
   var FMT = { hls: 'HLS', ts: 'MPEG-TS', mp4: 'MP4', mkv: 'MKV', webm: 'WebM' };
@@ -43,9 +44,9 @@
       if (m === hintsMode) return;
       hintsMode = m;
       D.clear(osdHints);
-      var vod = [['ok', t('player.hintPause')], ['lr', t('player.hintSeek')], ['ud', t('player.hintControls')]];
+      var vod = [['ok', t('player.hintPause')], ['lr', t('player.hintSeek')], ['ud', t('player.hintControls')], ['red', t('hint.cinema')]];
       // Episodes: CH+/CH- (and the remote's next / previous keys) change episode, Blue opens the list,
-      // Green goes to a time. Films keep the three basic hints (Go to time is in the controls row).
+      // Green goes to a time. Films keep the basic hints plus Red cinema (Go to time is in the controls row).
       osdHints.appendChild(D.hints(m === 'buttons' ? [['ok', t('player.hintChoose')], ['back', t('player.hintHide')]]
         : m === 'live' ? [['ok', t('player.hintControls')], ['ud', t('player.hintZap')], ['blue', t('hint.guide')], ['yellow', t('hint.fav')]]
           : m === 'ep' ? vod.concat([['ch', t('player.hintEpisode')], ['blue', t('player.episodes')], ['green', t('player.goto')]]) : vod));
@@ -68,6 +69,11 @@
     var pauseEl = D.h('div', 'osd-pause'), pauseIcon = D.h('div', 'osd-pause-icon', '\u275A\u275A'), pauseText = D.h('div', 'osd-pause-text'), pauseTimes = D.h('div', 'osd-pause-times');
     pauseEl.appendChild(pauseIcon); pauseEl.appendChild(pauseText); pauseEl.appendChild(pauseTimes);
     el.appendChild(spinner); el.appendChild(subs); el.appendChild(osd); el.appendChild(pauseEl); el.appendChild(skipEl); el.appendChild(errBox); el.appendChild(nextBox);
+    // Cinema mode badge: the visible state while the OSD is hidden, with the way out in its text.
+    var cinemaBadge = D.h('div', 'cinema-badge hidden');
+    cinemaBadge.appendChild(D.h('i', 'key key-red'));
+    cinemaBadge.appendChild(document.createTextNode(t('cinema.label')));
+    el.appendChild(cinemaBadge);
 
     var item = null, live = false, mode = 'none'; // mode: none | osd | buttons | error | next
     var lastZap = 0, timers = {}, seekTarget = null, seekStreak = 0, lastSeekKey = 0, zapItem = null, langApplied = false, countdown = 0;
@@ -92,6 +98,28 @@
     function active() { return app.top() && app.top().name === 'player'; }
     function clearT(n) { clearTimeout(timers[n]); clearInterval(timers[n]); }
 
+    /* ---------- cinema mode ---------- */
+    // Dimmed OSD that hides sooner, around an undimmed picture (css/app.css). Subtitles, the
+    // paused badge, the episodes panel and the error / next boxes are never dimmed: they are
+    // content or they hold the keys. Live channels never enter it (Red is the last channel
+    // there), so the preference is suspended, not forgotten, while one plays.
+    function cinemaOn() { return CIN.active(app.lib.pref('cinemaMode'), 'player', item && item.kind); }
+    function syncCinema() {
+      var on = cinemaOn();
+      el.className = CIN.className(el.className, on);
+      cinemaBadge.className = 'cinema-badge' + (on ? '' : ' hidden');
+      return on;
+    }
+    function toggleCinema() {
+      app.lib.setPref('cinemaMode', CIN.toggle(app.lib.pref('cinemaMode')));
+      var on = syncCinema();
+      app.toast(t(on ? 'cinema.on' : 'cinema.off'));
+      if (mode === 'buttons') osdTimer(true);
+      else if (on) hideOsd(); // straight to the picture; the badge and toast say how to leave
+      else showOsd(false); // the interface is back: show it once to prove it
+    }
+    function osdTimer(withButtons) { clearT('osd'); timers.osd = setTimeout(hideOsd, CIN.osdMs(withButtons, cinemaOn())); }
+
     /* ---------- OSD ---------- */
     function showOsd(withButtons) {
       if (mode === 'error' || mode === 'next') return;
@@ -107,14 +135,13 @@
       // setFocused redraws the row: only when the focus really changes.
       if (buttons.focused !== !!withButtons) buttons.setFocused(!!withButtons);
       updateInfo(); updateTime();
-      clearT('osd');
-      timers.osd = setTimeout(hideOsd, withButtons ? OSD_MS * 2 : OSD_MS);
+      osdTimer(withButtons);
     }
     function hideOsd() {
       if (mode !== 'osd' && mode !== 'buttons') return;
       if ((!live && E.state === 'paused') || pausedAt) return; // keep controls while paused (live too)
       // Go to time is open: its target stays visible on the time bar under the dialog.
-      if (previewTarget != null) { clearT('osd'); timers.osd = setTimeout(hideOsd, OSD_MS); return; }
+      if (previewTarget != null) { osdTimer(false); return; }
       osd.className = 'osd'; mode = 'none'; buttons.setFocused(false);
     }
 
@@ -667,7 +694,7 @@
     /* ---------- fast forward / rewind (seeking only, steps grow while pressed) ---------- */
     // Keeps the controls row when it is up, otherwise shows the time bar.
     function pokeOsd() {
-      if (mode === 'buttons') { updateTime(); clearT('osd'); timers.osd = setTimeout(hideOsd, OSD_MS * 2); }
+      if (mode === 'buttons') { updateTime(); osdTimer(true); }
       else if (mode === 'none' || mode === 'osd') showOsd(false);
       else updateTime();
     }
@@ -774,6 +801,7 @@
       pausedAt = 0;
       item = p.item;
       live = item.kind === 'live';
+      syncCinema();
       langApplied = false;
       subsText.textContent = ''; clearT('subs');
       hideError(); hideNext();
@@ -804,6 +832,7 @@
       if (k === 'PLAY_PAUSE') { E.togglePause(); afterPauseKey(); return true; }
       if (k === 'PLAY') { E.resume(); afterPauseKey(); return true; }
       if (k === 'PAUSE') { E.pause(); afterPauseKey(); return true; }
+      if (k === CIN.KEY && CIN.eligible('player', item.kind)) { toggleCinema(); return true; }
       if (k === 'BLUE' && item.kind === 'episode') { openEpisodes(); return true; }
       if (k === 'GREEN' && E.seekable()) { gotoDialog(); return true; }
       return false;
@@ -850,6 +879,7 @@
         if (!isBack) return start(p);
         // Back from the guide: the channel kept playing in its corner window; if it stopped, start it again.
         if ((E.state === 'idle' || E.state === 'error' || E.state === 'ended') && item) return start({ item: item, startAt: live ? 0 : app.lib.resumePosition(item.id) });
+        syncCinema();
         E.setRect(null); showOsd(false);
       },
       leave: function (next) {
@@ -895,13 +925,13 @@
         if (!live && vodMediaKey(k)) return true;
         if (mode === 'buttons') {
           if (k === 'UP' || k === 'DOWN' || k === 'BACK') { mode = 'osd'; buttons.setFocused(false); hideOsd(); return true; }
-          focusWant = null; buttons.key(k); clearT('osd'); timers.osd = setTimeout(hideOsd, OSD_MS * 2); return true;
+          focusWant = null; buttons.key(k); osdTimer(true); return true;
         }
         if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.liveContext = app.visibleLive(); start({ item: ch }); app.lib.addHistory(ch); }); return true; }
         if (ITV.numberEntry.key(k)) return true;
         if (k === 'BACK') {
           // Live: right after zapping, the first Back hides the channel banner and the next one leaves.
-          if (live && mode === 'osd' && !zapItem && Date.now() - lastZap < OSD_MS) { clearT('osd'); hideOsd(); lastZap = 0; return true; }
+          if (live && mode === 'osd' && !zapItem && Date.now() - lastZap < CIN.osdMs(false, false)) { clearT('osd'); hideOsd(); lastZap = 0; return true; }
           return false; // leave the player (progress is saved on the way out)
         }
         if (k === 'INFO') { if (live) infoCard(); else if (mode === 'none') showOsd(false); else hideOsd(); return true; }
@@ -934,6 +964,7 @@
           if (n === listBody) { listTimer(); return chList.click(tg); }
           if (n === epSeasons) { epTimer(); setEpZone('seasons'); return epSeasonBtns.click(tg); }
           if (n === epBody) { epTimer(); setEpZone('eps'); return epList.click(tg); }
+          if (n === cinemaBadge) { if (!live) toggleCinema(); return true; }
           if (n === epPanel) return true;
           if (n === listEl) return true;
           n = n.parentNode;
