@@ -21,8 +21,8 @@
     cinemaBadge.appendChild(document.createTextNode(t('cinema.label')));
     el.appendChild(cinemaBadge);
     // Yellow marks an episode watched in the episode list and favorites the title elsewhere: the hint follows.
-    var hintsFav = D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['red', t('hint.cinema')], ['back', '']]);
-    var hintsEp = D.hints([['ok', t('common.play')], ['yellow', t('hint.watched')], ['blue', t('hint.list')], ['red', t('hint.cinema')], ['back', '']]);
+    var hintsFav = D.hintsFor('detail', 'fav');
+    var hintsEp = D.hintsFor('detail', 'eps');
     hintsEp.className += ' hidden';
     el.appendChild(hintsFav); el.appendChild(hintsEp);
 
@@ -364,6 +364,7 @@
         open(params);
       },
       leave: function (next) { reqId++; leftTo = next; },
+      helpVariant: function () { return zone === 'eps' ? 'eps' : 'fav'; },
       focus: function () { setZone(zone); },
       key: function (k) {
         if (k === CIN.KEY) { toggleCinema(); return true; }

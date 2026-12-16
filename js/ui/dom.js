@@ -121,7 +121,7 @@
     list.forEach(function (x) {
       var s = h('span', 'hint');
       var k = h('i', 'key key-' + x[0]);
-      if (x[0] === 'ok' || x[0] === 'back') k.textContent = ITV.i18n.t('hint.' + x[0]);
+      if (x[0] === 'ok' || x[0] === 'back' || x[0] === 'info') k.textContent = ITV.i18n.t('hint.' + x[0]);
       // Arrow pairs (round 6, player hints), kept left to right inside Arabic text.
       else if (x[0] === 'lr' || x[0] === 'ud') k.textContent = x[0] === 'lr' ? '\u202A\u25C0 \u25B6\u202C' : '\u202A\u25B2 \u25BC\u202C';
       // Channel up / down keys (player controls PR: they change episode while an episode plays).
@@ -133,5 +133,13 @@
     return box;
   }
 
-  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, hints: hints, initials: initials, release: release };
+  // A hint bar from the one registry (js/core/keyhelp.js): the same entries the
+  // INFO panel reads, so a bar and the panel can never disagree. Labels in the
+  // registry are i18n keys; an empty label stays empty (the Back chip speaks).
+  function hintsFor(name, variant) {
+    var list = ITV.keyhelp ? ITV.keyhelp.barHints(name, variant) : [];
+    return hints(list.map(function (x) { return [x[0], x[1] ? ITV.i18n.t(x[1]) : '']; }));
+  }
+
+  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, hints: hints, hintsFor: hintsFor, initials: initials, release: release };
 })(this);

@@ -64,7 +64,7 @@
     if (prog.start < now && app.canCatchup(ch, prog)) items.push({ label: '\u21BA ' + t('live.watchFromStart'), value: 'start' });
     if (prog.start > now) items.push({ label: app.lib.hasReminder(ch.id, prog.start) ? t('remind.cancel') : t('remind.set'), value: 'remind' });
     items.push({ label: t('common.close'), value: 'close' });
-    UI.menu({ title: prog.title, text: when + '\n' + (prog.desc || t('live.noDesc')), items: items, focus: 0,
+    UI.menu({ title: prog.title, text: when + '\n' + (prog.desc || t('live.noDesc')), items: items, focus: 0, tag: 'programme',
       onPick: function (it) {
         if (it.value === 'watch') app.play(ch, { context: opts.context || app.visibleLive() });
         else if (it.value === 'start') app.play(app.catchupItem(ch, prog), { restart: true });
@@ -127,7 +127,7 @@
     frame.appendChild(frameMsg);
     var infoEl = D.h('div', 'live-info');
     side.appendChild(frame); side.appendChild(infoEl);
-    side.appendChild(D.hints([['ok', t('common.play')], ['yellow', t('hint.fav')], ['blue', t('hint.guide')], ['green', t('hint.search')]]));
+    side.appendChild(D.hintsFor('live'));
     var head = D.h('div', 'live-head');
     var headTitle = D.h('div', 'browse-title', t('nav.live'));
     var headSub = D.h('div', 'browse-sub');
@@ -471,7 +471,7 @@
         if (/^D\d$/.test(k)) { ITV.numberEntry(app, k.charAt(1), function (ch) { app.play(ch, { context: app.visibleLive() }); }); return true; }
         if (ITV.numberEntry.key(k)) return true;
         if (k === 'BLUE' || k === 'GUIDE') { stopPreview(); app.go('guide', { channels: chList.items, index: chList.i }); return true; }
-        if (k === 'INFO' && chList.current()) { var nn = app.guide.nowNext(chList.current()); if (nn.now) ITV.programmeCard(app, chList.current(), nn.now, { context: chList.items }); return true; }
+        if (k === 'INFO' && chList.current()) { var nn = app.guide.nowNext(chList.current()); if (nn.now) ITV.programmeCard(app, chList.current(), nn.now, { context: chList.items }); else if (app.showKeyHelp) app.showKeyHelp(); return true; }
         if (k === 'RED' && zone === 'channels' && chList.current()) {
           // Red on a channel: remind me about its next programme.
           var cc = chList.current(), nx = app.guide.nowNext(cc).next;
@@ -514,7 +514,7 @@
     // Opened from the player, the channel keeps playing in a small window in the top corner.
     var pipEl = D.h('div', 'guide-pip'), pip = false;
     el.appendChild(pipEl); el.appendChild(top); el.appendChild(grid);
-    el.appendChild(D.hints([['ok', t('common.play')], ['yellow', t('hint.now')], ['blue', t('common.close')]]));
+    el.appendChild(D.hintsFor('guide'));
     var channels = [], ci = 0, focusTime = 0, winStart = 0, tick = null;
 
     function progs(ch) { return app.guide.list(ch); }
@@ -637,7 +637,7 @@
         if (k === 'CH_DOWN') { ci = Math.min(channels.length - 1, ci + ROWS); render(); return true; }
         if (d) { moveTime(d); return true; }
         if (k === 'OK') { select(); return true; }
-        if (k === 'INFO') { var pi = channels[ci] && progAt(channels[ci], focusTime); if (pi) ITV.programmeCard(app, channels[ci], pi, { context: channels, onChange: render }); return true; }
+        if (k === 'INFO') { var pi = channels[ci] && progAt(channels[ci], focusTime); if (pi) ITV.programmeCard(app, channels[ci], pi, { context: channels, onChange: render }); else if (app.showKeyHelp) app.showKeyHelp(); return true; }
         if (k === 'YELLOW' || k === 'D0') { toNow(); return true; }
         if (k === 'FF' || k === 'RW') { focusTime += (k === 'FF' ? 1 : -1) * 2 * 3600000; moveTime(0); return true; }
         if (k === 'BLUE' || k === 'GUIDE') { app.back(); return true; }

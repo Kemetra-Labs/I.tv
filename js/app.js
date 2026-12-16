@@ -1185,10 +1185,45 @@
     return handled;
   };
 
+  // The INFO panel, "What can I do here?": generated from the one hint registry
+  // (js/core/keyhelp.js) -- where you are, what the colours do here, and where
+  // Back goes. It is a plain menu dialog, so Back / OK on Close dismisses it
+  // and focus returns to the screen untouched underneath.
+  app.showKeyHelp = function (name) {
+    var cur = app.top();
+    name = name || (cur && cur.name);
+    var KH = ITV.keyhelp;
+    if (!KH || !KH.entry(name)) return false;
+    var variant = cur && cur.name === name && cur.helpVariant ? cur.helpVariant() : '';
+    var title = name === 'collection' && cur && cur.params && cur.params.topic
+      ? t('topic.' + cur.params.topic) : t(KH.titleKey(name));
+    var items = KH.panelHints(name, variant).map(function (x) {
+      return { label: t('help.key.' + x[0]) + ' \u2014 ' + t(x[1]), value: x[0] };
+    });
+    items.push({ label: t('common.close'), value: 'close' });
+    UI.menu({ title: t('help.title'), tag: 'keyhelp',
+      text: t('help.where', { s: title }) + '\n' + t('help.backLine', { s: t(KH.backKey(name)) }),
+      items: items, focus: items.length - 1 });
+    return true;
+  };
+
   function dispatch(k) {
-    if (UI.modalOpen()) return UI.modalKey(k);
+    if (UI.modalOpen()) {
+      // INFO already owns the programme card (Live TV, guide, live player):
+      // pressing it again while that card is open asks what else can be done here.
+      var mi = k === 'INFO' && UI.modalInfo ? UI.modalInfo() : null;
+      if (mi && mi.tag === 'programme') { UI.closeModal(); return app.showKeyHelp(); }
+      return UI.modalKey(k);
+    }
     var cur = app.top();
     if (!cur) return false;
+    if (k === 'INFO') {
+      if (app.zone === 'rail' && cur.root) return app.showKeyHelp('rail');
+      // Only where INFO was unhandled: Live TV / guide / player keep their own
+      // INFO (programme card, OSD) -- see js/core/keyhelp.js info modes.
+      if (ITV.keyhelp && ITV.keyhelp.infoMode(cur.name) === 'panel' &&
+          !(cur.helpBlocked && cur.helpBlocked())) return app.showKeyHelp();
+    }
     if (cur.name === 'player') { if (!cur.key(k)) { if (k === 'BACK') app.back(); } return true; }
     if (app.zone === 'rail') return railKey(k);
     if (cur.key(k)) return true;

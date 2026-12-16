@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-16: Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-16: visual calibration screen + INFO panel (see "Visual calibration + INFO panel"). Before that, Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
@@ -187,6 +187,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Look | Focus stays visible (UI.Buttons windows an overflowing row or column -- long seasons column, extra detail actions, player controls, episode-panel seasons -- so the chosen button and its ring stay inside the container, in Arabic RTL too; the window only moves when the choice leaves it and resets at the first button; replaces the player-only slide) | IMPLEMENTED AND VERIFIED (unit); look and remote feel on a TV DEVICE VALIDATION REQUIRED | test/focusview.test.js; TEST-MATRIX FV-1 to FV-2 |
 | Look | Live Home background (last / current channel, with sound, behind Home while browsing; same one engine as preview and full screen, adopted without a reload, handed over to the player / Live TV, stopped anywhere else; badge names the channel; hidden / adult / Kids channels never play; per profile, Settings > Playback) | EXPERIMENTAL (off by default: it spends the subscription's one connection on the first screen); IMPLEMENTED AND VERIFIED (unit, incl. the real engine never holding two loads); picture, sound and AVPlay rect behaviour on a TV DEVICE VALIDATION REQUIRED | test/homebg.test.js; TEST-MATRIX HB-1 to HB-3 |
 | Look | Home artwork background (the focused title's backdrop / poster behind the whole Home screen while browsing, dimmed under reading-side and bottom scrims so row and card text stays readable; the hero's own picture stretched full-frame, so no extra download or decode; 400 ms settle + load-before-show + 450 ms opacity crossfade, hidden layer emptied at rest; channels / chips without a backdrop fall back to the brand backdrop; suspended while the live channel background plays -- the channel wins; per profile, Settings > Display, on by default) | IMPLEMENTED AND VERIFIED (unit); the dimmed look, crossfade smoothness and browsing speed on an old TV DEVICE VALIDATION REQUIRED | test/homeart.test.js; TEST-MATRIX HA-1 to HA-3 |
+| Look | Visual calibration (Settings > Display, last row: safe-area / overscan frames at the panel edge, 2.5% and 5%, the declared type scale 72-24 with Arabic + English on each line, a fully vocalised Arabic paragraph, the focus ring on a real button and a list row, the semantic palette with hex values, a near-black ramp for panel black, and fine lines + caption text over a gradient for backdrop sharpness; existing classes and declared values only, nothing stored) and the INFO panel "What can I do here?" (one hint registry, js/core/keyhelp.js, feeding both the hint bars and the panel: where you are, what the colours do on this screen -- including the conditional meanings, Green searching the category in Movies / Series / Live TV and Red's row meanings -- and where Back goes; INFO opens it wherever INFO was unhandled, incl. the side menu; Live TV / guide / live player keep INFO for the programme card and a second INFO from that card opens the panel, with no programme the panel opens at once; a film / episode keeps INFO for show / hide OSD and the panel is not wired there, nor in dialogs other than the programme card, nor over the source form's TV keyboard while typing) | IMPLEMENTED AND VERIFIED (unit); look, overscan reading and the INFO key on a TV DEVICE VALIDATION REQUIRED | test/calibration-info.test.js; TEST-MATRIX CAL-1 to CAL-2, INFO-1 to INFO-2 |
 | Look | Arabic + RTL (incl. High contrast marker: final RTL-1; LTR code and key keyboards: R10, final RTL-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | i18n.test.js, every e2e suite in ar |
 | Look | Home, Movies, Series, Search, My List, Settings, Sports/Kids, detail pages; Home rows on/off; Magic Remote pointer | IMPLEMENTED AND VERIFIED (desktop); pointer on a Magic Remote DEVICE VALIDATION REQUIRED | walkthrough.js, council-r2.js |
 | Look | Remote-only navigation, Back behaviour, exit confirmation | IMPLEMENTED — DEVICE VALIDATION REQUIRED | keyboard keys in desktop Chromium |
@@ -750,6 +751,48 @@ dipped through black), and an off switch for the effect.
   geometry); the browser checks now read the visible layer (`.hero-bg-on`). The dimmed look
   over a bright poster, crossfade smoothness and browsing speed on an old TV are DEVICE
   VALIDATION REQUIRED (TEST-MATRIX HA-1 to HA-3).
+
+## Visual calibration + INFO panel (2026-12-16)
+
+UX/UI council ideas 1-2, built for the owner's LG 56-inch 2024 panel first (the
+modern screen is the target; webOS 3 / Chromium 38 stays the floor).
+
+- **Calibration** (Settings > Display > Visual calibration, appended last so
+  existing rows keep their places): safe-area frames at the panel edge, 2.5%
+  and 5% inset, labelled inside each frame so a cropped label reads as
+  overscan; the declared type scale (72/52/40/32/28/24) with Arabic and
+  English on every line; a fully vocalised Arabic paragraph (always RTL) and
+  an English pangram, to see hamza / diacritic clipping on the TV's own font;
+  the focus ring on a real Back button beside a focused list row; the
+  semantic palette with hex values; an eight-step near-black ramp for panel
+  black; and fine lines with caption-size text over a gradient for backdrop
+  sharpness. Data in `js/core/calibration.js`, screen in
+  `js/ui/screen-calibration.js`, layout-only `.cal-*` rules in the declared
+  palette / scale / radii. Nothing is stored; Back returns to Settings,
+  Green still searches, INFO explains the screen.
+- **INFO panel**: `js/core/keyhelp.js` is now the one hint registry. The hint
+  bars (rows / spotlight, detail fav / episodes, Live TV, guide, Movies /
+  Series, Search, Profiles, player OSD modes) render from it with their exact
+  previous lists, and `app.showKeyHelp` in `js/app.js` generates the panel
+  from the same entries: where you are, what each colour does here (the
+  conditional meanings the bars cannot say: Green searches the category in
+  Movies / Series / Live TV, Red removes / opens collection options only on
+  those rows, Yellow marks watched in the episode list), and where Back goes.
+  The dispatcher opens it on INFO wherever INFO was unhandled, including the
+  side menu. No key contract is taken away: Live TV, the guide and the live
+  player keep INFO for the programme card, and pressing INFO again while that
+  card is open opens the panel (with no programme to show, the panel opens at
+  once). Not wired, by design: a film / episode in the player (INFO shows /
+  hides the OSD, whose hint bar is that screen's answer), the player's channel
+  list and episodes sub-panels, dialogs other than the programme card, and
+  the source form while its TV keyboard is up.
+- Strings: 92 new keys in English and Arabic (1020/1020 parity).
+  `test/calibration-info.test.js` (registry covers every screen, every label
+  exists in both languages, INFO modes, exact bar lists, conditional panel
+  truth, wiring, calibration data against the declared CSS system, 24 px
+  floor in the calibration CSS). DEVICE VALIDATION REQUIRED: the INFO key
+  reaching the app, the overscan reading, Arabic clipping and panel black on
+  the real panel (TEST-MATRIX CAL-1 to CAL-2, INFO-1 to INFO-2).
 
 # History
 
