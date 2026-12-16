@@ -2,7 +2,8 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-16: Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-16: everyday Arabic (UX/UI council recommendation 3; see "Everyday Arabic"
+below). Before that, Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
@@ -1558,3 +1559,27 @@ language's forward arrow, and companion en + ar were rerun and pass). The Androi
 Noticed, not changed: `js/core/transfer.js` keeps reserved ids in an object literal with a `'__proto__'` key,
 which sets the prototype instead of adding a key; its check still refuses `__proto__` only because
 `RESERVED['__proto__']` is then truthy. The companion uses an array for the same list.
+
+## Everyday Arabic (2026-12-16, UX/UI council recommendation 3)
+
+The CLDR plural engine (`I18N.plural`, already correct) now serves every counted noun instead of
+collections / sources / transfer counts only: titles, channels, loaded toast, catch-up days,
+episodes per season, minutes left and the resume label, refresh / still-watching hours, guide
+channels, source-test entries, collection and channel-group limits, the capped-connection
+message, and three Health problem lines gained `.one/.two/.few/.many` forms in English and
+Arabic (928 -> 1001 keys, parity still guarded; the test that pinned the wrong Arabic
+"5 عنوان" now pins "5 عناوين"). `test/arabic-daily.test.js` guards the counted-key list: each
+key has all forms in both languages and no call site may use plain `t()` for one. Large counters
+carry thousands separators (`I18N.formatCount`, applied inside `plural()` and at the catalog /
+guide / versions / transfer-length counters; years, channel numbers and percents never pass
+through it). Meta lines (Home hero, detail, episode rows, synopsis, player episodes, guide
+header) are built by `D.metaLine`: the line keeps the UI's direction and reading order and each
+part is an isolated run (`D.iso`), so a Latin provider genre no longer flips the whole line
+against an Arabic one. Search keyboard: each layout reads in its own script's direction whatever
+the UI language (Latin left to right, as the Latin code prompts and the PIN pad already were;
+Arabic right to left), Left/Right move focus the way the eye sees it on that layout, and the
+Arabic layout gained ؤ / ئ (seven keys a row; the old nine-key digit row overflowed the Search
+panel). Search folding already treated ؤ / ئ as و / ي (`titles.searchKey`, now pinned by test);
+`U.normalize` is deliberately unchanged because content ids derive from it and must never move.
+IMPLEMENTED AND VERIFIED (unit, `test/arabic-daily.test.js`); reading the meta lines and the
+cross-language keyboard on a real TV is DEVICE VALIDATION REQUIRED (TEST-MATRIX AR-1 to AR-3).

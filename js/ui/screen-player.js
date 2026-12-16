@@ -483,7 +483,7 @@
     function errorText(code) {
       // The connection budget stopped this play: name the cap, not just the last failure.
       var diag = E.lastDiag;
-      if (diag && diag.capped) return t('err.attempts', { n: diag.maxTotalAttempts });
+      if (diag && diag.capped) return ITV.i18n.plural('err.attempts', diag.maxTotalAttempts);
       if (code === 'offline' || !ITV.platform.online()) return t('err.offline');
       if (code !== 'unsupported') return t('err.' + code);
       // Name the format only when the platform really decoded and refused it: an HTML5 error 4 before
@@ -611,8 +611,8 @@
         if (playing) meta.push(t('player.epPlaying'));
         if (ep.duration) meta.push(t('common.minutes', { n: Math.round(ep.duration / 60) }));
         var p = app.lib.progressOf(ep.id);
-        if (p && !playing) meta.push(t('common.minLeft', { n: Math.max(1, Math.round((p.dur - p.pos) / 60)) }));
-        if (meta.length) txt.appendChild(D.dirAuto(D.h('div', 'epp-meta', meta.join(' \u00B7 ')), meta.join(' ')));
+        if (p && !playing) meta.push(ITV.i18n.plural('common.minLeft', Math.max(1, Math.round((p.dur - p.pos) / 60))));
+        if (meta.length) txt.appendChild(D.metaLine('epp-meta', meta));
         var pct = playing && E.duration() ? E.position() / E.duration() : app.lib.percent(ep.id);
         if (pct > 0 && pct < 1) txt.appendChild(D.progressBar(pct));
         r.appendChild(txt);
