@@ -43,7 +43,10 @@
 
   /*
    * new Scheduler({
-   *   load: function (url, done)   // fetch/decode url, then done(true|false); '' is never loaded
+   *   load: function (url, done)   // fetch/decode url, then done(true|false); '' is never loaded.
+   *                                // May return a cancel function, called when the load is superseded.
+   *   settleMs: number             // focus-settle delay (default SETTLE_MS; a deliberate page
+   *                                // open, e.g. detail, passes 0 so its backdrop loads at once)
    *   onCommit: function (url)     // show url now ('' = brand backdrop), crossfading from the old
    *   timers: { set(fn, ms), clear(id) }   // injectable, as in featured.Rotator
    * })
@@ -54,6 +57,7 @@
   function Scheduler(opts) {
     opts = opts || {};
     this._load = opts.load || function (url, done) { done(true); };
+    this._settleMs = opts.settleMs == null ? SETTLE_MS : opts.settleMs;
     this._onCommit = opts.onCommit || function () {};
     var g = typeof window !== 'undefined' ? window : root;
     this.timers = opts.timers || { set: function (f, ms) { return g.setTimeout(f, ms); }, clear: function (id) { g.clearTimeout(id); } };
@@ -63,6 +67,7 @@
     this.loading = null;  // being loaded, not yet shown
     this.suspended = false;
     this.timer = null;
+    this._cancelLoad = null; // cancels the load in flight, when the loader offers one
     this.gen = 0;         // bumped whenever a load in flight stops mattering
   }
   Scheduler.prototype._arm = function () {
@@ -76,13 +81,16 @@
       if (!url) { self._commit(''); return; }
       self.loading = url;
       var gen = ++self.gen;
-      self._load(url, function (ok) {
+      var cancel = self._load(url, function (ok) {
         if (gen !== self.gen || self.suspended) return; // superseded, suspended or stopped
         self.loading = null;
+        self._cancelLoad = null;
         // A failed picture means the brand backdrop, not the previous title's art.
         self._commit(ok ? url : '');
       });
-    }, SETTLE_MS);
+      // A load that already answered synchronously (browser cache) needs no cancel.
+      self._cancelLoad = self.loading === url && typeof cancel === 'function' ? cancel : null;
+    }, this._settleMs);
   };
   Scheduler.prototype._commit = function (url) {
     if (url === this.current) return 'keep';
@@ -102,6 +110,7 @@
     this.pending = url;
     this.gen++;           // a load for an earlier title no longer matters
     this.loading = null;
+    this._dropLoad();
     this._arm();
     return 'pending';
   };
@@ -115,12 +124,18 @@
     this.suspended = false;
     return this.show(this.wanted);
   };
+  Scheduler.prototype._dropLoad = function () {
+    var c = this._cancelLoad;
+    this._cancelLoad = null;
+    if (c) { try { c(); } catch (e) { /* a broken cancel must not break navigation */ } }
+  };
   // Cancel the settle timer and any load in flight; what is shown stays shown.
   Scheduler.prototype.stop = function () {
     if (this.timer != null) this.timers.clear(this.timer);
     this.timer = null;
     this.pending = null;
     this.loading = null;
+    this._dropLoad();
     this.gen++;
     return 'stop';
   };
