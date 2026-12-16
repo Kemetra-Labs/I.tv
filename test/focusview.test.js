@@ -68,18 +68,18 @@ test('more detail actions than fit: the last one is reachable and the first come
 });
 
 test('Arabic RTL measures in flow coordinates: the same window as the mirrored LTR row', function () {
-  // Physical rects of an RTL row inside a 1000px container: buttons run right to left, so
-  // button 0 is at the right edge. components.js converts with c.right - r.right.
+  // Physical offsets of an RTL row inside a 1000px container: buttons run right to left, so
+  // button 0 is at the right edge. components.js converts from the first button's right edge.
   var sizes = [300, 300, 300, 300], gap = 20, span = 1000;
   var pos = layout(sizes, gap);
-  var rtlPos = sizes.map(function (s, i) { return span - (span - pos[i]); }); // c.right - r.right
+  var rtlPos = sizes.map(function (s, i) { return span - (span - pos[i]); }); // first right edge minus this right edge
   assert.deepStrictEqual(rtlPos, pos);
   var w = walk(rtlPos, sizes, span - 8, [0, 1, 2, 3, 2, 1, 0]);
   assert.deepStrictEqual(w[3], { lo: 1, hi: 3 });
   assert.deepStrictEqual(w[6], { lo: 0, hi: 2 });
   var comp = read('js/ui/components.js');
-  assert(comp.indexOf('c.right - r.right') >= 0, 'RTL flow conversion in components.js');
-  assert(comp.indexOf('r.top - c.top') >= 0, 'column axis in components.js');
+  assert(comp.indexOf('(els[0].offsetLeft + els[0].offsetWidth) - (b.offsetLeft + b.offsetWidth)') >= 0, 'RTL flow conversion in components.js');
+  assert(comp.indexOf('b.offsetTop - els[0].offsetTop') >= 0, 'column axis in components.js');
 });
 
 test('the window only moves when the focus leaves it; everything fitting resets it', function () {
@@ -97,6 +97,23 @@ test('the window only moves when the focus leaves it; everything fitting resets 
   assert.deepStrictEqual(FV.windowSlice([0, 500], [480, 700], 600, 1, 0), { lo: 1, hi: 1 });
 });
 
+test('more: the cut-edge counts say how many buttons lie beyond each side', function () {
+  // Twelve seasons, five drawn: at the top only the far edge is cut, in the middle both are.
+  assert.deepStrictEqual(FV.more({ lo: 0, hi: 4 }, 12), { before: 0, after: 7 });
+  assert.deepStrictEqual(FV.more({ lo: 4, hi: 8 }, 12), { before: 4, after: 3 });
+  assert.deepStrictEqual(FV.more({ lo: 7, hi: 11 }, 12), { before: 7, after: 0 });
+  // Everything fits, a single button, and the empty window: nothing to mark.
+  assert.deepStrictEqual(FV.more({ lo: 0, hi: 3 }, 4), { before: 0, after: 0 });
+  assert.deepStrictEqual(FV.more({ lo: 0, hi: 0 }, 1), { before: 0, after: 0 });
+  assert.deepStrictEqual(FV.more({ lo: 0, hi: -1 }, 0), { before: 0, after: 0 });
+  // The counts always add up with the drawn window.
+  var sizes = [340, 220, 260, 180, 200, 240, 300, 280], pos = layout(sizes, 14);
+  for (var i = 0; i < sizes.length; i++) {
+    var w = FV.windowSlice(pos, sizes, 1362, i, 0), m = FV.more(w, sizes.length);
+    assert.strictEqual(m.before + (w.hi - w.lo + 1) + m.after, sizes.length);
+  }
+});
+
 test('wiring: Buttons windows itself, the player slide is gone, focusview loads first', function () {
   var comp = read('js/ui/components.js'), player = read('js/ui/screen-player.js'), html = read('index.html');
   assert(comp.indexOf('ITV.focusview.windowSlice') >= 0);
@@ -106,4 +123,26 @@ test('wiring: Buttons windows itself, the player slide is gone, focusview loads 
     'the player no longer slides its own row');
   assert(html.indexOf('js/core/focusview.js') >= 0);
   assert(html.indexOf('js/core/focusview.js') < html.indexOf('js/ui/components.js'));
+});
+
+test('wiring: cut edges are marked, and measuring ignores the focus scale', function () {
+  var comp = read('js/ui/components.js'), css = read('css/app.css');
+  assert(comp.indexOf('ITV.focusview.more(win, els.length)') >= 0, 'counts come from focusview');
+  assert(/Buttons\.prototype\.moreMark/.test(comp));
+  assert(comp.indexOf("'btn-more btn-more-'") >= 0);
+  assert(comp.indexOf('▲') >= 0 && comp.indexOf('▼') >= 0, 'the seasons column marks up / down');
+  // Offset reads, not a rect per button: the focused button's scale cannot move the window,
+  // and only the container and the first button are rect-measured (for the start padding).
+  assert(comp.indexOf('b.offsetWidth') >= 0 && comp.indexOf('b.offsetHeight') >= 0);
+  assert.strictEqual((comp.match(/getBoundingClientRect\(\)/g) || []).length, 2,
+    'two rect reads in components.js: the container and the first button');
+  // The chip overlays the edge corner, takes no pointer, and stays in the declared palette.
+  assert(/\.btn-more \{[^}]*position: absolute/.test(css));
+  assert(/\.btn-more \{[^}]*pointer-events: none/.test(css));
+  assert(/\.btn-more \{[^}]*font-size: 24px/.test(css), 'the 24px floor');
+  assert(/\[dir=rtl\] \.btn-more-start \{[^}]*right: 0/.test(css), 'Arabic marks the physical edges');
+  assert(/\.theme-midnight \.btn-more/.test(css) && /\.theme-contrast \.btn-more/.test(css),
+    'the chip follows the themes');
+  assert(/\.scr-detail\.cinema \.btn-more/.test(css) && /\.scr-player\.cinema \.btn-more/.test(css),
+    'cinema dims the chip with the unfocused buttons');
 });

@@ -21,6 +21,9 @@
   <div id="toast" class="toast" role="status"></div>
   <!-- Round 11: the focused item's title, for TV screen readers (visually hidden; see js/ui/a11y.js). -->
   <div id="a11yLive" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  <!-- Focus reading bar (Settings > Display): the focused item's full text, big, above the hints.
+       Decorative for screen readers (the live region above already says it). -->
+  <div id="focusReadBar" class="focus-readbar hidden" aria-hidden="true"><span id="focusReadText"></span><span id="focusReadPos" class="focus-readbar-pos"></span></div>
   <div id="busy" class="busy"><div class="spinner"></div><div id="busyText"></div></div>
   <!-- Launch intro (js/ui/brand.js): on screen while the scripts load; boot animates it, or removes it at once
        when it was already shown in this session. Decorative only. -->
@@ -46,7 +49,9 @@
   <script src="js/core/keyhelp.js"></script>
   <script src="js/core/calibration.js"></script>
   <script src="js/core/homebg.js"></script>
+  <script src="js/core/imgqueue.js"></script>
   <script src="js/core/homeart.js"></script>
+  <script src="js/core/visualcap.js"></script>
   <script src="js/core/recommend.js"></script>
   <script src="js/core/update.js"></script>
   <script src="js/core/sources.js"></script>

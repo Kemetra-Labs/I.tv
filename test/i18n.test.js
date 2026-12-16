@@ -11,7 +11,8 @@ test('i18n', function () {
     assert.strictEqual(va, ve, 'placeholders differ for ' + k);
   });
   I.setLang('ar');
-  assert.strictEqual(I.t('common.items', { n: 5 }), '5 عنوان');
+  // Counted nouns go through plural(): 5 takes the few form (this used to pin the wrong '5 عنوان').
+  assert.strictEqual(I.plural('common.items', 5), '5 عناوين');
   assert(I.rtl());
   I.setLang('xx');
   assert.strictEqual(I.current(), 'en');

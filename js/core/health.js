@@ -14,6 +14,9 @@
  *   cache     storage estimate (navigator.storage.estimate where it exists) or an approximation
  *   days      daily counters for the last 7 days
  *   events    the last 50 events (type, class, time; no titles, no ids that embed URLs)
+ *   visual    the last visual-capability measurement (js/core/visualcap.js): tier, engine,
+ *             key-to-painted-focus median/p95, held-arrow dropped frames, artwork count and
+ *             decoded pixel sizes in the window. Numbers and enums only, never URLs or titles.
  *   viewing   play counts per kind (live / movie / episode / catchup). Counts only, no titles, and
  *             they leave the TV only when the user opts in on the report page.
  * One localStorage key ('itv.health'), hard size bounds, writes batched. Every public method is
@@ -87,7 +90,7 @@
     for (var i = 0; i < PLAY_CLASSES.length; i++) fail[PLAY_CLASSES[i]] = 0;
     return { fail: fail, retries: 0, nextSource: 0, offlineWaits: 0, buffering: 0, latency: [], unsupported: {}, plays: { live: 0, movie: 0, episode: 0, catchup: 0 } };
   }
-  function blank() { return { v: 1, since: 0, sources: {}, guide: null, play: blankPlay(), timings: {}, cache: null, days: [], events: [] }; }
+  function blank() { return { v: 1, since: 0, sources: {}, guide: null, play: blankPlay(), timings: {}, cache: null, days: [], events: [], visual: null }; }
 
   // Rebuild from whatever was stored: wrong types, huge arrays and unknown fields are dropped.
   function clean(raw) {
@@ -139,6 +142,7 @@
       return { d: d.d, fails: int(d.fails, 1e6), retries: int(d.retries, 1e6), buffering: int(d.buffering, 1e6), plays: int(d.plays, 1e6), srcFails: int(d.srcFails, 1e6) };
     });
     if (isArr(raw.events)) out.events = raw.events.slice(-LIMITS.events).filter(obj).map(cleanEvent);
+    out.visual = cleanVisual(raw.visual);
     return out;
   }
   function cleanEvent(e) {
@@ -149,6 +153,23 @@
     if (e.src) o.src = oneOf(e.src, SRC_TYPES, '');
     if (e.n != null) o.n = int(e.n, 1e7);
     return o;
+  }
+
+  // One visual measurement, rebuilt field by field: enums and bounded numbers only.
+  function cleanVisual(v) {
+    v = obj(v);
+    if (!v) return null;
+    return {
+      at: int(v.at), trigger: v.trigger === 'manual' ? 'manual' : 'first',
+      tier: v.tier === 'modern' ? 'modern' : 'compat',
+      detected: v.detected === 'modern' ? 'modern' : 'compat',
+      override: ['auto', 'modern', 'compat'].indexOf(v.override) >= 0 ? v.override : 'auto',
+      engine: int(v.engine, 999), durationMs: int(v.durationMs, 3600000),
+      keyN: int(v.keyN, 10000), keyMedian: int(v.keyMedian, 5000), keyP95: int(v.keyP95, 5000), keyMax: int(v.keyMax, 5000),
+      frames: int(v.frames, 1000000), dropped: int(v.dropped, 1000000), longestFrame: int(v.longestFrame, 60000),
+      images: int(v.images, 100000), imagePixels: int(v.imagePixels, 1e12),
+      maxImageW: int(v.maxImageW, 20000), maxImageH: int(v.maxImageH, 20000), raf: !!v.raf
+    };
   }
 
   /* ---------- recorder ---------- */
@@ -325,6 +346,12 @@
     if (l.length > LIMITS.timings) l.splice(0, l.length - LIMITS.timings);
     this._save();
   };
+  // The last visual measurement (js/core/visualcap.js Sampler result + resolved tier).
+  P.visualResult = function (r) {
+    if (!r) return;
+    this.d.visual = cleanVisual(U.extend({ at: this.now() }, r));
+    this._save();
+  };
   P.cacheUsage = function (c) { this.d.cache = clean({ cache: U.extend({ at: this.now() }, c || {}) }).cache; this._save(); };
   // Stop writing for good (Settings > Reset clears storage, then reloads; the unload / suspend flush
   // and a pending batched write must not bring the old record back).
@@ -338,7 +365,7 @@
     var timings = {};
     for (var n in this.d.timings) if (has(this.d.timings, n)) timings[n] = { last: this.d.timings[n][this.d.timings[n].length - 1] || 0, median: median(this.d.timings[n]), n: this.d.timings[n].length };
     return {
-      since: this.d.since, sources: this.d.sources, guide: this.d.guide, timings: timings, cache: this.d.cache, days: this.d.days,
+      since: this.d.since, sources: this.d.sources, guide: this.d.guide, timings: timings, cache: this.d.cache, days: this.d.days, visual: this.d.visual,
       play: { fail: p.fail, fails: fails, retries: p.retries, nextSource: p.nextSource, offlineWaits: p.offlineWaits, buffering: p.buffering,
         latencyMedian: median(p.latency), latencyN: p.latency.length, unsupported: p.unsupported, plays: p.plays }
     };
@@ -414,6 +441,11 @@
         guideUrls: s.guide.urls, compressedRead: s.guide.gzRead, compressedSkipped: s.guide.gzSkipped } : null,
       playback: { failures: s.play.fail, reconnects: s.play.retries, sourceSwitches: s.play.nextSource, networkWaits: s.play.offlineWaits,
         bufferingEvents: s.play.buffering, startMedianMs: s.play.latencyMedian, startSamples: s.play.latencyN },
+      visual: { current: obj(ctx.visual) ? { tier: ctx.visual.tier === 'modern' ? 'modern' : 'compat',
+          detected: ctx.visual.detected === 'modern' ? 'modern' : 'compat',
+          override: ['auto', 'modern', 'compat'].indexOf(ctx.visual.override) >= 0 ? ctx.visual.override : 'auto',
+          engine: int(ctx.visual.engine, 999), ceilingsRaised: false } : null,
+        lastMeasurement: s.visual ? (function () { var v = U.extend({}, s.visual); v.minutesAgo = ago(v.at); delete v.at; return v; })() : null },
       timings: s.timings, cache: s.cache ? { usageBytes: s.cache.usage, quotaBytes: s.cache.quota, localStorageBytes: s.cache.localBytes,
         catalogBytesApprox: s.cache.catalogBytes, guideBytesApprox: s.cache.guideBytes, method: s.cache.method } : null,
       days: s.days.map(function (d) { var o = { day: d.d, failures: d.fails, reconnects: d.retries, buffering: d.buffering, sourceFailures: d.srcFails }; if (opts.viewing) o.plays = d.plays; return o; }),
@@ -488,10 +520,10 @@
 
   // Wrap every public method: diagnostics must never throw into the app.
   function guard(fn) { return function () { try { return fn.apply(this, arguments); } catch (e) { return undefined; } }; }
-  ['sourceAttempt', 'sourceResult', 'catalogCounts', 'guideResult', 'diag', 'buffering', 'started', 'timing', 'cacheUsage', 'clear', 'close', 'flush', 'summary', 'problems', 'report']
+  ['sourceAttempt', 'sourceResult', 'catalogCounts', 'guideResult', 'diag', 'buffering', 'started', 'timing', 'visualResult', 'cacheUsage', 'clear', 'close', 'flush', 'summary', 'problems', 'report']
     .forEach(function (m) { P[m] = guard(P[m]); });
 
-  var api = { Health: Health, StartTracker: StartTracker, clean: clean, sanitize: sanitize, sanitizeDeep: sanitizeDeep, guideStats: guideStats, GuideStatsJob: GuideStatsJob, median: median,
+  var api = { Health: Health, StartTracker: StartTracker, clean: clean, cleanVisual: cleanVisual, sanitize: sanitize, sanitizeDeep: sanitizeDeep, guideStats: guideStats, GuideStatsJob: GuideStatsJob, median: median,
     localBytes: localBytes, approxBytes: approxBytes, estimate: estimate, LIMITS: LIMITS, KEY: KEY, AUTH_ERRORS: AUTH_ERRORS, PLAY_CLASSES: PLAY_CLASSES };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.health = api; }
