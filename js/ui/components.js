@@ -627,9 +627,7 @@
   /* ---------------- On-screen keyboard ---------------- */
   var LAYOUTS = {
     en: ['abcdefg', 'hijklmn', 'opqrstu', 'vwxyz12', '3456789', '0.-\'&:'],
-    // ؤ / ئ included (search folding already treats them as و / ي, js/core/titles.js searchKey);
-    // seven keys a row, so no row runs wider than the Search panel.
-    ar: ['ابتثجحخ', 'دذرزسشص', 'ضطظعغفق', 'كلمنهوي', 'ءةىأإآؤ', 'ئ123456', '7890'],
+    ar: ['ابتثجحخ', 'دذرزسشص', 'ضطظعغفق', 'كلمنهوي', 'ءةىأإآ1', '234567890'],
     // Keys and tokens (TMDB): letters, digits and the symbols a key can hold; Caps switches case.
     key: ['abcdefghij', 'klmnopqrst', 'uvwxyz0123', '456789._-'],
     // Round 10 transfer codes (Crockford base32): digits, the 22 letters a code body can hold (no l, o, u)
@@ -660,10 +658,6 @@
     return rows;
   };
   Keyboard.prototype.render = function () {
-    // Each layout reads in its own script's direction, whatever the UI language: Latin layouts
-    // left to right (as the Latin code prompts and the PIN pad already are), Arabic right to
-    // left. Mirroring the English alphabet inside an Arabic UI only made it unfindable.
-    this.el.setAttribute('dir', this.layout === 'ar' ? 'rtl' : 'ltr');
     D.clear(this.el);
     var rows = this.rows();
     this.r = U.clamp(this.r, 0, rows.length - 1); this.c = U.clamp(this.c, 0, rows[this.r].length - 1);
@@ -705,10 +699,7 @@
   };
   Keyboard.prototype.key = function (k) {
     if (this.clearArmed && k !== 'OK') { this.clearArmed = false; this.render(); }
-    var rows = this.rows();
-    // Left / Right move the focus the way the eye sees it on this layout (see render): on the
-    // Arabic layout Right steps to the previous key, on Latin layouts to the next.
-    var d = (k === 'RIGHT' ? 1 : k === 'LEFT' ? -1 : 0) * (this.layout === 'ar' ? -1 : 1);
+    var rows = this.rows(), d = hdir(k);
     if (d) { var c = this.c + d; if (c < 0 || c >= rows[this.r].length) return false; this.c = c; this.render(); return true; }
     if (k === 'UP') { if (this.r === 0) return false; this.r--; this.c = Math.min(this.c, rows[this.r].length - 1); this.render(); return true; }
     if (k === 'DOWN') { if (this.r === rows.length - 1) return false; this.r++; this.c = Math.min(this.c, rows[this.r].length - 1); this.render(); return true; }

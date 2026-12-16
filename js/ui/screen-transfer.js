@@ -102,7 +102,7 @@
         var s = (p && p.summary) || {};
         sumEl.textContent = countsText(s); D.dirAuto(sumEl, sumEl.textContent);
         // Past about 1,000 characters typing with a remote takes many minutes: say so plainly.
-        infoEl.textContent = t('xfer.codeInfo', { n: ITV.i18n.formatCount(code.length) }) + '\n' + (code.length > LONG ? t('xfer.longNote') : t('xfer.typeNote'));
+        infoEl.textContent = t('xfer.codeInfo', { n: code.length }) + '\n' + (code.length > LONG ? t('xfer.longNote') : t('xfer.typeNote'));
         lines = T.groups(code, 8); top = 0;
         render();
         var list = [{ label: t('common.done'), primary: true, action: function () { app.back(); } }];

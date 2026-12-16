@@ -26,7 +26,7 @@ test('episode rows: still or series poster always reserved, watched labelled, se
   var detail = read('js/ui/screen-detail.js');
   assert(detail.indexOf('ep.logo || ep._fallbackLogo || (item && item.logo)') >= 0);
   assert(detail.indexOf("t('detail.watched')") >= 0);
-  assert(detail.indexOf("plural('detail.episodesCount'") >= 0);
+  assert(detail.indexOf("t('detail.episodesCount'") >= 0);
 });
 
 test('synopsis follows focus and falls back to episode facts, never an invented plot', function () {
@@ -41,7 +41,7 @@ test('synopsis follows focus and falls back to episode facts, never an invented 
 test('resume choice: asked on viewer-initiated opens only, with point and time left', function () {
   var app = read('js/app.js'), detail = read('js/ui/screen-detail.js'), browse = read('js/ui/screens-browse.js');
   assert(/opts\.askResume && !opts\.restart && opts\.startAt == null && !opts\.catchup/.test(app));
-  assert(app.indexOf("plural('resume.from'") >= 0 && app.indexOf("t('common.restart')") >= 0 && app.indexOf("t('common.cancel')") >= 0);
+  assert(app.indexOf("t('resume.from'") >= 0 && app.indexOf("t('common.restart')") >= 0 && app.indexOf("t('common.cancel')") >= 0);
   assert(detail.indexOf('app.play(ep, { askResume: true })') >= 0);
   assert(browse.indexOf('askResume: true') >= 0);
   // Companion-initiated play does not ask.

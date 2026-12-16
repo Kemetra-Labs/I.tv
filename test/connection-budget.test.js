@@ -173,10 +173,10 @@ test('a source the viewer picks by hand starts a fresh budget', async function (
 
 test('the capped stop has a clear message in English and Arabic', function () {
   I.setLang('en');
-  var en = I.plural('err.attempts', 10);
+  var en = I.t('err.attempts', { n: 10 });
   assert(/10 connection attempts/.test(en) && /block/.test(en), en);
   I.setLang('ar');
-  var ar = I.plural('err.attempts', 10);
+  var ar = I.t('err.attempts', { n: 10 });
   assert(/10/.test(ar) && ar !== 'err.attempts' && /محاولات/.test(ar), ar);
   I.setLang('en');
 });
