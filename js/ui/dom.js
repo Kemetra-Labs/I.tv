@@ -15,6 +15,20 @@
   // An isolated run inside a line of the UI's direction: provider text (dir auto) or numbers / times (dir ltr),
   // so brackets and digits around it keep their place in Arabic lines (CSS .iso: unicode-bidi isolate).
   function iso(text, dir) { var e = h('span', 'iso', text); e.setAttribute('dir', dir || 'auto'); return e; }
+  // A meta line (year · genre · rating · duration): the line itself keeps the UI's direction and
+  // reading order, and each part is an isolated run, so a Latin provider genre and an Arabic one
+  // sit in the same places instead of the whole line flipping with the first strong character
+  // (dir=auto on the joined string did that). Empty parts are skipped.
+  function metaLine(cls, parts) {
+    var el = h('div', cls), first = true;
+    (parts || []).forEach(function (p) {
+      if (p == null || p === '') return;
+      if (!first) el.appendChild(document.createTextNode('  \u00b7  '));
+      el.appendChild(iso(String(p)));
+      first = false;
+    });
+    return el;
+  }
 
   // Remember artwork that failed so we do not request it again (bounded).
   var badImg = new U.LRU(800);
@@ -133,5 +147,5 @@
     return box;
   }
 
-  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, hints: hints, initials: initials, release: release };
+  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, metaLine: metaLine, hints: hints, initials: initials, release: release };
 })(this);

@@ -151,8 +151,16 @@ Rows: 112 (111 apply to LG webOS, 106 to Samsung Tizen; the 7 BR rows were added
 | CP-10 | Companion | Secret text locked out | With the TMDB key prompt open, the phone's keyboard screen says a secret field cannot be typed from the phone and its Send buttons are disabled; a forced text/key from a test phone is answered `secret_blocked`, the TV toasts why (en + ar) and nothing is typed; same on the source form's password, username and M3U / EPG link fields, while the source name and server address still take phone text; the phone never sees the field's content | pending | pending |
 | PP-1 | Poster progress | Bars on posters | Start a film and an episode part-way, Back out: their posters show a progress bar at the right ratio on Home (Continue Watching and any other row holding them), in My List and in the Movies / Series grids and Search; the series poster shows its latest started episode's ratio; an unstarted and a finished title show no bar; the bar stays readable over a bright poster from viewing distance and does not cover the title. Arabic: the fill grows from the right. A film played in one quality version shows the bar on its card in Favorites / My List even when that card is another version | pending | pending |
 
+| AR-1 | Everyday Arabic | Counters and grouping | Language Arabic with a large catalog: Movies / Live TV headers, the loaded toast and Settings > About catalog counts read with thousands separators and agreeing nouns (for example 50,000 عنوان, 3 عناوين, قناتان); a channel with 1 / 2 / 7 catch-up days says يوم واحد / يومان / 7 أيام; a season with 1 episode says حلقة واحدة. English: 1 title / 1 day / 1 episode, grouped counts | pending | pending |
+| AR-2 | Everyday Arabic | Meta line order | Arabic UI: open films whose provider genre is Latin and whose genre is Arabic, and focus them on Home: the hero and detail meta lines keep the same part order (year, genre, rating, duration) and alignment for both, with no part jumping sides; same for episode rows, the synopsis facts and the guide header. English UI unchanged | pending | pending |
+| AR-3 | Everyday Arabic | Search keyboard direction | Arabic UI, Search: the Arabic keyboard reads right to left and includes ؤ / ئ (typing مؤمن finds the مومن spelling and the reverse); switch to EN with the language key: the alphabet reads left to right (a at the left), Right moves to the next letter, and Left from the first key still crosses to the results. English UI: switch to Arabic and the layout mirrors the same way, Right from the first key crosses to the results. No keyboard row overflows its panel | pending | pending |
+
 ## Automated evidence available today (not device evidence)
 
+- Everyday Arabic: `test/arabic-daily.test.js` (every counted key has one/two/few/many forms in
+  both languages and is never called through plain `t()`, Arabic agreement at 1/2/3/11/100,
+  thousands separators, meta-line wiring with isolated parts, keyboard ؤ / ئ and per-layout
+  direction, search folding for ؤ / ئ). Node only; not device evidence for AR-1 to AR-3.
 - Poster progress bars: `test/poster-progress.test.js` (film / episode / series ratios, most recent episode,
   exact-version cards, unstarted and finished show none, card wiring on every row and grid, CSS track and
   RTL fill). Node only; not device evidence for PP-1.

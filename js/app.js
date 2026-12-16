@@ -318,7 +318,7 @@
       var rpos = app.lib.resumePosition(item.id), prog = app.lib.progressOf(item.id);
       if (rpos > 10) {
         var left = prog && prog.dur > rpos ? Math.max(1, Math.round((prog.dur - rpos) / 60)) : 0;
-        var rlabel = left ? t('resume.from', { t: U.formatDuration(rpos), n: left }) : t('resume.fromNoLeft', { t: U.formatDuration(rpos) });
+        var rlabel = left ? I18N.plural('resume.from', left, { t: U.formatDuration(rpos) }) : t('resume.fromNoLeft', { t: U.formatDuration(rpos) });
         var rtitle = item.kind === 'episode' ? app.subtitleFor(item) + (item.title ? ' · ' + item.title : '') : item.title;
         UI.menu({ title: rtitle, focus: 0, items: [
           { label: rlabel, value: 'resume' }, { label: t('common.restart'), value: 'restart' }, { label: t('common.cancel'), value: 'cancel' }
@@ -1074,7 +1074,7 @@
           hz('timing', 'catalogBuild', app.perf.catalogMs);
           if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceResult', s, res.status[s.id]); });
           loadGuide(res.epgUrls, !!opts.cacheOnly, !!opts.forceGuide && !opts.cacheOnly);
-          if (!opts.quiet && !opts.cacheOnly) app.toast(t('toast.loaded', { n: app.catalog.count() }));
+          if (!opts.quiet && !opts.cacheOnly) app.toast(I18N.plural('toast.loaded', app.catalog.count()));
           if (done) done(res);
           refreshScreens();
           setTimeout(maybeTips, 600);

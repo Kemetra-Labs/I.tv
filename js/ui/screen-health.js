@@ -130,12 +130,12 @@
         case 'srcFailing': r.label = t('health.p.srcFailing', { s: sname }); r.note = I18N.srcError(p.params.e) + '  ' + t('health.a.refresh'); r.action = refreshNow; break;
         case 'srcCached': r.label = t('health.p.srcCached', { s: sname }); r.note = I18N.srcError(p.params.e) + '  ' + t('health.a.refresh'); r.action = refreshNow; break;
         case 'guideGz': r.label = t('health.p.guideGz'); r.note = t('health.a.guideGz'); break;
-        case 'guideOld': r.label = t('health.p.guideOld', { h: p.params.h }); r.note = t('health.a.refreshGuide'); r.action = refreshGuide; break;
+        case 'guideOld': r.label = I18N.plural('health.p.guideOld', p.params.h, { h: p.params.h }); r.note = t('health.a.refreshGuide'); r.action = refreshGuide; break;
         case 'guideMissing': r.label = t('health.p.guideMissing'); r.note = t('health.a.refreshGuide'); r.action = refreshGuide; break;
         case 'guideMatch': r.label = t('health.p.guideMatch', { p: p.params.p }); r.note = t('health.a.guideMatch'); break;
         case 'liveFormat': r.label = t('health.p.liveFormat', { s: sname, c: p.params.c, n: p.params.n }); r.note = t('health.a.liveFormat', { f: p.params.f }); r.action = function () { editSource(src); }; break;
-        case 'playNetwork': r.label = t('health.p.playNetwork', { n: p.params.n }); r.note = t('health.a.playNetwork'); break;
-        case 'playOffline': r.label = t('health.p.playOffline', { n: p.params.n }); r.note = t('health.a.playOffline'); break;
+        case 'playNetwork': r.label = I18N.plural('health.p.playNetwork', p.params.n); r.note = t('health.a.playNetwork'); break;
+        case 'playOffline': r.label = I18N.plural('health.p.playOffline', p.params.n); r.note = t('health.a.playOffline'); break;
         case 'slowStart': r.label = t('health.p.slowStart', { s: p.params.s }); r.note = t('health.a.slowStart'); break;
         case 'storageFull': r.label = t('health.p.storageFull', { p: p.params.p }); r.note = t('health.a.storageFull'); break;
         case 'tmdbAuth': r.label = t('health.p.tmdbAuth'); r.note = t('health.a.tmdbAuth'); r.action = function () { app.go('settings', { section: 'library', focus: 'tmdbKey', returnTo: 'health' }); }; break;
@@ -160,7 +160,7 @@
           var state = failing ? (r.fromCache ? t('health.cached') : t('health.failing')) : r.lastSuccess || st.ok ? t('health.ok') : st.fromCache ? t('health.cached') : t('health.unknown');
           var k = r.kinds || {}, n = (k.live || 0) + (k.movie || 0) + (k.series || 0);
           out.push({ label: src.name + '  ·  ' + typeName(src), value: state, info: !srcProbs[src.id],
-            note: t('health.srcNote', { a: ago(r.lastAttempt), s: ago(r.lastSuccess || src.lastRefresh) }) + (n ? ' · ' + t('health.kinds', { l: k.live || 0, m: k.movie || 0, s: k.series || 0 }) : ''),
+            note: t('health.srcNote', { a: ago(r.lastAttempt), s: ago(r.lastSuccess || src.lastRefresh) }) + (n ? ' · ' + t('health.kinds', { l: I18N.formatCount(k.live || 0), m: I18N.formatCount(k.movie || 0), s: I18N.formatCount(k.series || 0) }) : ''),
             action: srcProbs[src.id] ? problemRow(srcProbs[src.id]).action : null });
           if (srcProbs[src.id]) out.push(problemRow(srcProbs[src.id]));
         });
@@ -170,11 +170,11 @@
         var at = Math.max(app.guideAt || 0, (g && g.at) || 0);
         out.push({ label: t('health.guideStatus'), value: app.guideLoading ? t('health.guideLoading') : at ? t('health.guideLoaded', { a: ago(at) }) : t('health.guideNotLoaded'), info: true });
         if (g) {
-          out.push({ label: t('health.programmes'), value: ltr(String(g.programmes)), info: true });
-          out.push({ label: t('health.guideChannels'), value: ltr(String(g.channels)), info: true });
-          if (g.withEpgId || g.byName) out.push({ label: t('health.matched'), value: (I18N.rtl() ? '\u200F' : '') + t('health.matchedVal', { m: g.matched, n: g.withEpgId, p: g.withEpgId ? Math.round(100 * g.matched / g.withEpgId) : 0 }),
-            note: t('health.matchedNote', { b: g.byName }), info: true });
-          if (g.gzRead) out.push({ label: t('health.gzRead'), value: ltr(String(g.gzRead)), info: true });
+          out.push({ label: t('health.programmes'), value: ltr(I18N.formatCount(g.programmes)), info: true });
+          out.push({ label: t('health.guideChannels'), value: ltr(I18N.formatCount(g.channels)), info: true });
+          if (g.withEpgId || g.byName) out.push({ label: t('health.matched'), value: (I18N.rtl() ? '\u200F' : '') + t('health.matchedVal', { m: I18N.formatCount(g.matched), n: I18N.formatCount(g.withEpgId), p: g.withEpgId ? Math.round(100 * g.matched / g.withEpgId) : 0 }),
+            note: t('health.matchedNote', { b: I18N.formatCount(g.byName) }), info: true });
+          if (g.gzRead) out.push({ label: t('health.gzRead'), value: ltr(I18N.formatCount(g.gzRead)), info: true });
         }
         if (urls) out.push({ label: '↻ ' + t('health.refreshGuide'), action: refreshGuide });
       } else if (sec === 'playback') {
@@ -215,7 +215,7 @@
           if (c.guideBytes) out.push({ label: t('health.storageGuide'), value: '≈ ' + bytes(c.guideBytes), info: true });
         }
         // Duplicate versions in the catalog (movies / series grouped on evidence; see js/core/catalog.js).
-        out.push({ label: t('health.versions'), value: app.catalog.variantGroups ? t('set.versionsVal', { g: app.catalog.variantGroups, n: app.catalog.variantExtra }) : '0', info: true });
+        out.push({ label: t('health.versions'), value: app.catalog.variantGroups ? t('set.versionsVal', { g: I18N.formatCount(app.catalog.variantGroups), n: I18N.formatCount(app.catalog.variantExtra) }) : '0', info: true });
         if (s.since) out.push({ label: t('health.since', { d: ltr(new Date(s.since).getFullYear() + '-' + U.pad2(new Date(s.since).getMonth() + 1) + '-' + U.pad2(new Date(s.since).getDate())) }), info: true });
       } else if (sec === 'report') {
         out.push({ label: t('health.viewing'), value: viewing ? t('common.on') : t('common.off'), note: t('health.viewingNote'), action: function () { viewing = !viewing; fill(rows.i); } });

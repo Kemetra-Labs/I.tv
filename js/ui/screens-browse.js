@@ -102,7 +102,7 @@
       if (line.firstChild) box.appendChild(line);
     } else {
       if (item.unavailable) meta.push(t('detail.unavailable'));
-      if (meta.length) box.appendChild(D.dirAuto(D.h('div', 'hero-meta', meta.join('  \u00B7  ')), meta.join(' ')));
+      if (meta.length) box.appendChild(D.metaLine('hero-meta', meta));
     }
     var heroPlot = ITV.tmdb ? ITV.tmdb.plotFor(item, ITV.i18n.current()) : item.plot;
     if (heroPlot) box.appendChild(D.dirAuto(D.h('div', 'hero-plot', heroPlot), heroPlot));
@@ -364,7 +364,7 @@
     });
   }
   function newCollection(app, then) {
-    if (app.lib.collections().length >= ITV.library.COLLECTIONS_MAX) { app.toast(t('coll.max', { n: ITV.library.COLLECTIONS_MAX })); return; }
+    if (app.lib.collections().length >= ITV.library.COLLECTIONS_MAX) { app.toast(ITV.i18n.plural('coll.max', ITV.library.COLLECTIONS_MAX)); return; }
     UI.prompt({ title: t('coll.name'), maxLen: ITV.library.COLLECTION_NAME_MAX, onDone: function (name) {
       var c = app.lib.createCollection(name);
       if (c && then) then(c);
@@ -378,7 +378,7 @@
     var toggle = function (c) {
       var name = c.name;
       if (L.toggleInCollection(c.id, item.id)) app.toast(t('coll.added', { c: name }));
-      else if (L.inCollection(c.id, item.id) || c.ids.length >= ITV.library.COLLECTION_ITEMS_MAX) app.toast(t('coll.full', { n: ITV.library.COLLECTION_ITEMS_MAX }));
+      else if (L.inCollection(c.id, item.id) || c.ids.length >= ITV.library.COLLECTION_ITEMS_MAX) app.toast(ITV.i18n.plural('coll.full', ITV.library.COLLECTION_ITEMS_MAX));
       else app.toast(t('coll.removed', { c: name }));
       app.refreshScreens();
       if (done) done();
@@ -728,7 +728,7 @@
         render: function (it) {
           var c = D.h('div', 'card card-chip' + (it._chip === (params.sport || '') && params.sport ? ' chip-on' : ''));
           c.appendChild(D.dirAuto(D.h('div', 'chip-name', it.title), it.title));
-          if (it._n) c.appendChild(D.h('div', 'chip-kind', t('sports.progs', { n: it._n })));
+          if (it._n) c.appendChild(D.h('div', 'chip-kind', t('sports.progs', { n: ITV.i18n.formatCount(it._n) })));
           return c;
         },
         heroNote: function () { return t('sports.chipNote'); },
@@ -856,7 +856,7 @@
         if (at >= 0) grid.i = at;
         grid.setItems(items, true);
       } else grid.setItems(items);
-      var parts = []; if (query) parts.push(t('search.categoryQuery', { q: query })); parts.push(t('common.items', { n: items.length }), t('common.sort', { s: t('sort.' + sort) }));
+      var parts = []; if (query) parts.push(t('search.categoryQuery', { q: query })); parts.push(ITV.i18n.plural('common.items', items.length), t('common.sort', { s: t('sort.' + sort) }));
       var fl = FILTERS.filter(function (k) { return filt[k]; }).map(function (k) { return filterValue(k, filt[k]); });
       if (fl.length) parts.push(t('filter.active', { f: fl.join(', ') }));
       sub.textContent = (g ? g.name + '  ·  ' : '') + parts.join('  ·  ');
