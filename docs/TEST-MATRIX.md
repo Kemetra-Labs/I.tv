@@ -43,6 +43,10 @@ Rows: 112 (111 apply to LG webOS, 106 to Samsung Tizen; the 7 BR rows were added
 | 18 | R1-3 | Series | Episode ends, countdown, next episode plays; Cancel works | pending | pending |
 | 19 | R1-3 | Tracks | Audio track menu lists and switches languages (multi-audio stream) | pending | pending |
 | 20 | R1-3 | Tracks | Subtitle menu lists embedded subtitles; Off works | pending | pending |
+| IP-1 | Image priority | Focused first | Cold start to Home on a large catalog, then hold Right through a poster row and Down through rows: the focused and visible posters appear first, off-screen cards fill in after, no placeholder stays on a card the focus rests on; record time from stopping to the focused poster being sharp. Repeat in the Movies grid and in Arabic | pending | pending |
+| IP-2 | Image priority | Detail backdrop | Open a film and a series with backdrops, then one whose backdrop arrives late (provider details / TMDB): the backdrop fades in over the shade, never pops or flashes half-decoded, text stays readable throughout; Back and return shows the same backdrop without a reload flash; cinema mode and High contrast dimming unchanged | pending | pending |
+| IP-3 | Image priority | Oversize artwork | A title whose provider artwork is a raw oversize image (cover_big far larger than the card): the card and detail page show the placeholder or a sane picture, browsing stays responsive, memory does not grow title after title; a normal large poster and a 4K backdrop still show | pending | pending |
+| IP-4 | Image priority | Rail slide | Open and close the nav rail (remote and Magic Remote hover, English and Arabic, each theme): the panel slides smoothly, icons do not move, labels fade in, the closed rail never blocks clicks or hover on the cards beside it, and the clock stays in the icon strip | pending | pending |
 | 21 | R1-3 | Tracks | Preferred audio/subtitle language applied automatically | pending | pending |
 | 22 | R1-3 | Picture | Fit / Zoom / Stretch change the picture | pending | pending |
 | 23 | R1-3 | Network | Unplug network for 20 s during live: reconnecting, then resumes (≤ 5 retries) | pending | pending |
@@ -208,6 +212,10 @@ Rows: 112 (111 apply to LG webOS, 106 to Samsung Tizen; the 7 BR rows were added
   the live channel plays, on-by-default preference and transfer codes, en + ar strings,
   wiring and CSS scrims / themes / live geometry). Node only; not device evidence for
   HA-1 to HA-3.
+- Image priority / detail backdrop: `test/imgqueue.test.js` (concurrency cap, tier order and FIFO,
+  promotion of waiting jobs, waiting/running cancellation, synchronous-cache drain, oversize bounds
+  for legitimate vs raw artwork, scheduler settle-0 and load cancellation, queue/detail/rail wiring
+  and no `transition: width`). Node only; not device evidence for IP-1 to IP-4.
 - Phone companion: `test/companion.test.js` (the protocol doc's vectors including the full pairing transcript,
   replay / forged MAC / strict JSON, timers, rate limits, lockout, address checks, Kids / PIN / protected-screen
   rules, outbound filtering, no secure random means no pairing), `test/companion-link.test.js` (backoff,

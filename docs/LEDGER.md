@@ -16,10 +16,6 @@ limitations, blockers, owner actions and next tasks. The "History" half below ke
 at the time (stale statements there are marked); where the two differ, the top half wins.
 
 
-Also 2026-12-16: image priority and detail backdrop (UX council recommendations 6-7: one priority
-queue for all artwork, detail backdrop through the hero scheduler, raw-artwork size cap, rail slides by
-transform; the player episodes panel decision is recorded in that section; see "Image priority and
-detail backdrop"). Also 2026-12-16: connection budget (5 attempts per live source with 2/4/8/16 s waits, 10 attempts per play in total across alternates and auto-quality switches, then a capped stop message; see "Connection budget").
 
 Also 2026-12-16: oldest-platform gate. The ES5 guard (`test/es5.test.js`) no longer depends on acorn being installed: a dependency-free scan (post-ES5 syntax/APIs plus duplicate object keys in every `js/` file, self-tested on synthetic snippets) always runs, acorn remains an extra full ES5 parse when present, and `npm test` now runs the whole suite (`node test/run.js`) instead of one parser file. `appinfo.json` gained `handlesRelaunch: true`, without which webOS never delivers the `webOSRelaunch` event `js/platform.js` listens for, so relaunch-from-launcher was dead; `test/platform.test.js` pins the field and the handler. IMPLEMENTED AND VERIFIED (unit); relaunch on a real LG TV and start on webOS 3 remain DEVICE VALIDATION REQUIRED (TEST-MATRIX rows 26 and FR-1).
 
@@ -326,61 +322,6 @@ and blocking, manual fresh budget, capped message en/ar). Not verified on a TV: 
 provider releases the previous connection on each switch is still DEVICE VALIDATION REQUIRED
 (TEST-MATRIX CC-1, AQ-1).
 
-## Image priority and detail backdrop (2026-12-16)
-
-UX council recommendations 6-7. Before: every rendered card started its artwork at once (up to ~70
-downloads in creation order, so the focused poster waited behind off-screen cards), the detail backdrop
-was set directly (pop-in, no crossfade), the detail poster loaded at the provider's raw size, and the
-nav rail animated `transition: width` against the file's own transform/opacity motion rule.
-
-Now one queue (`js/core/imgqueue.js`, pure and unit-tested; `js/ui/dom.js` owns the Image elements)
-loads every picture in the app: at most 6 decodes in flight, three tiers — focused / visible, then
-next (just past the edge), then the off-screen virtualized window. Rows, Grid and VList compute the
-tier from focus and visible span at creation and re-tier waiting jobs on every render, so promotion
-follows the remote; the existing release path cancels waiting jobs before they start and aborts
-running ones, freeing the slot at once (rebuilds and list redraws release too, which they did not
-before). Running jobs are never preempted or restarted. The hero and detail backdrops load at the
-focused tier through the same queue.
-
-The detail backdrop joins the hero's scheduler (`js/core/homeart.js`, now with an optional settle
-delay and load cancellation): load-before-show plus a two-layer opacity crossfade inside the existing
-dimmed `.detail-bg` frame, so series full-screen, cinema and high-contrast dimming are unchanged.
-A page open is deliberate, so its settle delay is 0; a backdrop arriving late (provider details,
-TMDB) fades over the old one; leaving the page cancels the load; returning to the same title reuses
-the shown picture. The detail poster is fetched near its shown size (`w500` for 300 px, like the
-cards' `w342`/`w780`), and the series page no longer loads its hidden poster at all.
-
-Raw provider artwork cap: TMDB URLs were already pre-sized by `util.artUrl`; other hosts have no
-resize service to ask, so a picture decoded absurdly large for its slot is refused and the placeholder
-stays — over 12 MP or a 6144 px edge for cards / thumbs / logos / the detail poster, over 36 MP or
-8192 px for backdrops. A 2000x3000 poster and 4K/8K backdrops pass; a 6000x9000 `cover_big` does not.
-Refused URLs are remembered with their decoded size, so a monster is decoded at most once per session
-instead of once per card, and the same URL may still serve a bigger slot whose cap it fits. Honest
-limit: the first decode still happens once (there is no client-side way to know a remote image's
-dimensions before fetching it); what the cap removes is retaining and re-decoding the raster. Inline
-`data:` artwork over ~1 MB is refused as not-a-logo. The rail is now always 400 px wide and slides its
-background panel with `transform: translateX` (mirrored in RTL, all themes); icons stay put, labels
-fade as before, and closed only the items take the pointer so the invisible panel never blocks the
-content beside it. No new strings; i18n stays 928/928. Verified by unit tests (`test/imgqueue.test.js`:
-cap, tier order, promotion, waiting/running cancellation, synchronous-cache drain, oversize bounds,
-scheduler settle-0 and cancel, wiring). Not verified on a TV: decode behaviour, the rail slide and
-the backdrop crossfade on the owner's 2024 LG 56" and on the oldest supported platform are DEVICE
-VALIDATION REQUIRED (TEST-MATRIX IP-1 to IP-4). Whether 6 concurrent decodes is right for the modern
-set is a device-session measurement, not a guess to raise now.
-
-**Decision (recommendation 7): the player episodes panel keeps its own geometry; the vocabulary is
-unified, the layout is not.** The series page is a browsing surface: full screen, seasons column,
-synopsis in the middle, episodes column, horizontal crossing between zones. The player panel is a
-quick switch while video keeps playing: one column on the end side (820 px, video still visible),
-season pills on top, Left/Right changes season from anywhere in the panel, auto-close. Unifying the
-geometry would either cover the playing video with three columns or shrink the series page to a
-panel; both lose the thing each surface is for. What must stay one language, and does: the same
-episode facts in the row (still, number, title, duration, minutes left, progress, watched check,
-playing / up-next marker), the same season naming, the same focus ring, OK plays, Back closes/returns.
-So the viewer learns one vocabulary in two layouts chosen by context, not two spatial maps for the
-same task. Any future alignment (for example a synopsis line in the panel) waits for the device
-session's evidence; this decision is recorded now so the difference is deliberate, not drift.
-
 ## Security and privacy notes
 
 - Provider metadata is only ever inserted with `textContent`; image URLs pass `safeUrl` (http/https
@@ -513,6 +454,66 @@ oldest supported platform (webOS 3 / Chromium 38) as the floor.
 - **Delivery:** rounds 4–11 ship as one PR, merged after an independent review. Branding (logo, icons, launch
   screen, backgrounds) and the new player controls (episodes panel, previous/next episode, jump to a time)
   follow as separate PRs.
+
+Also 2026-12-16: image priority and detail backdrop (UX council recommendations 6-7: one priority
+queue for all artwork, detail backdrop through the hero scheduler, raw-artwork size cap, rail slides by
+transform; the player episodes panel decision is recorded in that section; see "Image priority and
+detail backdrop"). Also 2026-12-16: connection budget (5 attempts per live source with 2/4/8/16 s waits, 10 attempts per play in total across alternates and auto-quality switches, then a capped stop message; see "Connection budget").
+
+## Image priority and detail backdrop (2026-12-16)
+
+UX council recommendations 6-7. Before: every rendered card started its artwork at once (up to ~70
+downloads in creation order, so the focused poster waited behind off-screen cards), the detail backdrop
+was set directly (pop-in, no crossfade), the detail poster loaded at the provider's raw size, and the
+nav rail animated `transition: width` against the file's own transform/opacity motion rule.
+
+Now one queue (`js/core/imgqueue.js`, pure and unit-tested; `js/ui/dom.js` owns the Image elements)
+loads every picture in the app: at most 6 decodes in flight, three tiers — focused / visible, then
+next (just past the edge), then the off-screen virtualized window. Rows, Grid and VList compute the
+tier from focus and visible span at creation and re-tier waiting jobs on every render, so promotion
+follows the remote; the existing release path cancels waiting jobs before they start and aborts
+running ones, freeing the slot at once (rebuilds and list redraws release too, which they did not
+before). Running jobs are never preempted or restarted. The hero and detail backdrops load at the
+focused tier through the same queue.
+
+The detail backdrop joins the hero's scheduler (`js/core/homeart.js`, now with an optional settle
+delay and load cancellation): load-before-show plus a two-layer opacity crossfade inside the existing
+dimmed `.detail-bg` frame, so series full-screen, cinema and high-contrast dimming are unchanged.
+A page open is deliberate, so its settle delay is 0; a backdrop arriving late (provider details,
+TMDB) fades over the old one; leaving the page cancels the load; returning to the same title reuses
+the shown picture. The detail poster is fetched near its shown size (`w500` for 300 px, like the
+cards' `w342`/`w780`), and the series page no longer loads its hidden poster at all.
+
+Raw provider artwork cap: TMDB URLs were already pre-sized by `util.artUrl`; other hosts have no
+resize service to ask, so a picture decoded absurdly large for its slot is refused and the placeholder
+stays — over 12 MP or a 6144 px edge for cards / thumbs / logos / the detail poster, over 36 MP or
+8192 px for backdrops. A 2000x3000 poster and 4K/8K backdrops pass; a 6000x9000 `cover_big` does not.
+Refused URLs are remembered with their decoded size, so a monster is decoded at most once per session
+instead of once per card, and the same URL may still serve a bigger slot whose cap it fits. Honest
+limit: the first decode still happens once (there is no client-side way to know a remote image's
+dimensions before fetching it); what the cap removes is retaining and re-decoding the raster. Inline
+`data:` artwork over ~1 MB is refused as not-a-logo. The rail is now always 400 px wide and slides its
+background panel with `transform: translateX` (mirrored in RTL, all themes); icons stay put, labels
+fade as before, and closed only the items take the pointer so the invisible panel never blocks the
+content beside it. No new strings; i18n stays 928/928. Verified by unit tests (`test/imgqueue.test.js`:
+cap, tier order, promotion, waiting/running cancellation, synchronous-cache drain, oversize bounds,
+scheduler settle-0 and cancel, wiring). Not verified on a TV: decode behaviour, the rail slide and
+the backdrop crossfade on the owner's 2024 LG 56" and on the oldest supported platform are DEVICE
+VALIDATION REQUIRED (TEST-MATRIX IP-1 to IP-4). Whether 6 concurrent decodes is right for the modern
+set is a device-session measurement, not a guess to raise now.
+
+**Decision (recommendation 7): the player episodes panel keeps its own geometry; the vocabulary is
+unified, the layout is not.** The series page is a browsing surface: full screen, seasons column,
+synopsis in the middle, episodes column, horizontal crossing between zones. The player panel is a
+quick switch while video keeps playing: one column on the end side (820 px, video still visible),
+season pills on top, Left/Right changes season from anywhere in the panel, auto-close. Unifying the
+geometry would either cover the playing video with three columns or shrink the series page to a
+panel; both lose the thing each surface is for. What must stay one language, and does: the same
+episode facts in the row (still, number, title, duration, minutes left, progress, watched check,
+playing / up-next marker), the same season naming, the same focus ring, OK plays, Back closes/returns.
+So the viewer learns one vocabulary in two layouts chosen by context, not two spatial maps for the
+same task. Any future alignment (for example a synopsis line in the panel) waits for the device
+session's evidence; this decision is recorded now so the difference is deliberate, not drift.
 
 ## Branding: Zezo T.V (2026-12-15)
 
