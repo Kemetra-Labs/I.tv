@@ -272,7 +272,7 @@ test('wiring: script order, Home hooks, hand-overs, and the Settings row', funct
   var b = read('js/ui/screens-browse.js');
   assert(/app\.homeBgEnter\(\)/.test(b) && /app\.homeBgLeave\(next\)/.test(b), 'Home enters and leaves through the controller');
   assert(/s\.idleStop = function \(\) \{ app\.homeBgHold\(\); \}/.test(b), 'still-watching stops it');
-  assert(/s\.resumed = function \(\) \{ app\.homeBgEnter\(\); \}/.test(b), 'a suspension resume restarts it');
+  assert(/s\.resumed = function \(\) \{ app\.homeBgEnter\(\);/.test(b), 'a suspension resume restarts it');
   assert(/home-live-badge/.test(b) && /setLiveBg/.test(b), 'a badge names the channel');
   // The player and Live TV keep the stream only for Home with the setting on and unblocked.
   assert(/next === 'home' && live && item && app\.homeBgWanted\(\) && !app\.isBlocked\(item\)/.test(read('js/ui/screen-player.js')));

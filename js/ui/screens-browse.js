@@ -4,41 +4,73 @@
   var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t;
   ITV.screens = ITV.screens || {};
 
-  // Shared hero area: shows details of the focused item above the rows.
-  // The backdrop layer persists; text updates at once and the image only after focus settles,
-  // so a held arrow key does not decode a 1280 px backdrop per step on TV hardware.
-  var HERO_BG_DELAY = 250;
-  // The spotlight moves on after this long without a key (only while it has the focus).
-  var FEATURE_EVERY = 9000;
+  // Shared hero area: shows details of the focused item above the rows. On Home the same
+  // picture is also the whole screen's background (css: .scr-home.ambient-on stretches this
+  // hero over the full frame, dimmed under the rows; js/core/homeart.js decides the timing).
+  // Text updates at once; the picture only after focus settles and the new one has loaded,
+  // then the two backdrop layers crossfade (opacity only), so a held arrow key never decodes
+  // a backdrop per step and the screen never dips to black between titles on TV hardware.
+  // The hidden layer is emptied once the fade is done, so only one full-screen picture is
+  // kept rasterised at rest.
+  var FEATURE_EVERY = 9000; // the spotlight moves on after this long without a key (only while it has the focus)
   function Hero(el, app) {
-    this.el = el; this.app = app; this.url = ''; this.pending = null; this.timer = null;
+    var self = this;
+    this.el = el; this.app = app;
     // Without artwork the backdrop is the Zezo T.V brand image (css: .hero-bg.brand-bg; none in High contrast).
-    this.bg = D.h('div', 'hero-bg brand-bg');
-    el.appendChild(this.bg);
+    this.front = D.h('div', 'hero-bg brand-bg hero-bg-on');
+    this.back = D.h('div', 'hero-bg');
+    this.back.style.opacity = '0';
+    el.appendChild(this.front);
+    el.appendChild(this.back);
     el.appendChild(D.h('div', 'hero-shade'));
     this.box = null;
+    this.clearTimer = null;
+    this.art = new ITV.homeart.Scheduler({
+      load: function (url, done) {
+        var img = new Image(), settled = false;
+        var finish = function (ok) { if (!settled) { settled = true; done(ok); } };
+        img.onload = function () { finish(true); };
+        img.onerror = function () { finish(false); };
+        img.src = url;
+        if (img.complete) finish(!!img.naturalWidth); // already decoded (browser cache)
+      },
+      onCommit: function (url) { self.swapBg(url); }
+    });
   }
-  Hero.prototype.setBg = function (url) {
-    var self = this;
-    clearTimeout(this.timer); this.pending = null;
-    // Back on the item whose backdrop is already set (before a pending one loaded): just show it again.
-    if (url === this.url) { this.bg.style.opacity = ''; return; }
-    this.bg.style.opacity = '0';
-    this.pending = url;
-    this.timer = setTimeout(function () {
-      self.pending = null;
-      self.url = url;
-      self.bg.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : '';
-      self.bg.className = url ? 'hero-bg' : 'hero-bg brand-bg';
-      self.bg.style.opacity = '';
-    }, url ? HERO_BG_DELAY : 0);
+  // Crossfade to a loaded picture ('' = brand backdrop): the hidden layer takes it and fades
+  // in over the old one, which fades out and is then emptied.
+  Hero.prototype.swapBg = function (url) {
+    var self = this, old = this.front, next = this.back;
+    clearTimeout(this.clearTimer);
+    next.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : '';
+    next.className = 'hero-bg hero-bg-on' + (url ? '' : ' brand-bg');
+    old.className = old.className.replace(/ ?\bhero-bg-on\b/g, '');
+    this.front = next; this.back = old;
+    var gen = (this.swapGen = (this.swapGen || 0) + 1);
+    // Next frame, so the fade runs from the hidden layer's rendered opacity 0.
+    setTimeout(function () { if (gen === self.swapGen) { next.style.opacity = ''; old.style.opacity = '0'; } }, 30);
+    this.clearTimer = setTimeout(function () {
+      if (self.back !== old) return; // a newer swap already reused it
+      old.style.backgroundImage = '';
+      old.className = 'hero-bg';
+    }, ITV.homeart.FADE_MS + 80);
+  };
+  Hero.prototype.setBg = function (url) { this.art.show(url); };
+  // The live channel background is the picture (Home only): load and decode no artwork
+  // behind the video. Resuming brings back the focused title's picture.
+  Hero.prototype.setSuspended = function (on) { if (on) this.art.suspend(); else this.art.resume(); };
+  // Leaving the screen: nothing pending may load or fade while it is not shown. What is
+  // shown stays, so coming back to the same title needs no reload.
+  Hero.prototype.leave = function () {
+    this.art.stop(); clearTimeout(this.clearTimer);
+    this.back.style.backgroundImage = ''; this.back.className = 'hero-bg'; this.back.style.opacity = '0';
   };
   Hero.prototype.show = function (item, note) {
     var app = this.app;
     if (this.box) { this.el.removeChild(this.box); this.box = null; }
     if (this.logo) { this.el.removeChild(this.logo); this.logo = null; }
     if (!item) { this.setBg(''); return; }
-    this.setBg(U.safeUrl(item.backdrop ? U.artUrl(item.backdrop, 'w1280') : item.kind !== 'live' ? U.artUrl(item.logo, 'w780') : '') || '');
+    this.setBg(ITV.homeart.artFor(item));
     var box = this.box = D.h('div', 'hero-text');
     // The kind is a label; the provider's category keeps its own case.
     var kind = D.h('div', 'hero-kind');
@@ -148,6 +180,14 @@
       if (redHint.lastChild) redHint.lastChild.nodeValue = row && row.coll ? t('hint.options') : t('hint.remove');
     }
     var hero = new Hero(heroEl, app);
+    // Home artwork background (opts.ambient, Home only): the hero picture stretched over
+    // the whole screen behind the rows, dimmed (css .ambient-on). The class follows the
+    // preference on every build, so turning it off in Settings restores the plain hero
+    // on return; the picture itself is the hero's either way, loaded once.
+    function syncAmbient() {
+      var on = !!opts.ambient && ITV.homeart.enabled(app.lib && app.lib.pref('homeAmbientBg'), false);
+      el.className = el.className.replace(/ ?\bambient-on\b/g, '') + (on ? ' ambient-on' : '');
+    }
     // Round 6 spotlight (opts.featured, Home only): zone 'hero' while it has the focus.
     var zone = 'rows', feat = [], fIdx = 0, heroBtns = null;
     var hintsHero = D.hints([['ok', t('player.hintChoose')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['green', t('hint.search')]]);
@@ -219,11 +259,12 @@
         // A new visit starts on the rows; Back returns to where the viewer was.
         setZone(isBack ? zone : 'rows');
       },
-      leave: function () { rot.stop(); },
+      leave: function () { rot.stop(); hero.leave(); },
       // The spotlight's titles (read by the browser checks; ids only).
       featuredIds: function () { return feat.map(function (f) { return f.item.id; }); },
       zone: function () { return zone; },
       build: function (keep) {
+        syncAmbient();
         var list = buildRows(app, s.params || {});
         if (opts.featured) {
           var was = feat[fIdx] && feat[fIdx].item;
@@ -282,6 +323,8 @@
         else if (zone === 'hero') return true; // pointing at the rows does not leave the spotlight
         rows.click(tg);
       },
+      // The live channel background wins over the artwork (Home wrapper, below).
+      setArtSuspended: function (on) { hero.setSuspended(on); },
       // The rows on screen, by id (read by the browser checks; never contains URLs).
       rowIds: function () { return rows.rows.map(function (r) { return r.id; }); }
     };
@@ -539,18 +582,23 @@
     });
   }
   ITV.screens.home = function (app) {
-    var s = rowsScreen(app, 'scr-home', homeRows, { emptyAction: function () { app.go('settings'); }, featured: homeFeatured,
+    var s = rowsScreen(app, 'scr-home', homeRows, { emptyAction: function () { app.go('settings'); }, featured: homeFeatured, ambient: true,
       empty: function () { return app.catalog.count() ? t('empty.homeHidden') : t('empty.noSource'); } });
     // Live Home background (Settings > Playback, off by default): the last channel plays behind
     // the rows through the one shared engine (js/core/homebg.js). The badge names it; clicking
     // the badge watches it full screen (the same stream, promoted, never a second connection).
     var badge = D.h('div', 'home-live-badge hidden');
     s.el.appendChild(badge);
-    var bgChannel = null;
+    var bgChannel = null, liveOn = false;
     s.setLiveBg = function (ch, state) {
       bgChannel = ch;
       var on = !!ch && state !== 'error' && state !== 'idle' && state !== 'ended';
+      liveOn = on;
       s.el.className = s.el.className.replace(/ ?\blive-bg\b/g, '') + (on ? ' live-bg' : '');
+      // One background at a time: while the channel plays it is the picture and no artwork
+      // is loaded or decoded behind it; when it stops (or fails) the focused title's
+      // artwork returns. While Home is hidden nothing resumes: enter() decides on return.
+      s.setArtSuspended(on || /\bhidden\b/.test(s.el.className));
       if (!ch) { badge.className = 'home-live-badge hidden'; badge.textContent = ''; return; }
       var status = state === 'error' ? t('home.liveBgError') : UI.playStatus(app.engine);
       badge.textContent = t('home.liveBgBadge', { name: ch.title }) + (status ? '  \u00B7  ' + status : '');
@@ -558,14 +606,19 @@
       badge.className = 'home-live-badge';
     };
     var enter0 = s.enter, leave0 = s.leave, data0 = s.dataChanged, click0 = s.click;
-    s.enter = function (params, isBack) { enter0.call(this, params, isBack); app.homeBgEnter(); };
+    s.enter = function (params, isBack) {
+      enter0.call(this, params, isBack); app.homeBgEnter();
+      // Turning the live background off in Settings notifies nobody on return (nothing was
+      // running), so the artwork's return is decided here, not only in setLiveBg.
+      if (!liveOn) s.setArtSuspended(false);
+    };
     s.leave = function (next) { leave0.call(this, next); app.homeBgLeave(next); };
     // Back from a suspension: the engine was released, so the background starts again here
     // (the player restores itself; Home has no other resumed hook).
-    s.resumed = function () { app.homeBgEnter(); };
+    s.resumed = function () { app.homeBgEnter(); if (!liveOn) s.setArtSuspended(false); };
     // "Still watching?" unanswered: stop the background and keep it stopped on this visit.
     s.idleStop = function () { app.homeBgHold(); };
-    s.dataChanged = function (guideOnly) { data0.call(this, guideOnly); app.homeBgSync(); };
+    s.dataChanged = function (guideOnly) { data0.call(this, guideOnly); app.homeBgSync(); if (!liveOn && !/\bhidden\b/.test(s.el.className)) s.setArtSuspended(false); };
     s.click = function (tg) {
       if (tg === badge && bgChannel) { app.play(bgChannel, { context: app.visibleLive() }); return; }
       click0.call(this, tg);

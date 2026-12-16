@@ -8,7 +8,7 @@ intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id a
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
 [docs/TEST-MATRIX.md](TEST-MATRIX.md). Nothing in this ledger has been observed on a television._
 
-Also 2026-12-16: live Home background (last channel behind Home, off by default; see "Live Home background"), after experimental voice search.
+Also 2026-12-16: live Home background (last channel behind Home, off by default; see "Live Home background"), after experimental voice search. Also 2026-12-16: Home artwork background (the focused title's backdrop behind the whole Home screen, dimmed, on by default; see "Home artwork background").
 
 The top half of this file is current: architecture, the one capability table, the final review, performance,
 limitations, blockers, owner actions and next tasks. The "History" half below keeps each round's notes as written
@@ -54,6 +54,7 @@ js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EP
            playctl   (player controls PR) FF/RW skip ramp, Go to time fields and checks, previous/next episode
            cinema    (cinema mode) Red-key eligibility, OSD timings and the class token (pure logic)
            homebg    (live Home background) adopt / start / hand-over / stop decisions over the one engine
+           homeart   (Home artwork background) which picture, settle-then-load timing, live suspension
 js/m3u.js       M3U parser (HLS-manifest detection, catch-up attributes behind one cheap test: final TV-3)
 js/storage.js   Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
 js/player/ engine (state machine, retries, offline wait, diag events, suspend/restore) · subs (R4: subtitle look,
@@ -163,6 +164,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Look (R6) | Home spotlight with slow idle rotation, quality tags, next-episode action | IMPLEMENTED AND VERIFIED (unit, desktop) | r6.js |
 | Look | Cinema mode (Red on a detail page or in a film / episode: backdrop / picture forward, interface dimmed around it, focused control full, badge, OSD hides sooner, remembered per profile and in Settings > Display; live keeps Red for the last channel) | IMPLEMENTED AND VERIFIED (unit); desktop checks added to player-controls e2e, not run here; look and Red key on a TV DEVICE VALIDATION REQUIRED | test/cinema.test.js; TEST-MATRIX CM-1 to CM-3 |
 | Look | Live Home background (last / current channel, with sound, behind Home while browsing; same one engine as preview and full screen, adopted without a reload, handed over to the player / Live TV, stopped anywhere else; badge names the channel; hidden / adult / Kids channels never play; per profile, Settings > Playback) | EXPERIMENTAL (off by default: it spends the subscription's one connection on the first screen); IMPLEMENTED AND VERIFIED (unit, incl. the real engine never holding two loads); picture, sound and AVPlay rect behaviour on a TV DEVICE VALIDATION REQUIRED | test/homebg.test.js; TEST-MATRIX HB-1 to HB-3 |
+| Look | Home artwork background (the focused title's backdrop / poster behind the whole Home screen while browsing, dimmed under reading-side and bottom scrims so row and card text stays readable; the hero's own picture stretched full-frame, so no extra download or decode; 400 ms settle + load-before-show + 450 ms opacity crossfade, hidden layer emptied at rest; channels / chips without a backdrop fall back to the brand backdrop; suspended while the live channel background plays -- the channel wins; per profile, Settings > Display, on by default) | IMPLEMENTED AND VERIFIED (unit); the dimmed look, crossfade smoothness and browsing speed on an old TV DEVICE VALIDATION REQUIRED | test/homeart.test.js; TEST-MATRIX HA-1 to HA-3 |
 | Look | Arabic + RTL (incl. High contrast marker: final RTL-1; LTR code and key keyboards: R10, final RTL-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | i18n.test.js, every e2e suite in ar |
 | Look | Home, Movies, Series, Search, My List, Settings, Sports/Kids, detail pages; Home rows on/off; Magic Remote pointer | IMPLEMENTED AND VERIFIED (desktop); pointer on a Magic Remote DEVICE VALIDATION REQUIRED | walkthrough.js, council-r2.js |
 | Look | Remote-only navigation, Back behaviour, exit confirmation | IMPLEMENTED — DEVICE VALIDATION REQUIRED | keyboard keys in desktop Chromium |
@@ -605,6 +607,57 @@ run on a TV.
   one-connection cost, wiring, CSS scrims / badge / contrast). Picture and sound behind Home,
   the badge look, and AVPlay full-frame rect behaviour are DEVICE VALIDATION REQUIRED
   (TEST-MATRIX HB-1 to HB-3).
+
+## Home artwork background (2026-12-16)
+
+Owner request: a living Home background -- the focused title's poster becomes the screen's
+background while browsing Home, dimmed enough to keep text readable, with a smooth transition
+that does not strain an old TV, and a setting to turn it off if performance suffers. Pure
+decisions in `js/core/homeart.js` (Node tests), the two backdrop layers and wiring in
+`js/ui/screens-browse.js`, styling in `css/app.css`. Nothing here has run on a TV.
+
+What already existed, and was strengthened rather than rebuilt: the hero already showed the
+focused item's backdrop above the rows (1440x620, 250 ms settle, fade out then swap), the
+spotlight already expanded it to 1920x900, the series page already used the poster as a
+full-screen dimmed background, and the live channel background already owned the full frame
+when on. What was missing was the rows area (plain black), a true crossfade (the old swap
+dipped through black), and an off switch for the effect.
+
+- **No extra download, no second decode.** The background is the hero's own layer stretched
+  to 1920x1080 (`.scr-home.ambient-on`), at the same URL the hero always loaded
+  (`homeart.artFor`: backdrop at w1280, else poster at w780; live channels and genre chips
+  get the brand backdrop, never a stretched logo). The added cost is one full-screen raster
+  and the crossfade, which is what the setting removes.
+- **Old-TV timing.** Focus must settle 400 ms before a picture is even loaded (a held arrow
+  key decodes nothing per step), the new picture loads before it is shown (no blank or
+  half-decoded frame; a failed picture falls back to the brand backdrop, not the previous
+  title's art), then two layers crossfade on opacity only over 450 ms and the hidden layer
+  is emptied, so one full-screen picture is kept at rest. Leaving Home cancels anything
+  pending. Reduce motion removes the fade with every other transition.
+- **Readable.** Half opacity under a reading-side scrim and a much stronger bottom scrim
+  where the rows are (mirrored in Arabic, Midnight tint kept, High contrast fainter under a
+  stronger shade), row / card text shadowed, hints on translucent ground. The spotlight
+  brings the picture forward (0.85) with the rows' peek still shaded; hero text keeps its
+  exact place in both states.
+- **Coexistence: the live channel wins.** While the live Home background plays, the artwork
+  scheduler is suspended (nothing loads or decodes behind the video) and CSS restores the
+  plain hero geometry, exactly the live look from before this feature. When the channel
+  stops, fails, is held by "Still watching?", or is turned off in Settings, the focused
+  title's artwork returns. One background at a time, decided in `setLiveBg` and on Home
+  entry (turning the live setting off notifies nobody, so entry re-decides).
+- **Setting.** Per-profile preference `homeAmbientBg`, on by default (old saved data reads
+  as on; transfer codes and settings backups carry it only when off), Settings > Display
+  after Cinema mode, with the cost and the way out in the note (en + ar). Off restores the
+  previous plain hero exactly; other row screens (My List, Similar, collections) never had
+  the full-frame background and still do not, though their hero now crossfades too.
+- **Tests:** `test/homeart.test.js` (13 tests: picture choice incl. TMDB sizes shared with
+  the hero and the URL safety gate, enabled / live-wins, fast browsing loads nothing,
+  load-before-show, superseded loads, failure fallback, suspension and return, stop on
+  leave, preference default / persistence / per-profile / old data / imported type check,
+  transfer codes, en + ar strings, wiring incl. Home-only, CSS scrims / themes / live
+  geometry); the browser checks now read the visible layer (`.hero-bg-on`). The dimmed look
+  over a bright poster, crossfade smoothness and browsing speed on an old TV are DEVICE
+  VALIDATION REQUIRED (TEST-MATRIX HA-1 to HA-3).
 
 # History
 

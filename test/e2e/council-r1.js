@@ -69,11 +69,11 @@ const KEYS = { LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', UP: 'ArrowUp', DOWN: 'Arr
   await p.screenshot({ path: (process.env.SHOTS || require('os').tmpdir()) + '/r1-reminder-prompt.png' });
   await press('BACK');
   check('reminderConsumed', await ev(() => ITV.app.lib.reminderCount() === 0));
-  // Hero backdrop stays visible after a quick RIGHT, LEFT (no pending image left at opacity 0)
+  // Hero backdrop stays visible after a quick RIGHT, LEFT (the shown layer is never left
+  // at opacity 0; the hidden crossfade layer is the only one that may be)
   await ev(() => ITV.app.go('home')); await p.waitForTimeout(600);
-  await ev(() => { var a = ITV.app; a.screens.home.el.querySelector('.hero-bg').style.opacity = ''; });
-  await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(500);
-  check('heroVisible', await ev(() => ITV.app.screens.home.el.querySelector('.hero-bg').style.opacity !== '0'));
+  await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(900);
+  check('heroVisible', await ev(() => ITV.app.screens.home.el.querySelector('.hero-bg-on').style.opacity !== '0'));
   // A result opened from the Search overlay: Back returns to Search, not past it
   await ev(() => { var a = ITV.app; a.go('movies'); a.openItem(a.catalog.kinds.movie[0]); }); await p.waitForTimeout(400);
   await press('GREEN'); await p.waitForTimeout(200);
