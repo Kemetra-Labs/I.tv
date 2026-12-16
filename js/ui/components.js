@@ -5,7 +5,7 @@
  */
 (function (root) {
   'use strict';
-  var ITV = root.ITV, U = ITV.util, D = ITV.dom, IQ = ITV.imgqueue;
+  var ITV = root.ITV, U = ITV.util, D = ITV.dom, IQ = ITV.imgqueue, PH = ITV.posterhalo;
   function rtl() { return ITV.i18n.rtl(); }
   // Set while a pointer hover (Magic Remote) is dispatched: click() then only moves focus, so one
   // press on the focused item selects it, as LG's pointer convention expects.
@@ -20,6 +20,24 @@
   function selectOrFocus(self) { return pointer.hovering ? true : self.key('OK'); }
   // +1 / -1 for the horizontal direction a key means, respecting RTL layouts.
   function hdir(k) { if (k !== 'LEFT' && k !== 'RIGHT') return 0; var d = k === 'RIGHT' ? 1 : -1; return rtl() ? -d : d; }
+
+  /* ---------------- Poster halo wiring (js/core/posterhalo.js) ---------------- */
+  // One controller per Rows / Grid. opts.haloState() reports the guards (modern tier,
+  // High contrast, cinema, Reduce motion, live background); without it there is no halo
+  // at all, so a component built without the wiring stays exactly as it was. A guard
+  // read must never break navigation: any failure simply means no halo.
+  function makeHalo(opts) {
+    if (!PH || !opts || !opts.haloState) return null;
+    return new PH.Controller({
+      show: function (card) { D.showHalo(card); },
+      hide: function (card, now) { D.hideHalo(card, now); },
+      ready: function (card) { return D.haloReady(card); }
+    });
+  }
+  function haloAllowed(opts, item, card) {
+    if (!item || !card || !card._haloArt || !PH.eligibleKind(item.kind)) return false;
+    try { return PH.enabled(opts.haloState()); } catch (e) { return false; }
+  }
 
   /* ---------------- Rows: vertical stack of horizontal card strips ---------------- */
   // 'chip': short text tiles (round 9: recommended genres).
@@ -36,7 +54,18 @@
     this.track = D.h('div', 'rows-track');
     el.appendChild(this.track);
     this.rowEls = {};
+    this.halo = makeHalo(this.o);
   }
+  // After the focused row renders: tell the halo where focus rests (idempotent, so
+  // re-renders and background rebuilds never restart its settle).
+  Rows.prototype.syncHalo = function () {
+    if (!this.halo) return;
+    var row = this.rows[this.r], re = this.rowEls[this.r];
+    var item = row && row.items[row.c], card = re && re.cards[row.c];
+    if (!this.focused || !item || !card) { this.halo.off(); return; }
+    this.halo.focus(row.id + '|' + item.id, card, haloAllowed(this.o, item, card));
+  };
+  Rows.prototype.haloOff = function () { if (this.halo) this.halo.off(); };
 
   // rows: [{id, title, items, type:'poster'|'wide', sub(item), progress(item) (optional override; cards read
   // their own progress from lib by default), onSelect(item, i), onKey(k, item, i), focusId}]
@@ -140,9 +169,10 @@
     re.strip.style.transform = 'translate(' + shift + 'px,0)';
     re.strip.style.webkitTransform = re.strip.style.transform;
     re.el.className = 'row row-' + type + (i === this.r && this.focused ? ' row-active' : '');
+    if (i === this.r) this.syncHalo();
   };
 
-  Rows.prototype.setFocused = function (f) { this.focused = f; if (this.rows.length) this.render(); };
+  Rows.prototype.setFocused = function (f) { this.focused = f; if (this.rows.length) this.render(); else this.haloOff(); };
 
   Rows.prototype.key = function (k) {
     this.lost = null; // the viewer moved: a row that comes back later does not take the focus
@@ -202,7 +232,15 @@
     el.appendChild(this.track);
     this.cells = {};
     this.visibleRows = this.o.visibleRows || 2;
+    this.halo = makeHalo(this.o);
   }
+  Grid.prototype.syncHalo = function () {
+    if (!this.halo) return;
+    var item = this.items[this.i], card = this.cells[this.i];
+    if (!this.focused || !item || !card) { this.halo.off(); return; }
+    this.halo.focus('grid|' + item.id, card, haloAllowed(this.o, item, card));
+  };
+  Grid.prototype.haloOff = function () { if (this.halo) this.halo.off(); };
   Grid.prototype.setItems = function (items, keep) {
     this.items = items || [];
     this.i = keep ? U.clamp(this.i, 0, Math.max(0, this.items.length - 1)) : 0;
@@ -241,6 +279,7 @@
     var y = Math.max(0, row - 1) * this.cellH;
     this.track.style.transform = 'translate(0,' + (-y) + 'px)';
     this.track.style.webkitTransform = this.track.style.transform;
+    this.syncHalo();
   };
   Grid.prototype.setFocused = function (f) { this.focused = f; this.render(); };
   Grid.prototype.key = function (k) {

@@ -147,6 +147,23 @@
     return actions;
   };
 
+  // Poster halo guards (js/core/posterhalo.js), read fresh on every focus render so a
+  // Settings change (theme, cinema, Reduce motion, visual mode) applies on return with
+  // no rebuild: modern tier only, never High contrast / cinema / Reduce motion, and
+  // never over the live Home background (the screen element carries .live-bg then).
+  function haloState(app, el) {
+    return function () {
+      var body = (document.body && document.body.className) || '';
+      return {
+        tier: app.visualCap ? app.visualCap().tier : 'compat',
+        highContrast: /\btheme-contrast\b/.test(body),
+        cinema: !!(app.lib && app.lib.pref('cinemaMode')),
+        reducedMotion: /\breduce-motion\b/.test(body),
+        liveBg: !!(el && /\blive-bg\b/.test(el.className || ''))
+      };
+    };
+  }
+
   // Standard key actions on a focused card.
   function cardKey(app, k, item) {
     item = item && item._ch || item; // an "On TV" programme card acts on its channel
@@ -247,7 +264,7 @@
       else { hero.show(rows.current(), rows.rows[rows.r] && rows.rows[rows.r].heroNote ? rows.rows[rows.r].heroNote(rows.current()) : null); syncHints(rows.rows[rows.r]); }
     }
     var rows = new UI.Rows(rowsEl, {
-      lib: app.lib,
+      lib: app.lib, haloState: haloState(app, el),
       onFocus: function (item, row) { hero.show(item, row && row.heroNote ? row.heroNote(item) : null); syncHints(row); },
       // Rows kept by id (row.exact) hold the very version the viewer picked: no other version stands in.
       onSelect: function (item, row) { app.openItem(item, row && row.exact ? { exact: true } : null); }
@@ -260,7 +277,7 @@
         // A new visit starts on the rows; Back returns to where the viewer was.
         setZone(isBack ? zone : 'rows');
       },
-      leave: function () { hero.leave(); },
+      leave: function () { hero.leave(); rows.haloOff(); },
       // The spotlight's titles (read by the browser checks; ids only).
       featuredIds: function () { return feat.map(function (f) { return f.item.id; }); },
       zone: function () { return zone; },
@@ -325,7 +342,7 @@
         rows.click(tg);
       },
       // The live channel background wins over the artwork (Home wrapper, below).
-      setArtSuspended: function (on) { hero.setSuspended(on); },
+      setArtSuspended: function (on) { hero.setSuspended(on); if (on) rows.haloOff(); else rows.syncHalo(); },
       // The rows on screen, by id (read by the browser checks; never contains URLs).
       rowIds: function () { return rows.rows.map(function (r) { return r.id; }); }
     };
@@ -811,7 +828,7 @@
       empty: function () { return t('empty.noSource'); }
     });
     var grid = new UI.Grid(gridWrap, {
-      cols: 5, cellW: 254, cellH: 468, lib: app.lib,
+      cols: 5, cellW: 254, cellH: 468, lib: app.lib, haloState: haloState(app, el),
       // Filtered by resolution or language, each card is the version that matched: it opens as shown.
       onSelect: function (it) { app.openItem(it, filt.res || filt.lang ? { exact: true } : null); }
     });
@@ -958,6 +975,7 @@
         else { grid.render(); setZone(zone); }
         stale = false;
       },
+      leave: function () { grid.haloOff(); },
       // A hidden screen rebuilds when it is next entered; sorting 50k titles while invisible is wasted work.
       dataChanged: function () { if (!el.className.match(/hidden/)) build(true); else stale = true; },
       focus: function () { setZone(zone); }, blur: function () { cats.setFocused(false); grid.setFocused(false); optBtn.className = 'btn browse-opts'; },
@@ -1040,7 +1058,7 @@
     el.appendChild(left); el.appendChild(right);
     el.appendChild(D.hintsFor('search'));
     var zone = 'kb', stale = false;
-    var rows = new UI.Rows(rowsEl, { lib: app.lib, onSelect: function (it) { app.openItem(it); } });
+    var rows = new UI.Rows(rowsEl, { lib: app.lib, haloState: haloState(app, el), onSelect: function (it) { app.openItem(it); } });
     var run = U.debounce(function (q) {
       // Typo tolerance is always on (ranked after exact matches); Arabic <-> Latin spelling is a setting.
       var res = app.collapse(app.catalog.search(q, { limit: 300, hidden: app.hidden(), translit: !!app.lib.pref('searchTranslit') }));
@@ -1094,6 +1112,7 @@
         if ((!isBack || stale) && kb.text) run(kb.text); stale = false; setZone(isBack && !rows.isEmpty() ? 'rows' : 'kb');
       },
       focus: function () { setZone(zone); },
+      leave: function () { rows.haloOff(); },
       blur: function () { if (voice) voice.stop(); kb.setFocused(false); rows.setFocused(false); },
       dataChanged: function () { if (!el.className.match(/hidden/)) run(kb.text); else stale = true; },
       // Phone companion: the search field is this screen's text field; text from the phone replaces it (submit

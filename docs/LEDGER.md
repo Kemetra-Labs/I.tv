@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-16: visual calibration screen + INFO panel (see "Visual calibration + INFO panel"), everyday Arabic (UX/UI council recommendation 3; see "Everyday Arabic" below). Before that, Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-17: poster halo (creative council idea 6; see "Poster halo" below). Before that, 2026-12-16: visual calibration screen + INFO panel (see "Visual calibration + INFO panel"), everyday Arabic (UX/UI council recommendation 3; see "Everyday Arabic" below). Before that, Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
@@ -79,6 +79,7 @@ js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EP
            autoq     (auto quality) step-down / climb-back decisions over known-quality copies (pure logic)
            homebg    (live Home background) adopt / start / hand-over / stop decisions over the one engine
            homeart   (Home artwork background) which picture, settle-then-load timing, live suspension
+           posterhalo (poster halo) modern-only glow behind the focused card: settle, crossfade, guards
 js/m3u.js       M3U parser (HLS-manifest detection, catch-up attributes behind one cheap test: final TV-3)
 js/storage.js   Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
 js/player/ engine (state machine, retries, offline wait, diag events, suspend/restore) · subs (R4: subtitle look,
@@ -193,6 +194,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Look | Visual freeze (declared system in the css/app.css header: no new colour/size/radius outside it until after the device session; amber = favorite/next only; one 4 px focus ring; 24 px floor; Arabic letter-spacing reset; 40/44 px safe edges; widened Large-text and High-contrast coverage) | IMPLEMENTED AND VERIFIED (unit); panel look and reference screenshots DEVICE VALIDATION REQUIRED | test/visual-freeze.test.js; TEST-MATRIX VG-1 |
 | Look | Live Home background (last / current channel, with sound, behind Home while browsing; same one engine as preview and full screen, adopted without a reload, handed over to the player / Live TV, stopped anywhere else; badge names the channel; hidden / adult / Kids channels never play; per profile, Settings > Playback) | EXPERIMENTAL (off by default: it spends the subscription's one connection on the first screen); IMPLEMENTED AND VERIFIED (unit, incl. the real engine never holding two loads); picture, sound and AVPlay rect behaviour on a TV DEVICE VALIDATION REQUIRED | test/homebg.test.js; TEST-MATRIX HB-1 to HB-3 |
 | Look | Home artwork background (the focused title's backdrop / poster behind the whole Home screen while browsing, dimmed under reading-side and bottom scrims so row and card text stays readable; the hero's own picture stretched full-frame, so no extra download or decode; 400 ms settle + load-before-show + 450 ms opacity crossfade, hidden layer emptied at rest; channels / chips without a backdrop fall back to the brand backdrop; suspended while the live channel background plays -- the channel wins; per profile, Settings > Display, on by default) | IMPLEMENTED AND VERIFIED (unit); the dimmed look, crossfade smoothness and browsing speed on an old TV DEVICE VALIDATION REQUIRED | test/homeart.test.js; TEST-MATRIX HA-1 to HA-3 |
+| Look | Poster halo (creative council idea 6: a soft glow in the focused title's own colours behind its poster / wide card on Home, My List, Sports/Kids, Search and the Movies / Series grids, from an enlarged low-opacity copy of the card's exact loaded artwork feathered by a radial mask -- no colour extraction, blur, WebGL, Ken Burns, glass or extra download; 400 ms settle so a held arrow grows nothing, 450 ms opacity crossfade between titles, opacity capped at 0.28; modern visual tier only, never in High contrast, cinema mode, Reduce motion or over the live Home background; live logos and genre chips never glow) | IMPLEMENTED AND VERIFIED (unit); the glow's look, crossfade smoothness and cost on the 2024 LG DEVICE VALIDATION REQUIRED | test/posterhalo.test.js; TEST-MATRIX PH-1 to PH-3 |
 | Look | Visual calibration (Settings > Display, last row: safe-area / overscan frames at the panel edge, 2.5% and 5%, the declared type scale 72-24 with Arabic + English on each line, a fully vocalised Arabic paragraph, the focus ring on a real button and a list row, the semantic palette with hex values, a near-black ramp for panel black, and fine lines + caption text over a gradient for backdrop sharpness; existing classes and declared values only, nothing stored) and the INFO panel "What can I do here?" (one hint registry, js/core/keyhelp.js, feeding both the hint bars and the panel: where you are, what the colours do on this screen -- including the conditional meanings, Green searching the category in Movies / Series / Live TV and Red's row meanings -- and where Back goes; INFO opens it wherever INFO was unhandled, incl. the side menu; Live TV / guide / live player keep INFO for the programme card and a second INFO from that card opens the panel, with no programme the panel opens at once; a film / episode keeps INFO for show / hide OSD and the panel is not wired there, nor in dialogs other than the programme card, nor over the source form's TV keyboard while typing) | IMPLEMENTED AND VERIFIED (unit); look, overscan reading and the INFO key on a TV DEVICE VALIDATION REQUIRED | test/calibration-info.test.js; TEST-MATRIX CAL-1 to CAL-2, INFO-1 to INFO-2 |
 | Look | Arabic + RTL (incl. High contrast marker: final RTL-1; LTR code and key keyboards: R10, final RTL-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | i18n.test.js, every e2e suite in ar |
 | Look | Home, Movies, Series, Search, My List, Settings, Sports/Kids, detail pages; Home rows on/off; Magic Remote pointer | IMPLEMENTED AND VERIFIED (desktop); pointer on a Magic Remote DEVICE VALIDATION REQUIRED | walkthrough.js, council-r2.js |
@@ -937,6 +939,45 @@ dipped through black), and an off switch for the effect.
   geometry); the browser checks now read the visible layer (`.hero-bg-on`). The dimmed look
   over a bright poster, crossfade smoothness and browsing speed on an old TV are DEVICE
   VALIDATION REQUIRED (TEST-MATRIX HA-1 to HA-3).
+
+## Poster halo (2026-12-17)
+
+Creative council idea 6 («هالة البوستر»), owner-approved as a standalone change. Pure
+decisions in `js/core/posterhalo.js` (Node tests), the one halo element in
+`js/ui/dom.js`, wiring in `js/ui/components.js` (Rows + Grid) and
+`js/ui/screens-browse.js` (guards), styling in `css/app.css`. Nothing here has run on
+a TV.
+
+- **The card's own picture, enlarged.** The halo is a second element behind the focused
+  card carrying the exact URL the card already loaded (`card._haloArt`, stored by
+  `dom.card`), enlarged by CSS (the enlargement softens it) at opacity capped at 0.28
+  and feathered by a radial mask. No colour extraction or canvas sampling, no blur
+  filter, no WebGL, no Ken Burns, no glass. It is only set once the card's picture has
+  actually arrived (`haloReady` checks the loaded image), so it downloads nothing,
+  decodes no second size, and never retries a failed poster; artwork still loading is
+  waited for with bounded retries (~3 s), then the card stays plain.
+- **Settle, then crossfade.** Focus must rest 400 ms (the hero background's pause)
+  before a halo appears, so a held arrow key grows nothing per step. Moving on fades
+  the shown halo out over 450 ms while the next title settles, then the new one fades
+  in over the same span. Stepping away and back restores the shown halo; a background
+  rebuild that replaces the card under the same focus key transfers it at once.
+  Blur, leaving the screen and cards leaving the virtualized window remove it and its
+  timer immediately (`dom.release` sweeps halos too), so at rest no halo raster is kept.
+- **Guards.** Modern visual tier only (`visualcap`): the compatibility floor keeps
+  plain cards exactly as before, mask syntax and extra raster included -- this is the
+  first effect the tier gates, and the Settings note now says so in en + ar (artwork
+  ceilings still do not move in any mode). Never in High contrast, cinema mode or
+  Reduce motion, and never over the live Home background (one picture at a time; when
+  the channel stops the settle re-arms). Live channel logos and genre chips never
+  glow. The CSS guard twins (`.theme-contrast`, `.reduce-motion`, `.cinema`,
+  `.live-bg`) hide it even for one frame. No new setting: Compatibility mode, High
+  contrast, cinema and Reduce motion are the off switches.
+- **Tests:** `test/posterhalo.test.js` (14 tests: settle / rapid navigation, crossfade
+  order, restore, guard fade-out, off/leave cleanup, bounded artwork retries, rebuild
+  transfer, guard matrix, DOM exact-URL reuse after load with release cleanup, wide /
+  live / bare cards, script order, Rows + Grid + screen wiring, CSS cap / mask / guard
+  twins, no canvas / blur / second download). The glow's look and cost on the 2024 LG
+  are DEVICE VALIDATION REQUIRED (TEST-MATRIX PH-1 to PH-3).
 
 ## Visual freeze and drift guards (2026-12-16)
 
