@@ -1341,3 +1341,57 @@ html .osd-pause-times[dir=auto] { text-align: center; }
 .theme-contrast .cal-swatch-hex, .theme-contrast .cal-section-title { color: #fff; }
 .theme-contrast .cal-frame { border-color: #ffd400; }
 .theme-contrast .cal-frame-label { color: #fff; }
+
+/* ---------- tonight's ticket (creative council idea 5; js/core/ticket.js) ----------
+   A vertical cinema stub on the end side of the detail page, perforated on its reading-start
+   edge (the edge facing the title), with notches bitten out of that edge. Declared system only:
+   surface / line / text palette, 24-52 px type scale, 20 px panel radius, 8 px spacing. Static
+   by design: no entrance animation, so Reduce motion needs no special case here (the cinema
+   dimming fade is opacity only and the global reduce-motion rule already stops it). It is never
+   focusable; the buttons keep every key. When it shows, the info column narrows so title and
+   plot never run under it, and on a series page the buttons row ends before it. */
+.detail-ticket { position: absolute; right: 110px; top: 80px; width: 360px; height: 450px;
+  padding: 24px; background: #121419; border: 1px solid #2c303a; border-left: 3px dashed #8a93a6;
+  border-radius: 20px; overflow: hidden; -webkit-transition: opacity .3s; transition: opacity .3s; }
+.detail-ticket:before, .detail-ticket:after { content: ''; position: absolute; left: -14px;
+  width: 24px; height: 24px; border-radius: 12px; background: #000; }
+.detail-ticket:before { top: 56px; }
+.detail-ticket:after { bottom: 56px; }
+[dir=rtl] .detail-ticket { right: auto; left: 110px; border-left: 1px solid #2c303a;
+  border-right: 3px dashed #8a93a6; }
+[dir=rtl] .detail-ticket:before, [dir=rtl] .detail-ticket:after { left: auto; right: -14px; }
+.scr-detail.is-series .detail-ticket { top: 54px; width: 400px; height: 432px; }
+.scr-detail.has-ticket .detail-info { max-width: 950px; }
+.scr-detail.is-series.has-ticket .detail-info { max-width: 1120px; }
+.scr-detail.is-series.has-ticket .detail-buttons { right: 540px; }
+[dir=rtl] .scr-detail.is-series.has-ticket .detail-buttons { right: 110px; left: 540px; }
+.ticket-title { font-size: 28px; font-weight: 800; line-height: 1.2; color: #eef1f6;
+  padding-bottom: 8px; border-bottom: 1px dashed #2c303a; }
+.ticket-row { margin-top: 16px; }
+.ticket-label { display: inline-block; vertical-align: baseline; font-size: 24px; line-height: 1.2;
+  color: #9aa3b5; margin-right: 16px; }
+[dir=rtl] .ticket-label { margin-right: 0; margin-left: 16px; }
+.ticket-finish .ticket-label { display: block; margin-right: 0; margin-left: 0; }
+.ticket-big { font-size: 52px; font-weight: 800; line-height: 1.1; color: #eef1f6; }
+.ticket-mid { display: inline-block; vertical-align: baseline; font-size: 40px; font-weight: 800;
+  line-height: 1.15; color: #eef1f6; }
+.ticket-value { display: inline-block; vertical-align: baseline; font-size: 32px; font-weight: 700;
+  line-height: 1.2; color: #eef1f6; }
+.ticket-sub { font-size: 28px; line-height: 1.25; color: #c6ccd8; margin-top: 8px; }
+/* Cinema mode quiets the ticket with the meta and plot; High contrast keeps it readable. */
+.scr-detail.cinema .detail-ticket { opacity: .38; }
+.theme-contrast .scr-detail.cinema .detail-ticket { opacity: .85; }
+/* Large text: reading sizes grow; the 52 px finish time is already display size in a fixed stub. */
+.text-large .ticket-title { font-size: 32px; }
+.text-large .ticket-row { margin-top: 8px; }
+.text-large .ticket-label { font-size: 28px; }
+.text-large .ticket-big { font-size: 52px; }
+.text-large .ticket-mid { font-size: 44px; }
+.text-large .ticket-value { font-size: 36px; }
+.text-large .ticket-sub { font-size: 32px; }
+/* High contrast: pure black stub, white text and perforation, a firm white outline. */
+.theme-contrast .detail-ticket { background: #000; border-color: #fff; border-left-color: #fff;
+  box-shadow: inset 0 0 0 2px #fff; }
+[dir=rtl] .theme-contrast .detail-ticket { border-right-color: #fff; }
+.theme-contrast .ticket-title, .theme-contrast .ticket-label, .theme-contrast .ticket-big,
+.theme-contrast .ticket-mid, .theme-contrast .ticket-value, .theme-contrast .ticket-sub { color: #fff; }
