@@ -1185,6 +1185,10 @@
     return handled;
   };
 
+  // The key contract, frozen (docs/LEDGER.md "Back and colour-key contract"): a dialog layer
+  // takes every key first, then the player, then the rail, then the screen (its zones first),
+  // then Back, then the rail again from a root screen's start edge, then Green for Search.
+  // Back itself walks one step out at a time: layer -> zone -> screen -> rail / Home -> exit.
   function dispatch(k) {
     if (UI.modalOpen()) return UI.modalKey(k);
     var cur = app.top();
@@ -1467,7 +1471,7 @@
       app.liveContext = app.visibleLive();
       if (top && top.name === 'player' && top.switchTo) top.switchTo(ch);
       else app.play(ch, { context: app.liveContext });
-    }, t('remind.switch'), { noLabel: t('remind.dismiss'), onNo: done });
+    }, t('remind.switch'), { noLabel: t('remind.dismiss'), onNo: done, safe: true }); // Dismiss focused first: a stray OK must never switch channel
   }
   app.checkReminders = checkReminders;
 

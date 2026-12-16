@@ -12,7 +12,6 @@
   // a backdrop per step and the screen never dips to black between titles on TV hardware.
   // The hidden layer is emptied once the fade is done, so only one full-screen picture is
   // kept rasterised at rest.
-  var FEATURE_EVERY = 9000; // the spotlight moves on after this long without a key (only while it has the focus)
   function Hero(el, app) {
     var self = this;
     this.el = el; this.app = app;
@@ -194,10 +193,9 @@
     var hintsHero = D.hints([['ok', t('player.hintChoose')], ['yellow', t('hint.fav')], ['blue', t('hint.list')], ['green', t('hint.search')]]);
     hintsHero.className += ' hidden';
     el.appendChild(hintsHero);
-    var rot = new ITV.featured.Rotator({ every: FEATURE_EVERY,
-      // Only on screen, with the spotlight focused, Reduce motion off, no dialog, the rail closed and the TV app visible.
-      canRun: function () { return zone === 'hero' && feat.length > 1 && !(app.reducedMotion && app.reducedMotion()) && !/hidden/.test(el.className) && !UI.modalOpen() && app.zone !== 'rail' && !(typeof document !== 'undefined' && document.hidden); },
-      onTick: function () { fIdx = (fIdx + 1) % feat.length; showFeature(true); } });
+    // No idle rotation: while the spotlight has the focus its title and its chosen button stay
+    // put (a surface must not move under the viewer's hand). The next title is one forward
+    // press past the last action, by hand only.
     function featureActions(entry) {
       var it = entry.item, L = app.lib, list = [], exact = entry.why === 'continue';
       var target = it.kind === 'movie' ? (exact ? it : app.versionFor(it)) : it;
@@ -234,7 +232,7 @@
       var keep = heroBtns ? heroBtns.i : 0;
       heroBtns = new UI.Buttons(actionsEl);
       heroBtns.set(featureActions(entry));
-      heroBtns.i = fade ? 0 : Math.min(keep, heroBtns.list.length - 1);
+      heroBtns.i = Math.min(keep, heroBtns.list.length - 1); // never reset the chosen button under the focus
       heroBtns.setFocused(zone === 'hero');
     }
     function setZone(z) {
@@ -243,8 +241,8 @@
       hintsEl.className = 'hints' + (zone === 'hero' ? ' hidden' : '');
       hintsHero.className = 'hints' + (zone === 'hero' ? '' : ' hidden');
       rows.setFocused(zone === 'rows' && s.focusedIn);
-      if (zone === 'hero') { showFeature(false); rot.start(); }
-      else { rot.stop(); hero.show(rows.current(), rows.rows[rows.r] && rows.rows[rows.r].heroNote ? rows.rows[rows.r].heroNote(rows.current()) : null); syncHints(rows.rows[rows.r]); }
+      if (zone === 'hero') { showFeature(false); }
+      else { hero.show(rows.current(), rows.rows[rows.r] && rows.rows[rows.r].heroNote ? rows.rows[rows.r].heroNote(rows.current()) : null); syncHints(rows.rows[rows.r]); }
     }
     var rows = new UI.Rows(rowsEl, {
       lib: app.lib,
@@ -260,7 +258,7 @@
         // A new visit starts on the rows; Back returns to where the viewer was.
         setZone(isBack ? zone : 'rows');
       },
-      leave: function () { rot.stop(); hero.leave(); },
+      leave: function () { hero.leave(); },
       // The spotlight's titles (read by the browser checks; ids only).
       featuredIds: function () { return feat.map(function (f) { return f.item.id; }); },
       zone: function () { return zone; },
@@ -288,7 +286,6 @@
       },
       dataChanged: function () { if (!el.className.match(/hidden/)) this.build(true); },
       key: function (k) {
-        rot.poke(); // any key pauses the rotation for a full period
         if (zone === 'hero') {
           var cur = feat[fIdx] && feat[fIdx].item;
           if (k === 'DOWN') { if (!rows.isEmpty()) setZone('rows'); return true; }
@@ -312,7 +309,7 @@
         return rows.key(k);
       },
       focus: function () { s.focusedIn = true; setZone(zone); },
-      blur: function () { s.focusedIn = false; rows.setFocused(false); if (heroBtns) heroBtns.setFocused(false); rot.stop(); },
+      blur: function () { s.focusedIn = false; rows.setFocused(false); if (heroBtns) heroBtns.setFocused(false); },
       click: function (tg) {
         for (var n = tg; n && n !== el; n = n.parentNode) {
           if (/\bhero-actions\b/.test(n.className || '') && heroBtns) {

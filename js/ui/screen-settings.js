@@ -188,6 +188,10 @@
     var head = D.h('div', 'browse-title', t('nav.settings'));
     var secEl = D.h('div', 'set-sections'), rowsEl = D.h('div', 'set-rows');
     el.appendChild(head); el.appendChild(secEl); el.appendChild(rowsEl);
+    // Green searches from Settings too (app dispatch); it was the one screen that never said so.
+    var setHints = D.hints([['ok', t('player.hintChoose')], ['green', t('hint.search')], ['back', '']]);
+    setHints.className += ' settings-hints';
+    el.appendChild(setHints);
     var zone = 'sec';
     // New sections go last, so the positions of the existing ones never change.
     var returnTo = null;

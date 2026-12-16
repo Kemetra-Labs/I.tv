@@ -14,7 +14,7 @@ The top half of this file is current: architecture, the one capability table, th
 limitations, blockers, owner actions and next tasks. The "History" half below keeps each round's notes as written
 at the time (stale statements there are marked); where the two differ, the top half wins.
 
-Also 2026-12-16: focus stays visible (UI.Buttons windows overflowing rows / the seasons column so the chosen button is always inside its container; see the Look capability row). Also 2026-12-16: auto quality (step to a known lighter copy only after repeated buffering, climb back when stable, HD floor, manual pin wins; see "Auto quality").
+Also 2026-12-16: focus signal and key contract (cut-edge "more" counts on windowed buttons, the frozen Back / colour-key contract with honest tips and hints, reminder confirm starting on Dismiss, no idle hero rotation; see "Focus signal, Back and colour-key contract"). Also 2026-12-16: focus stays visible (UI.Buttons windows overflowing rows / the seasons column so the chosen button is always inside its container; see the Look capability row). Also 2026-12-16: auto quality (step to a known lighter copy only after repeated buffering, climb back when stable, HD floor, manual pin wins; see "Auto quality").
 
 Also 2026-12-16: connection budget (5 attempts per live source with 2/4/8/16 s waits, 10 attempts per play in total across alternates and auto-quality switches, then a capped stop message; see "Connection budget").
 
@@ -750,6 +750,47 @@ dipped through black), and an off switch for the effect.
   geometry); the browser checks now read the visible layer (`.hero-bg-on`). The dimmed look
   over a bright poster, crossfade smoothness and browsing speed on an old TV are DEVICE
   VALIDATION REQUIRED (TEST-MATRIX HA-1 to HA-3).
+
+## Focus signal, Back and colour-key contract (2026-12-16, UX/UI council recommendations 1-2)
+
+IMPLEMENTED AND VERIFIED (unit; desktop e2e r6 updated, not run here); the look and the keys
+on a real remote are DEVICE VALIDATION REQUIRED (TEST-MATRIX FV-3, KC-1 to KC-3). The owner's
+TV is a 56-inch LG from 2024, so these are judged on a large modern panel first, with the
+oldest supported platform (webOS 3 / Chromium 38) as the floor.
+
+- **"More" signal on windowed buttons.** `UI.Buttons` already kept the chosen button inside
+  its container; now each cut edge also says how many buttons lie beyond it ("‹ +2" /
+  "+3 ›", "▲ +n" / "+n ▼" for the seasons column), from `focusview.more(win, n)`. The chip
+  overlays the edge corner in the existing focus fill, takes no pointer, carries no words
+  (no new strings), and follows the themes and cinema dimming. Measuring now reads offsets
+  instead of a viewport rect per button (only the container and the first button are
+  rect-measured, for the start padding), so the focused button's scale cannot move the
+  window.
+- **The Back contract, in one line: Back walks layer -> zone -> screen -> rail / Home -> exit, one step per press.** A dialog / panel / OSD / channel list closes first, then the
+  screen's inner zone returns to its start zone (Settings rows to sections, Live channels
+  to categories, player controls to hidden), then the screen stack pops, then a root screen
+  goes Home or to the rail, and only Home's rail asks to exit (Cancel focused). Named
+  exceptions that predate the contract and stay: the live banner's first Back right after
+  zapping only hides the banner; Back in Live / Movies with an in-category search typed
+  clears the search first; Settings opened from the Health Center returns there; Back stops
+  voice listening in Search. Dispatch order is frozen with it: dialog, player, rail, screen,
+  Back, rail edge, Green search.
+- **The colour-key map is frozen as it is; the teaching now matches it.** The tips no longer
+  claim Green searches "from anywhere" (in a film it goes to a time; browsing and Settings
+  search), the Arabic tip opens the channel list with Right (the start side), and the empty
+  My List text names Blue, not Yellow. Hint bars gained the three they were missing: Red
+  "Remind me" in Live TV, Green "Go to time" for a film (episodes already said it), Green
+  "Search" in Settings (beside the title; the lists run to the bottom edge) and on the
+  detail page. No strings were added or removed, so en/ar parity is unchanged.
+- **Two surfaces no longer move under the hand.** The reminder confirm focuses Dismiss
+  first (`safe: true`), so a stray OK cannot switch channel. The Home spotlight no longer
+  rotates by itself while it has the focus and never resets its chosen button; the next
+  title is one forward press past the last action, by hand only. (`featured.Rotator` stays
+  as a tested core helper, now unused by the spotlight.)
+- **Tests:** `test/key-contract.test.js` (dispatch order, the Back walk, the colour matrix
+  per screen, the hint bars, tip truth in en + ar, reminder safety, hero stillness) and
+  `test/focusview.test.js` (`more` counts, chip wiring, offset measuring); `test/e2e/r6.js`
+  now checks no idle rotation and the kept hero button instead of the old rotation.
 
 # History
 
