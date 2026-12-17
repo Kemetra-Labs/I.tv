@@ -21,9 +21,12 @@
 // Round 7: altsMs (same-station groups over the live channels, done after every catalog build), guideMatchMs (first
 // guide lookup of every live channel: the name index and per-channel matching), sportsMs (Sports Center data over
 // every live channel, programmes classified on first use).
+// Lane G1b: catChangesMs (catalog changes after a refresh: 1% of films / series left, 1% arrived; run once the refresh
+// has published), catChangesKB (the saved change state, bounded).
 var M3U = require('../js/m3u.js'), CAT = require('../js/core/catalog.js'), XMLTV = require('../js/core/xmltv.js');
 var CHN = require('../js/core/channels.js'), SPO = require('../js/core/sports.js');
 var SQ = require('../js/core/searchq.js');
+var CHG = require('../js/core/catchanges.js');
 var REC = require('../js/core/recommend.js'), LIB = require('../js/core/library.js'), STO = require('../js/storage.js');
 var fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 function ms(fn) { var t = process.hrtime(); var r = fn(); var d = process.hrtime(t); return { ms: d[0] * 1e3 + d[1] / 1e6, r: r }; }
@@ -151,6 +154,15 @@ SIZES.forEach(function (n) {
   var dcolds = [0, 1, 2].map(function () { return +cp.execFileSync(process.execPath, [__filename, '--cold', dfile]).toString(); });
   var dcoldsG = [0, 1, 2].map(function () { return +cp.execFileSync(process.execPath, [__filename, '--cold', dfile, gfile]).toString(); });
   fs.unlinkSync(dfile); fs.unlinkSync(gfile);
+  // Lane G1b: catalog changes after a refresh (previous lists against new ones: 1% of films / series left, 1% arrived).
+  var chPrev = cat.items.filter(function (it) { return it.kind === 'movie' || it.kind === 'series'; }), chCur = [];
+  chPrev.forEach(function (it, i) { if (i % 100) chCur.push(it); });
+  for (var ci = 0; ci < chPrev.length / 100; ci++) chCur.push({ id: 'sX:m:new' + ci, sourceId: 'sX', kind: 'movie', title: 'Arrival ' + ci + ' (2026)', group: 'G', url: 'u' });
+  var chCurCat = new CAT.Catalog(CAT.serialize(chCur)), chSt = CHG.empty();
+  chSt.fp.sX = 'f'; chSt.seen['sX|movie'] = chSt.seen['sX|series'] = 1;
+  var chg = ms(function () { return CHG.run(chSt, cat, chCurCat, { now: Date.now(), sources: [{ id: 'sX', fp: 'f' }], whole: function () { return true; } }); });
+  var chgKB = Math.round(JSON.stringify(chSt).length / 1024);
+  chCurCat = chCur = chPrev = null; // not kept: the heap column stays comparable with earlier rounds
   var epg = ms(function () { return XMLTV.parse(g.xml, {}); });
   var live = cat.kinds.live;
   var guide = new XMLTV.Guide(epg.r);
@@ -187,6 +199,7 @@ SIZES.forEach(function (n) {
     cacheKB: Math.round(ser.r.length / 1024), cacheRestoreMs: +restore.ms.toFixed(1), coldRestoreMs: +median(colds).toFixed(1),
     liveChannels: live.length, altsMs: +alts.ms.toFixed(1), altGroups: alts.r.count, altsDupMs: +dalts.ms.toFixed(1), altDupGroups: dalts.r.count, altStepP99Ms: +sliceP99.toFixed(2), altStepMaxMs: +sliceMax.toFixed(2),
     guideMatchMs: +gm.ms.toFixed(1), guideMatchWarmMs: +gmWarm.ms.toFixed(1), guideMatched: gm.r, sportsMs: +sp.ms.toFixed(1), sportsWarmMs: +spWarm.ms.toFixed(1),
+    catChangesMs: +chg.ms.toFixed(1), catChangesKB: chgKB,
     epgProgrammes: epg.r.count, epgKB: Math.round(g.xml.length / 1024), epgParseMs: +epg.ms.toFixed(1),
     heapMB: Math.round(process.memoryUsage().heapUsed / 1048576) });
 });
