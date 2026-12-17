@@ -246,10 +246,10 @@
   function reset(d) { var n = d.e.length + d.x.length + d.c.length; d.e = []; d.x = []; d.c = []; return n; }
   // The names with what each one is: [{n, phrase, weak, known}].
   function entries(d) {
-    var out = [];
-    for (var i = 0; d && isArr(d.e) && i < d.e.length && out.length < MAX_ENTRIES; i++) {
-      var c = classify(d.e[i] && d.e[i].n);
-      if (c) out.push({ n: sane(d.e[i].n, NAME_MAX), phrase: c.phrase, group: c.group, weak: c.weak, comp: c.comp, known: !!c.group });
+    var out = [], list = d && isArr(d.e) ? d.e : [];
+    for (var i = 0; i < list.length && out.length < MAX_ENTRIES; i++) {
+      var c = classify(list[i] && list[i].n);
+      if (c) out.push({ n: sane(list[i].n, NAME_MAX), phrase: c.phrase, group: c.group, weak: c.weak, comp: c.comp, known: !!c.group });
     }
     return out;
   }
