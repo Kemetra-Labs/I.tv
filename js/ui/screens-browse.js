@@ -595,6 +595,7 @@
             params._fil = { state: err || !data ? 'none' : 'ok', data: data || null, code: err ? err.code : '' };
             app.refreshScreens();
           });
+          fil = params._fil; // the answer may have come at once (no key): the nested rebuild already stored it
         } else params._fil = fil = { state: 'none', code: params.id ? 'off' : '' };
       }
       var r = a.personTitles({ name: name, id: params.id || 0, credits: fil.state === 'ok' && fil.data ? fil.data.credits : null });

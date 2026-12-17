@@ -146,3 +146,17 @@ test('wiring: the person screen, the detail button, help and i18n exist in both 
     assert.ok(I.strings.en[k] && I.strings.ar[k], k);
   });
 });
+
+test('review fixes: a failed credits refresh serves the saved answer; a same-name person is not linked; held but gated credits are not "missing"', function () {
+  var w = world(function () { return { status: 500 }; });
+  var key = TM.cacheKey({ kind: 'movie', title: 'Inception', year: 2010 }, 'en-US');
+  w.cache.m[key] = { ts: 0, data: { id: 27205, title: 'Inception' } };
+  var got, e;
+  w.client().lookup({ kind: 'movie', title: 'Inception', year: 2010 }, function (er, d) { e = er; got = d; });
+  assert.strictEqual(e, null); assert.strictEqual(got.id, 27205);
+  var items = [mk('a', 'movie', 'A', { year: 2000, cast: 'Chris Evans', tmdbPeople: { cast: [{ id: 111, name: 'Chris Evans' }], dir: [] } }),
+    mk('b', 'movie', 'B', { year: 2001, tmdb: '31', cast: 'x' })];
+  var r = run(items, { name: 'Chris Evans', id: 222, credits: [{ kind: 'movie', id: 31, title: 'B', year: 2001, role: 'cast' }] }, function (it) { return it.id !== 'b'; });
+  assert.deepStrictEqual(r.movies, [], 'another person with the same name, and a gated title');
+  assert.strictEqual(r.extra, 0);
+});

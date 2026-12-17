@@ -105,12 +105,14 @@
         }
         if (credit && !role) role = credit.role === 'director' ? 'dir' : 'cast';
       }
-      if (!role && name) {
+      // A title whose enriched people name another person id is not matched by a bare name (two people can share one).
+      if (!role && name && !(pid && it.tmdbPeople && (it.tmdbPeople.cast || it.tmdbPeople.dir))) {
         if (textHas(it.director, lname, name)) role = 'dir';
         else if (textHas(it.cast, lname, name)) role = 'cast';
       }
-      if (!role || !ok(it)) continue;
-      if (credit) claimed[credit.kind + '|' + credit.id] = 1;
+      if (!role) continue;
+      if (credit) claimed[credit.kind + '|' + credit.id] = 1; // held by the catalog, even when the gate keeps it off the screen
+      if (!ok(it)) continue;
       (it.kind === 'movie' ? out.movies : out.series).push(it);
       out.why[it.id] = role;
     }

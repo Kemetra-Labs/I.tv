@@ -92,10 +92,10 @@
       var s = self.state();
       if (s === 'auth' || s === 'rate') return cb(err(s));
       self.search(q, function (e2, match) {
-        if (e2) return cb(e2);
+        if (e2) return old ? cb(null, entry.data) : cb(e2); // the saved answer still serves when a refresh for credits fails
         if (!match) { self.stats.misses++; self.put(key, { ts: self.now(), miss: true }); return cb(null, null); }
         self.details(q, match, function (e3, data) {
-          if (e3) return cb(e3);
+          if (e3) return old ? cb(null, entry.data) : cb(e3);
           self.put(key, { ts: self.now(), data: data });
           cb(null, data);
         });
