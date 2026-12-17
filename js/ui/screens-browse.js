@@ -266,9 +266,23 @@
       if (zone === 'hero') { showFeature(false); }
       else { hero.show(rows.current(), rows.rows[rows.r] && rows.rows[rows.r].heroNote ? rows.rows[rows.r].heroNote(rows.current()) : null); syncHints(rows.rows[rows.r]); }
     }
+    // Remote rhythm (js/core/rhythm.js): on the fast belt the hero stops
+    // chasing passers-by -- no text rebuild, no backdrop settling per step.
+    // It is shown once, for the title stopped on, when the belt settles.
+    var heroDeferred = false;
+    function showHero() {
+      heroDeferred = false;
+      var row = rows.rows[rows.r];
+      hero.show(rows.current(), row && row.heroNote ? row.heroNote(rows.current()) : null);
+    }
     var rows = new UI.Rows(rowsEl, {
       lib: app.lib,
-      onFocus: function (item, row) { hero.show(item, row && row.heroNote ? row.heroNote(item) : null); syncHints(row); },
+      onFocus: function (item, row, meta) {
+        syncHints(row);
+        if (meta && meta.belt) { heroDeferred = true; return; }
+        showHero();
+      },
+      onSettle: function () { if (heroDeferred && zone === 'rows') showHero(); },
       // Rows kept by id (row.exact) hold the very version the viewer picked: no other version stands in.
       onSelect: function (item, row) { app.openItem(item, row && row.exact ? { exact: true } : null); }
     });
