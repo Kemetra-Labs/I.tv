@@ -611,10 +611,20 @@
       if (app.catalog !== c) return;
       var top = app.top();
       if (top && top.name === 'player') { prepTimer = setTimeout(step, 10000); return; }
-      if (!c.prepareSearch(3000)) prepTimer = setTimeout(step, 60);
+      // Then the folded cast / director / description copies the Search screen's field matches read (lane G2): 800
+      // titles a slice (about 4 ms on a desktop CPU when every title carries cast and director). Only once the
+      // Search screen has been opened (app.searchUsed): a viewer who never searches never pays their memory.
+      if (!c.prepareSearch(3000) || (app.searchUsed && ITV.searchq && !ITV.searchq.prepare(c, 800))) prepTimer = setTimeout(step, 60);
     };
     prepTimer = setTimeout(step, 3000);
   }
+  // The Search screen calls this when it first opens: from then on (this catalog and the next ones) the idle
+  // slices also fold the metadata copies.
+  app.searchOpened = function () {
+    if (app.searchUsed) return;
+    app.searchUsed = true;
+    if (app.catalog) prepareSearch();
+  };
 
   /* Catch-up (Xtream archive only, and only when the channel advertises it). */
   // Fingerprint of what a source's stream URLs are built from (never stored or shown).
