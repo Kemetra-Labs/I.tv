@@ -45,6 +45,8 @@
   // Genre words per mood, as the providers and TMDB write them. Matched whole-word after the app's
   // normal folding (case, Arabic diacritics / alef / ta marbuta), so "Action & Adventure" carries
   // both "action" and "adventure". Words that would claim too much (science, war, music) are left out.
+  // 'family' is a label for animation / kids / family TAGS only: it is not a rating and says nothing
+  // about suitability for children (its label, mn.mood.family, is worded that way on purpose).
   var WORDS = {
     laugh: ['comedy', 'comedies', 'sitcom', 'كوميدي', 'كوميديا', 'كوميدية', 'فكاهي'],
     thrill: ['thriller', 'suspense', 'action', 'horror', 'crime', 'mystery', 'إثارة', 'تشويق', 'أكشن', 'اكشن', 'حركة', 'رعب', 'جريمة', 'غموض'],
@@ -138,17 +140,22 @@
   function ratingOf(it) { var r = +it.rating; return r > 0 && r <= 10 ? r : 0; }
 
   /*
-   * Visit every eligible title once: kind movie, the caller's gate (hidden, Kids, unavailable), not
-   * adult, not watched (the title or any version of it), one per version group. fn(rep, st, tagInfo).
-   * The group's representative is the version the viewer started (latest progress), else the version
-   * they chose for that group (opts.prefer(groupId) -> item id), else the first one in list order.
-   * Returns the counts of the pass.
+   * scan(items, lib, opts) -> a snapshot of the ELIGIBLE titles: kind movie, the caller's gate
+   * (hidden, Kids, unavailable), not adult, not watched (the title or any version of it), one per
+   * version group. The group's representative is the version the viewer started (latest progress),
+   * else the version they chose for that group (opts.prefer(groupId) -> item id), else the first one
+   * in list order. The snapshot holds only references (reps, their catalog positions) and the counts,
+   * so one pass can serve the survey, the proposal and every alternative pick of a menu session:
+   * pass it back as opts.scan. It is valid for one catalog array and one library revision (fresh()),
+   * and propose / survey quietly rescan when it is not, so a stale snapshot can never be answered from.
    */
-  function scan(items, lib, opts, fn) {
+  function scan(items, lib, opts) {
+    opts = opts || {};
     var ok = opts.ok || function () { return true; };
     var variantsOf = opts.variantsOf || null, prefer = opts.prefer || null;
-    var seen = Object.create(null), memo = {}, groups = Object.create(null), order = [];
+    var seen = Object.create(null), groups = Object.create(null), order = [];
     var counts = { movies: 0, eligible: 0 }, list = items || [], i;
+    var reps = [], ats = [];
     for (i = 0; i < list.length; i++) {
       var it = list[i];
       if (!it || it.kind !== 'movie' || it.id == null || seen[it.id]) continue; // duplicates by id: first one wins
@@ -176,9 +183,24 @@
       }
       if (!rep) rep = members[0];
       counts.eligible++;
-      fn(rep, standing(rep, lib.progressOf(rep.id)), tagsFor(rep, memo), at);
+      reps.push(rep); ats.push(at);
     }
-    return counts;
+    return { items: items, rev: lib ? lib.rev : undefined, counts: counts, reps: reps, ats: ats, memo: {} };
+  }
+  // A snapshot answers only for the very catalog array and library revision it was taken from.
+  function fresh(snap, items, lib) {
+    return !!snap && snap.items === items && snap.rev === (lib ? lib.rev : undefined);
+  }
+  // Visit the snapshot's titles in their fixed order: fn(rep, standing, tagInfo, catalogPosition).
+  function each(snap, lib, fn) {
+    for (var i = 0; i < snap.reps.length; i++) {
+      var rep = snap.reps[i];
+      fn(rep, standing(rep, lib.progressOf(rep.id)), tagsFor(rep, snap.memo), snap.ats[i]);
+    }
+    return { movies: snap.counts.movies, eligible: snap.counts.eligible };
+  }
+  function snapshotFor(items, lib, opts) {
+    return fresh(opts.scan, items, lib) ? opts.scan : scan(items, lib, opts);
   }
   function watchedAny(members, lib, variantsOf) {
     var m, v, vs;
@@ -196,15 +218,20 @@
 
   function cmpStr(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
   function titleKey(e) { if (e.tk == null) e.tk = U.normalize(e.item.title || ''); return e.tk; }
+  // The numeric part of the order, on bare values, so a candidate that already loses here is
+  // rejected without building its entry. 0 = the numbers tie and the title / id / position decide.
+  function cmpNums(tier, ts, matched, rating, year, added, slack, w) {
+    return tier - w.tier ||
+      w.ts - ts ||
+      w.matched - matched ||
+      (w.rating > 0 ? 1 : 0) - (rating > 0 ? 1 : 0) || w.rating - rating ||
+      w.year - year ||
+      w.added - added ||
+      slack - w.slack;
+  }
   // Total order: never returns 0 for two different entries (the catalog position ends it).
   function compare(a, b) {
-    return a.tier - b.tier ||
-      b.ts - a.ts ||
-      b.matched - a.matched ||
-      (b.rating > 0 ? 1 : 0) - (a.rating > 0 ? 1 : 0) || b.rating - a.rating ||
-      b.year - a.year ||
-      b.added - a.added ||
-      a.slack - b.slack ||
+    return cmpNums(a.tier, a.ts, a.matched, a.rating, a.year, a.added, a.slack, b) ||
       cmpStr(titleKey(a), titleKey(b)) ||
       cmpStr(String(a.item.id), String(b.item.id)) ||
       a.seq - b.seq;
@@ -217,7 +244,7 @@
    *   counts: {movies, eligible, matched, candidates, unknown}, shortestSec
    * }
    * items: the catalog's movies (app.catalog.kinds.movie). lib: {isWatched(id), progressOf(id)}.
-   * opts: { ok(item), variantsOf(item), prefer(groupId), mood (a MOODS key or ''), genre (a tag as
+   * opts: { scan (a snapshot from scan(), reused when fresh), ok(item), variantsOf(item), prefer(groupId), mood (a MOODS key or ''), genre (a tag as
    *   written, or ''), minutes (0 = any length), lang ('ar' | 'en'), limit, knownOnly }.
    * Entry: { item, tier, resume, posSec, ts, remainingSec (0 = unknown), durationSec, known,
    *   source ('played' | 'provider' | ''), tags (as written, <= 2), matched, fits (true | false | null) }.
@@ -227,7 +254,8 @@
     var mood = MOODS.indexOf(opts.mood) >= 0 ? opts.mood : '', genreK = opts.genre ? U.normalize(opts.genre) : '';
     var minutes = +opts.minutes > 0 ? Math.floor(+opts.minutes) : 0, limit = opts.limit > 0 ? Math.floor(opts.limit) : LIMIT_DEFAULT;
     var top = [], matched = 0, candidates = 0, unknown = 0, shortest = 0;
-    var counts = scan(items, lib, opts, function (it, st, info, at) {
+    var snap = snapshotFor(items, lib, opts);
+    var counts = each(snap, lib, function (it, st, info, at) {
       var hit = [], i;
       if (mood || genreK) {
         if (!info) return;
@@ -251,11 +279,16 @@
         unknown++;
       }
       candidates++;
-      var e = { item: it, tier: (st.known ? 0 : 2) + (st.resume ? 0 : 1), resume: st.resume, posSec: st.pos, ts: st.ts,
+      // A bounded top-K (insertion): ranking a 50,000-film catalog never sorts all of it, and the
+      // entry object is built only for a title that can still enter the top: once the list is full a
+      // candidate that loses on the numbers alone (tier, activity, tags, rating, year, arrival, slack)
+      // is dropped from bare values. Only a numeric tie (rare) falls through to the title tie-breaks.
+      var tier = (st.known ? 0 : 2) + (st.resume ? 0 : 1), rating = ratingOf(it), year = CAT.yearOf(it) || 0, added = it.added > 0 ? +it.added : 0;
+      if (top.length >= limit && cmpNums(tier, st.ts, hit.length, rating, year, added, slack, top[top.length - 1]) > 0) return;
+      var e = { item: it, tier: tier, resume: st.resume, posSec: st.pos, ts: st.ts,
         remainingSec: st.known ? st.remSec : 0, durationSec: st.durSec, known: st.known, source: st.source,
         tags: shownTags(hit, opts.lang), matched: hit.length, fits: fits, slack: slack,
-        rating: ratingOf(it), year: CAT.yearOf(it) || 0, added: it.added > 0 ? +it.added : 0, seq: at, tk: null };
-      // A bounded top-K (insertion): ranking a 50,000-film catalog never sorts all of it.
+        rating: rating, year: year, added: added, seq: at, tk: null };
       if (top.length >= limit && compare(e, top[top.length - 1]) >= 0) return;
       var p = top.length;
       while (p > 0 && compare(e, top[p - 1]) < 0) p--;
@@ -282,7 +315,7 @@
     opts = opts || {};
     var moods = {}, gc = {}, gorder = [], limit = opts.genreLimit > 0 ? opts.genreLimit : 12;
     MOODS.forEach(function (m) { moods[m] = 0; });
-    var counts = scan(items, lib, opts, function (it, st, info) {
+    var counts = each(snapshotFor(items, lib, opts), lib, function (it, st, info) {
       if (!info) return;
       for (var m = 0; m < MOODS.length; m++) if (info.moods[MOODS[m]]) moods[MOODS[m]]++;
       var seenHere = {}, lt = listed(info.tags, opts.lang);
@@ -319,7 +352,8 @@
     if (e.tags.length && (o.mood || o.genre)) lines.push(I.t('mn.tag', { g: e.tags.join(', ') }));
     if (e.known) {
       var fin = TKT.finishAt(+o.now, e.remainingSec, o.clock24, I);
-      var ends = I.t('mn.ends', { t: fin.text }) + (fin.note ? '  \u00B7  ' + fin.note : '');
+      // The card is built once and does not tick: it names the moment it was built for ("if you start at").
+      var ends = I.t('mn.ends', { s: TKT.clockText(+o.now, o.clock24, I), t: fin.text }) + (fin.note ? '  \u00B7  ' + fin.note : '');
       lines.push(e.resume ? ends : I.t('mn.length', { v: minutesText(e.durationSec, I) }) + '  \u00B7  ' + ends);
     } else lines.push(I.t('mn.lenUnknown'));
     if (o.minutes) lines.push(e.known ? I.t('mn.fits') : I.t('mn.fitsUnknown'));
@@ -342,7 +376,7 @@
     return '';
   }
 
-  var api = { propose: propose, survey: survey, describe: describe, emptyText: emptyText, compare: compare, standing: standing,
+  var api = { scan: scan, fresh: fresh, propose: propose, survey: survey, describe: describe, emptyText: emptyText, compare: compare, standing: standing,
     shownTags: shownTags, TIMES: TIMES, MOODS: MOODS, WORDS: WORDS, MIN_SEC: MIN_SEC, MAX_SEC: MAX_SEC, LIMIT_DEFAULT: LIMIT_DEFAULT };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.movienight = api; }

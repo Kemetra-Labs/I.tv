@@ -337,18 +337,19 @@ test('describe: the real reason, the real remaining length and the finish clock,
   assert.ok(/2019/.test(d.lines[0]) && /Comedy/.test(d.lines[0]) && /\u2605 7\.5/.test(d.lines[0]));
   assert.ok(/You left off here/.test(text) && /38 min left/.test(text));
   assert.ok(/Genre tag: Comedy/.test(text));
-  assert.ok(/Ends at 23:42 if you start now/.test(text));
+  assert.ok(/If you start at 23:04, it ends at 23:42/.test(text), 'the card names the moment it was built for, not "now"');
+  assert.ok(!/\bnow\b/i.test(text), 'a static card never says "now"');
   assert.ok(!/Length:/.test(text), 'a resumable title states what is left, not the whole length');
   assert.ok(/Fits the time you chose/.test(text));
   assert.ok(d.lines.length <= 6, 'the card fits the dialog');
   // Past midnight: the ticket's own day note.
   var late = MN.describe(resume, { i18n: I, now: at(2026, 12, 16, 23, 50), clock24: true, lang: 'en', minutes: 0 });
-  assert.ok(/Ends at 00:28/.test(late.lines.join('\n')) && /Tomorrow/i.test(late.lines.join('\n')));
+  assert.ok(/If you start at 23:50, it ends at 00:28/.test(late.lines.join('\n')) && /Tomorrow/i.test(late.lines.join('\n')));
   // Fresh title: the stated length and the finish time.
   var fresh = { item: mv('f', {}), resume: false, known: true, remainingSec: 112 * MIN, durationSec: 112 * MIN, tags: [], fits: null };
   var df = MN.describe(fresh, { i18n: I, now: at(2026, 12, 16, 20, 0), clock24: false, lang: 'en', minutes: 0 });
   var ft = df.lines.join('\n');
-  assert.ok(/Not watched yet/.test(ft) && /Length: 112 minutes/.test(ft) && /Ends at 9:52 PM/.test(ft), ft);
+  assert.ok(/Not watched yet/.test(ft) && /Length: 112 minutes/.test(ft) && /If you start at 8:00 PM, it ends at 9:52 PM/.test(ft), ft);
   assert.ok(!/Genre tag/.test(ft) && !/Fits/.test(ft), 'no mood, no tag line; no window, no fit line');
   assert.ok(/Or this\?/.test(I.t('decision.orThis')) && / 112 minutes$/.test(df.alt));
   // Resumable with unknown time left.
@@ -358,7 +359,7 @@ test('describe: the real reason, the real remaining length and the finish clock,
   I.setLang('ar');
   var da = MN.describe(fresh, { i18n: I, now: at(2026, 12, 16, 20, 0), clock24: true, lang: 'ar', minutes: 0 });
   assert.ok(/المدة: 112 دقيقةً/.test(da.lines.join('\n')), da.lines.join('\n'));
-  assert.ok(/بيخلص الساعة 21:52/.test(da.lines.join('\n')));
+  assert.ok(/لو بدأت الساعة 20:00 بيخلص الساعة 21:52/.test(da.lines.join('\n')));
   var dr = MN.describe(resume, { i18n: I, now: at(2026, 12, 16, 23, 4), clock24: true, lang: 'ar', minutes: 60, mood: 'laugh' });
   assert.ok(/متبقٍ 38 دقيقةً/.test(dr.lines.join('\n')));
   I.setLang('en');
@@ -441,7 +442,7 @@ function flow(extra) {
     mv('h3', { genre: 'Comedy', duration: 80 * MIN, rating: 5, title: 'Ronin' }), mv('d1', { genre: 'Drama', duration: 100 * MIN, title: 'Seven' })
   ];
   var st = extra && extra.state || {};
-  var sandbox = { ITV: { ui: ui, i18n: I, movienight: MN, dom: { title: function (it) { return it.title; } } }, setTimeout: function (fn) { queue.push(fn); return 0; }, console: console };
+  var sandbox = { ITV: { ui: ui, i18n: I, movienight: extra && extra.mn || MN, dom: { title: function (it) { return it.title; } } }, setTimeout: function (fn) { queue.push(fn); return 0; }, console: console };
   vm.createContext(sandbox);
   vm.runInContext(read('js/ui/screen-movienight.js'), sandbox);
   var LB = lib(st);
@@ -489,7 +490,7 @@ test('flow: time, mood, answer with reason and two alternatives; alternative bec
   f.pick('open');
   assert.strictEqual(f.opened.length, 1);
   assert.strictEqual(f.opened[0].it.id, 'h2');
-  assert.strictEqual(f.opened[0].o, null);
+  assert.strictEqual(JSON.stringify(f.opened[0].o), '{"exact":true}', 'the exact proposed version, not the group\'s remembered one');
   assert.strictEqual(f.dialogs.length, shown, 'nothing opens after Open details');
   assert.strictEqual(f.calls.play, 0, 'no autoplay');
   assert.strictEqual(f.toasts.length, 0, 'no toast at all: one message per action means the card itself');
@@ -531,9 +532,15 @@ test('flow: an empty mood and an empty window are honest cards with a way out', 
   g.pick('change'); assert.strictEqual(g.last().tag, 'movienight-time');
   // Empty catalog.
   var e = flow({ items: [] });
-  e.pick(0); e.pick('any');
+  assert.strictEqual(e.last().tag, 'movienight-empty', 'no movies: the honest answer comes at once, not after two menus');
+  assert.strictEqual(e.dialogs.length, 1);
   assert.ok(/no movies in your library/.test(e.last().text));
+  assert.strictEqual(JSON.stringify(e.last().items.map(function (x) { return x.value; })), JSON.stringify(['close']));
   assert.strictEqual(e.toasts.length, 0);
+  // Movies exist but none is eligible for this profile: also immediate, with its own sentence.
+  var n = flow({ ok: function () { return false; } });
+  assert.strictEqual(n.dialogs.length, 1);
+  assert.ok(/No unwatched movie is available for this profile/.test(n.last().text));
 });
 
 test('flow: a real genre can be picked instead of a mood', function () {
@@ -555,6 +562,14 @@ test('flow: a resumable title opens its own version; the card says what is left'
   assert.ok(/You left off here/.test(f.last().text) && /40 min left/.test(f.last().text));
   f.pick('open');
   assert.strictEqual(f.opened[0].it.id, 'a-4k');
+  assert.strictEqual(JSON.stringify(f.opened[0].o), '{"exact":true}', 'resume opens the started version, not the group\'s remembered one');
+  // The remembered version of the group (what app.openItem(item, null) would open) is the other copy.
+  var g = flow({ items: [a, b], state: { progress: { 'a-4k': { pos: 60 * MIN, dur: 100 * MIN, ts: 9 } } } });
+  g.app.lib.versionFor = function () { return 'a-hd'; };
+  g.pick(60); g.pick('any'); g.pick('open');
+  assert.strictEqual(g.opened[0].it.id, 'a-4k');
+  assert.strictEqual(g.opened[0].o && g.opened[0].o.exact, true);
+  assert.ok(/openItem\(main\.item, \{ exact: true \}\)/.test(read('js/ui/screen-movienight.js')) && /var exact = opts && \(opts\.exact \|\| opts\.direct\)/.test(read('js/app.js')), 'exact is the real option name app.openItem honours');
 });
 
 test('flow: the shared Kids / hidden gate is the app\'s recOk, and a private session reads only', function () {
@@ -573,11 +588,109 @@ test('flow: the shared Kids / hidden gate is the app\'s recOk, and a private ses
   assert.ok(/app\.recOk\(\)/.test(read('js/ui/screen-movienight.js')), 'the gate is the one Home uses');
 });
 
+test('flow: one catalog scan per menu session; an alternative pick re-reads the ranked list, never the catalog', function () {
+  I.setLang('en');
+  var okCalls = 0, calls = { scan: 0, propose: 0, survey: 0 };
+  var spy = Object.create(MN);
+  spy.scan = function () { calls.scan++; return MN.scan.apply(MN, arguments); };
+  spy.propose = function () { calls.propose++; return MN.propose.apply(MN, arguments); };
+  spy.survey = function () { calls.survey++; return MN.survey.apply(MN, arguments); };
+  var f = flow({ mn: spy, ok: function () { okCalls++; return true; } });
+  f.pick(120); f.pick('laugh');
+  f.pick('alt', 0); f.pick('alt', 0); f.pick('alt', 1);
+  assert.strictEqual(okCalls, 4, 'the gate ran once per film: one scan served the survey and the proposal');
+  assert.deepStrictEqual([calls.scan, calls.survey, calls.propose], [1, 1, 1], 'alternative picks did not propose again');
+  // A different mood needs a new proposal (still no new scan); the same mood again reuses it.
+  f.pick('change'); f.pick(120); f.pick('feel');
+  assert.deepStrictEqual([calls.scan, calls.survey, calls.propose], [1, 1, 2]);
+  f.back(); f.back(); f.pick(180); f.pick('feel');
+  assert.deepStrictEqual([calls.scan, calls.propose], [1, 3], 'a change of time is a new answer');
+  // The library changed (a revision bump): the snapshot is retaken, never answered from stale.
+  f.app.lib.rev = 5;
+  f.pick('change'); f.pick(120); f.pick('laugh');
+  assert.strictEqual(calls.scan, 2);
+  assert.strictEqual(f.last().title, 'Heat');
+});
+
+test('scan snapshot: shared by survey and propose, retaken when the catalog or the library revision differ, same answers', function () {
+  var items = [mv('a', { genre: 'Comedy', duration: 90 * MIN }), mv('b', { genre: 'Comedy', duration: 80 * MIN }), mv('c', { genre: 'Drama', duration: 70 * MIN })];
+  var n = 0, st = {}, LB = lib(st);
+  var iw = LB.isWatched; LB.isWatched = function (id) { n++; return iw(id); };
+  LB.rev = 1;
+  var snap = MN.scan(items, LB, { lang: 'en' });
+  assert.strictEqual(n, 3);
+  var sv = MN.survey(items, LB, { lang: 'en', scan: snap }), r = MN.propose(items, LB, { lang: 'en', mood: 'laugh', scan: snap });
+  assert.strictEqual(n, 3, 'survey and propose reuse the one pass');
+  assert.deepStrictEqual(ids(r.ranked), ['a', 'b']);
+  assert.deepStrictEqual(sv.moods.laugh, 2);
+  assert.ok(MN.fresh(snap, items, LB));
+  LB.rev = 2; st.watched = { b: 1 };
+  assert.ok(!MN.fresh(snap, items, LB));
+  var r2 = MN.propose(items, LB, { lang: 'en', mood: 'laugh', scan: snap });
+  assert.deepStrictEqual(ids(r2.ranked), ['a'], 'a stale snapshot is never answered from');
+  assert.ok(!MN.fresh(snap, items.slice(), LB), 'another catalog array');
+  // Without a snapshot the answers are the same as with one.
+  assert.deepStrictEqual(ids(MN.propose(items, LB, { lang: 'en' }).ranked), ids(MN.propose(items, LB, { lang: 'en', scan: MN.scan(items, LB, { lang: 'en' }) }).ranked));
+});
+
+test('top-K pre-check: building entries lazily never changes the order (ties included)', function () {
+  var items = [], i;
+  for (i = 0; i < 1500; i++) items.push(mv('m' + ((i * 7919) % 1500), { genre: i % 3 ? 'Comedy' : 'Comedy, Sitcom', title: 'T' + (i % 40), duration: i % 5 ? (60 + (i % 9) * 10) * MIN : 0,
+    rating: i % 4 ? (i % 10) : 0, year: 1990 + (i % 6), added: i % 3 ? i % 11 : 0 }));
+  var st = { progress: { m3: { pos: 600, dur: 6000, ts: 50 }, m4: { pos: 600, dur: 6000, ts: 50 }, m5: { pos: 300, dur: 0, ts: 70 } } };
+  [0, 90, 120].forEach(function (minutes) {
+    [8, 3, 1].forEach(function (limit) {
+      var small = ids(MN.propose(items, lib(st), { mood: 'laugh', minutes: minutes, limit: limit }).ranked);
+      var all = ids(MN.propose(items, lib(st), { mood: 'laugh', minutes: minutes, limit: 5000 }).ranked);
+      assert.deepStrictEqual(small, all.slice(0, limit), 'minutes ' + minutes + ' limit ' + limit);
+    });
+  });
+  // The order is a strict total order, and the same call twice agrees.
+  var a = MN.propose(items, lib(st), { mood: 'laugh', limit: 5000 }).ranked, b = MN.propose(items.slice().reverse(), lib(st), { mood: 'laugh', limit: 5000 }).ranked;
+  assert.strictEqual(a.length, b.length);
+  for (i = 1; i < a.length; i++) assert.ok(MN.compare(a[i - 1], a[i]) < 0);
+});
+
+test('flow: "Any mood" is not pre-checked on a first visit, focus starts on the first mood, and the viewer\'s own choice is remembered', function () {
+  I.setLang('en');
+  var f = flow();
+  f.pick(120);
+  var d = f.last();
+  assert.strictEqual(d.tag, 'movienight-mood');
+  assert.ok(d.items.every(function (x) { return !x.active; }), 'nothing is marked before the viewer chose');
+  assert.strictEqual(d.focus, 0, 'the cursor starts on the first mood');
+  assert.strictEqual(d.items[0].value, 'laugh');
+  f.pick('any');
+  f.back();
+  var any = f.last().items.filter(function (x) { return x.value === 'any'; })[0];
+  assert.strictEqual(any.active, true, 'Any mood is marked once the viewer chose it');
+  assert.ok(f.last().items.every(function (x) { return x.value === 'any' || !x.active; }));
+  f.pick('laugh'); f.back();
+  assert.ok(!f.last().items.filter(function (x) { return x.value === 'any'; })[0].active, 'a mood replaces it');
+  assert.ok(f.last().items.some(function (x) { return x.value === 'laugh' && x.active; }));
+});
+
+test('the family mood is labelled as tags, never as a promise of suitability (EN + AR)', function () {
+  assert.ok(MN.MOODS.indexOf('family') >= 0);
+  assert.ok(/tags/i.test(I.strings.en['mn.mood.family']) && !/everyone|safe|suitable|easy/i.test(I.strings.en['mn.mood.family']), I.strings.en['mn.mood.family']);
+  assert.ok(/وسوم/.test(I.strings.ar['mn.mood.family']) && !/للكل|مناسب|آمن/.test(I.strings.ar['mn.mood.family']), I.strings.ar['mn.mood.family']);
+  assert.ok(/not a rating|nothing\s+about suitability/.test(read('js/core/movienight.js').replace(/\s+/g, ' ').replace(/\/\/ /g, '')), 'the word list says so');
+});
+
 /* ---------------- wiring and docs ---------------- */
+
+test('docs: the matrix row count agrees across files, and MN-1 asks to check clipping in Arabic and Large text', function () {
+  var mx = read('docs/TEST-MATRIX.md'), head = /Rows: (\d+) \((\d+) apply to LG webOS/.exec(mx), ev = read('docs/EVOLUTION.md');
+  assert.ok(head);
+  assert.ok(ev.indexOf('(' + head[1] + ' rows; ' + head[2] + ' apply to LG webOS') >= 0, 'EVOLUTION quotes the TEST-MATRIX header');
+  var row = mx.split('\n').filter(function (l) { return l.indexOf('| MN-1 |') === 0; })[0];
+  assert.ok(/clipp/i.test(row) && /Arabic/.test(row) && /Large text/.test(row) && /If you start at/.test(row), 'MN-1 covers clipping of the last card line and the static finish wording');
+});
+
 
 test('wiring: Movies > Sort & filter has Movie Night last (movies only), scripts load in order, docs record it', function () {
   var browse = read('js/ui/screens-browse.js');
-  assert.ok(/if \(kind === 'movie' && ITV\.movieNightUI\) items\.push\(\{ label: t\('mn\.entry'\), value: 'movienight' \}\);/.test(browse));
+  assert.ok(/if \(kind === 'movie' && ITV\.movieNightUI && app\.catalog\.kinds\.movie\.length\) items\.push\(\{ label: t\('mn\.entry'\), value: 'movienight' \}\);/.test(browse), 'the row is hidden when the library has no movies');
   var opts = browse.slice(browse.indexOf('function options()'), browse.indexOf('function askSearch()'));
   assert.ok(opts.indexOf("value: 'clear'") < opts.indexOf("value: 'movienight'"), 'last row: no existing row moves');
   var html = read('index.html');
