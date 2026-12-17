@@ -1,17 +1,12 @@
-# Fast required gate for the TV app (webOS + Tizen). The Android companion has its own workflow.
+# Fast gate for the TV app (webOS + Tizen) and the Node guards over companion sources (e.g. Msg parity).
+# Runs on every PR so a required check never stays pending; the Android build has its own workflow.
 # No secrets, no third-party actions beyond checkout. Uses the Node that ships on the runner image.
 name: tv-app
 
 on:
   pull_request:
-    paths-ignore:
-      - "companion-android/**"
-      - ".github/workflows/companion-android.yml"
   push:
     branches: [main]
-    paths-ignore:
-      - "companion-android/**"
-      - ".github/workflows/companion-android.yml"
   workflow_dispatch:
 
 permissions:
