@@ -46,6 +46,9 @@
     autoQuality: true, autoQualityFloor: 2,
     // Source learning (js/core/streamlearn.js): backups that worked on this TV are tried first. On by default; local only.
     smartSources: true,
+    // Subscription Center (js/core/subscription.js): a short local message when a source's account is about to end
+    // (7, 3, 1 day) or has ended, from the end date the source itself reported. On by default; old data reads as on.
+    expiryReminder: true,
     // Subtitle look (see js/player/subs.js); the defaults are the look I.tv always had.
     subSize: 'm', subColor: 'white', subBg: 'shadow', subPos: 'bottom',
     // Round 7 (Live TV): channel sort, filters, merging duplicate channels, preferred quality for backups.

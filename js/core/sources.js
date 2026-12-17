@@ -201,6 +201,8 @@
       function useCache(err) {
         cache.get(key, function (e, snap) {
           var st = { ok: false, error: err ? (err.code || 'network') : 'none', fromCache: !!snap, count: 0 };
+          // A provider that answered but refused the account (expired, disabled) still sent its account fields.
+          if (err && err.info) st.info = err.info;
           if (snap && snap.items) {
             out.items = out.items.concat(snap.items);
             if (snap.epgUrl) out.epgUrls.push(snap.epgUrl);

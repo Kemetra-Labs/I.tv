@@ -1141,6 +1141,33 @@
     app.store.remove('favorites'); app.store.remove('recent');
   }
 
+  /* ---------------- Subscription Center (lane C2; js/core/subscription.js) ----------------
+     Remembers what each source's own account answer said during a refresh that already happens (no extra
+     request, no polling), and shows an optional local expiry reminder. TV-wide, because sources are. */
+  var subState = null;
+  app.subState = function () {
+    if (!subState) subState = ITV.subscription.clean(app.store.get('subs', null));
+    return subState;
+  };
+  function subTrack(res, cacheOnly) {
+    try {
+      var SUB = ITV.subscription, st = app.subState(), now = Date.now(), changed = false;
+      if (!cacheOnly) app.sources.forEach(function (s) { if (SUB.record(st, s, res.status[s.id], now)) changed = true; });
+      if (SUB.prune(st, app.sources)) changed = true;
+      // One reminder per refresh, the most urgent. Not in a Kids profile or over the full-screen player: it stays
+      // due and shows at a calmer moment (nothing is marked until it is actually shown).
+      var tp = app.top();
+      if (app.lib.pref('expiryReminder') !== false && !app.isKids() && !(tp && tp.name === 'player')) {
+        var d = SUB.due(st, app.sources, now);
+        if (d.length) {
+          if (SUB.markShown(st, d[0].id, d[0].rank)) changed = true;
+          app.toast(SUB.reminderText(d[0], { t: t, plural: I18N.plural }), 7000);
+        }
+      }
+      if (changed) app.store.set('subs', st);
+    } catch (e) { /* the Subscription Center never breaks a refresh */ }
+  }
+
   // refresh({cacheOnly, quiet, forceGuide}, done). forceGuide: fetch the guide now even if the saved
   // copy is recent (a failed fetch still falls back to the saved copy; it is never deleted first).
   app.refresh = function (opts, done) {
@@ -1209,6 +1236,7 @@
           hz('timing', opts.cacheOnly ? 'cacheRestore' : 'networkLoad', loadMs);
           hz('timing', 'catalogBuild', app.perf.catalogMs);
           if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceResult', s, res.status[s.id]); });
+          subTrack(res, !!opts.cacheOnly);
           loadGuide(res.epgUrls, !!opts.cacheOnly, !!opts.forceGuide && !opts.cacheOnly);
           if (!opts.quiet && !opts.cacheOnly) app.toast(I18N.plural('toast.loaded', app.catalog.count()));
           if (done) done(res);

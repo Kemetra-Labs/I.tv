@@ -197,7 +197,7 @@
     var zone = 'sec';
     // New sections go last, so the positions of the existing ones never change.
     var returnTo = null;
-    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'display', 'personal', 'about', 'health', 'library', 'companion', 'experimental'];
+    var SECTIONS = ['sources', 'playback', 'home', 'language', 'categories', 'display', 'personal', 'about', 'health', 'library', 'companion', 'experimental', 'subscription'];
     var sections = new UI.VList(secEl, {
       rowH: 84, height: 840,
       render: function (s) { return D.h('div', 'set-sec', t('set.' + s)); },
@@ -442,6 +442,30 @@
           setPref('voiceSearch', !pref('voiceSearch'));
         } });
         out.push({ label: t('set.voiceSupport'), value: ITV.voice.supported(root) ? t('set.voiceYes') : t('set.voiceNo'), info: true });
+      } else if (sec === 'subscription') {
+        // Subscription Center (lane C2, js/core/subscription.js): per source, only what the source itself reported at
+        // its last check (from the account answer a refresh already fetches; nothing is polled). A missing field and an
+        // M3U link say "not provided by this source". Editing a source stays behind the PIN, like the Sources section.
+        var SUB = ITV.subscription, subSt = app.subState(), SUBT = { t: t, plural: I18N.plural, srcError: I18N.srcError, date: fmtDate };
+        out.push({ label: t('sub.intro'), info: true });
+        out.push({ label: t('set.subRemind'), value: pref('expiryReminder') !== false ? t('common.on') : t('common.off'), note: t('set.subRemindNote'),
+          action: function () { setPref('expiryReminder', pref('expiryReminder') === false); } });
+        var subOnline = ITV.platform.online();
+        app.sources.forEach(function (s) {
+          if (s.type === 'demo') return;
+          var rec = subSt.s.hasOwnProperty(s.id) ? subSt.s[s.id] : null;
+          var view = SUB.describe(s, rec, { now: Date.now(), online: subOnline }), ln = SUB.lines(view, SUBT);
+          out.push({ label: s.name + '  ·  ' + (s.type === 'xtream' ? 'Xtream' : 'M3U'), value: ln.head, action: function () {
+            UI.menu({ title: s.name, items: [{ label: t('set.refresh'), value: 'refresh' }, { label: t('set.edit'), value: 'edit' }],
+              onPick: function (it) {
+                if (it.value === 'refresh') app.refresh({ forceGuide: true }, function () { refill(); });
+                else guard(function () { app.go('source', { source: s }); });
+              } });
+          } });
+          ln.rows.forEach(function (r) { out.push({ label: r.label, value: r.value, info: true }); });
+          ln.notes.forEach(function (n) { out.push({ label: n, info: true }); });
+        });
+        if (app.sources.length) out.push({ label: '↻ ' + t('set.refreshAll'), action: function () { app.refresh({ forceGuide: true }, function () { refill(); }); } });
       } else if (sec === 'about') {
         var pi = ITV.platform.info();
         out.push({ label: t('set.version'), value: ITV.brand.NAME + ' ' + app.version, info: true, brand: true });
