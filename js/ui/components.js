@@ -164,9 +164,10 @@
   }
 
   /* ---------------- Rows: vertical stack of horizontal card strips ---------------- */
-  // 'chip': short text tiles (round 9: recommended genres).
-  var ROW_H = { poster: 540, wide: 400, chip: 190 };
-  var PITCH = { poster: 272, wide: 420, chip: 340 };
+  // 'chip': short text tiles (round 9: recommended genres). 'top10': huge rank numeral + poster
+  // (creative-motion council idea 7; the card itself is drawn by the row's render, screens-browse).
+  var ROW_H = { poster: 540, wide: 400, chip: 190, top10: 540 };
+  var PITCH = { poster: 272, wide: 420, chip: 340, top10: 384 };
   var WIN_BEFORE = 4, WIN_AFTER = 9;
 
   function Rows(el, opts) {
@@ -268,7 +269,7 @@
     // is started for titles the viewer is only flying past. The settle
     // re-render promotes the title actually stopped on.
     if (this.motion.belt()) return IQ.OFFSCREEN;
-    var vis = type === 'wide' ? 4 : type === 'chip' ? 5 : 6; // cards across the 1920 frame
+    var vis = type === 'wide' || type === 'top10' ? 4 : type === 'chip' ? 5 : 6; // cards across the 1920 frame
     if (i === this.r && c === this.rows[i].c) return IQ.FOCUSED;
     if ((i === this.r || i === this.r + 1) && c >= sc && c < sc + vis) return IQ.FOCUSED;
     if (i >= this.r - 1 && i <= this.r + 2 && c >= sc - 2 && c < sc + vis + 2) return IQ.NEXT;
@@ -295,7 +296,7 @@
     for (var c = lo; c <= hi; c++) {
       if (!re.cards[c]) {
         var item = row.items[c];
-        var card = row.render ? row.render(item, c) : D.card(item, { wide: type === 'wide', lib: this.o.lib, subtitle: row.sub ? row.sub(item) : '', progress: row.progress ? row.progress(item) : null, priority: this.artPriority(i, c, sc, type) });
+        var card = row.render ? row.render(item, c, this.artPriority(i, c, sc, type)) : D.card(item, { wide: type === 'wide', lib: this.o.lib, subtitle: row.sub ? row.sub(item) : '', progress: row.progress ? row.progress(item) : null, priority: this.artPriority(i, c, sc, type) });
         card.style[side] = (c * pitch) + 'px';
         card.setAttribute('data-c', c);
         // The true place in the row (the drawn window is smaller): the reading bar / screen readers.
