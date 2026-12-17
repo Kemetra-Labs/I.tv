@@ -398,6 +398,8 @@
     }
     function switchTo(idx) {
       if (!E.switchSource(idx)) return;
+      // Started from the error box: it goes away only once a switch really happened (a cancelled menu keeps its buttons).
+      if (errBox.className.indexOf('hidden') < 0) hideError();
       subsText.textContent = '';
       forgetApplied(); // another stream: its tracks may differ
       updateSource(); setStatus();
@@ -573,7 +575,7 @@
       var list = [{ label: t('common.retry'), primary: true, action: function () { hideError(); E.retry(); } }];
       // The cause is not always the source, but when the source has others the viewer may pick one (their own action:
       // one connection at a time and a fresh budget, like the Switch source control).
-      if (E.item && E.urls.length > 1 && errNext.indexOf('switch-source') >= 0) list.push({ label: t('player.switchSource'), action: function () { hideError(); switchSource(); } });
+      if (E.item && E.urls.length > 1 && errNext.indexOf('switch-source') >= 0) list.push({ label: t('player.switchSource'), action: function () { switchSource(); } });
       // The archive failed (or is not there yet): live is always one press away.
       if (item && item.liveOf) list.push({ label: '\u25CF ' + t('player.backToLive'), action: function () { hideError(); backToLive(); } });
       if (live && app.liveContext && app.liveContext.length > 1) list.push({ label: t('live.next') + ' ▼', action: function () { hideError(); zap(1, true); } });
@@ -597,7 +599,7 @@
     function errorText(code) {
       var src = item && app.sourceOf(item), diag = E.lastDiag;
       var c = PE.classify(code, diag, { online: !!ITV.platform.online(), live: live, sources: E.urls.length, account: { ended: accountEnded() },
-        liveFormat: live && src && src.type === 'xtream' ? src.liveFormat || '' : '' });
+        liveFormat: live && src && src.type === 'xtream' ? (src.liveFormat === 'm3u8' ? 'm3u8' : 'ts') : '' });
       errNext = c.next;
       var msg = c.args && c.cat === 'budget' ? ITV.i18n.plural(c.key, c.args.n) : t(c.key, c.args || undefined);
       return c.hint ? msg + ' ' + t(c.hint.key, c.hint.args) : msg;
