@@ -468,7 +468,9 @@ test('a refresh feeds the Subscription Center from the one account answer it alr
   var good = SRC.validate({ type: 'xtream', server: 'http://good.example', user: 'u1', pass: 'p1', name: 'Good' }).source;
   var gone = SRC.validate({ type: 'xtream', server: 'http://gone.example', user: 'u2', pass: 'p2', name: 'Gone' }).source;
   var down = SRC.validate({ type: 'xtream', server: 'http://down.example', user: 'u3', pass: 'p3', name: 'Down' }).source;
-  routes[XT.apiUrl(good)] = { user_info: { auth: 1, status: 'Active', exp_date: String(FUTURE(9 * DAY)), max_connections: '2', active_cons: '1' }, server_info: { timestamp_now: String(Math.floor(Date.now() / 1000)) } };
+  // This flow runs the real refresh, which reads the real clock: the expiry is relative to Date.now(), not to the fixed NOW above
+  // (a date fixed in 2026 was already in the past on every real clock after 2026-12-26 and the account read as ended).
+  routes[XT.apiUrl(good)] = { user_info: { auth: 1, status: 'Active', exp_date: String(Math.floor((Date.now() + 9 * DAY) / 1000)), max_connections: '2', active_cons: '1' }, server_info: { timestamp_now: String(Math.floor(Date.now() / 1000)) } };
   routes[XT.apiUrl(gone)] = { user_info: { auth: 1, status: 'Expired', exp_date: '1000', max_connections: '1', active_cons: '0' } };
   ['get_live_categories', 'get_live_streams', 'get_vod_categories', 'get_vod_streams', 'get_series_categories', 'get_series'].forEach(function (a) { routes[XT.apiUrl(good, a)] = []; });
   var cache = new S.Cache('t-sub');
