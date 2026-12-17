@@ -304,10 +304,36 @@
         out.push({ label: t('set.refreshEvery'), value: pref('refreshHours') ? I18N.plural('set.hours', pref('refreshHours')) : t('set.manualOnly'), action: function () { setPref('refreshHours', cycle(REFRESH, pref('refreshHours'))); } });
       } else if (sec === 'home') {
         out.push({ label: t('set.homeHint'), info: true });
-        HOME_ROWS.forEach(function (r) {
-          out.push({ label: t(r[1]), value: L.isHomeRowHidden(r[0]) ? t('set.hidden') : t('set.visible'),
-            action: function () { L.toggleHomeRow(r[0]); refill(); app.refreshScreens(); } });
+        // Lane K: the time-of-day nudge (opt-in, off by default) and one list in Home's real order.
+        // Selecting a row opens Show / Hide, Move up, Move down, Move to top.
+        var HO = ITV.homeorder, ctxOn = !!pref('homeContext'), hasOrder = HO.parse(pref('homeOrder')).length > 0;
+        var part = HO.daypart(new Date().getHours());
+        out.push({ label: t('set.homeCtx'), value: ctxOn ? t('common.on') : t('common.off'),
+          note: t('set.homeCtxNote') + ' ' + (ctxOn ? (hasOrder ? t('set.homeCtx.ordered') : t(HO.reasonKey(part))) : ''),
+          action: function () { setPref('homeContext', !ctxOn); app.refreshScreens(); } });
+        var nameOf = {};
+        HOME_ROWS.forEach(function (r) { nameOf[r[0]] = r[1]; });
+        var base = out.length, keys = HO.effective(pref('homeOrder'));
+        keys.forEach(function (k, pos) {
+          if (!nameOf[k]) return;
+          out.push({ label: (pos + 1) + '. ' + t(nameOf[k]), value: L.isHomeRowHidden(k) ? t('set.hidden') : t('set.visible'),
+            action: function () {
+              var items = [{ label: L.isHomeRowHidden(k) ? t('set.homeShow') : t('set.homeHide'), value: 'toggle' }];
+              if (pos > 0) { items.push({ label: t('set.homeUp'), value: -1 }); items.push({ label: t('set.homeTop'), value: 'top' }); }
+              if (pos < keys.length - 1) items.push({ label: t('set.homeDown'), value: 1 });
+              UI.menu({ title: t(nameOf[k]), items: items, onPick: function (it) {
+                if (it.value === 'toggle') { L.toggleHomeRow(k); fill(rows.i); }
+                else { L.setPref('homeOrder', HO.move(pref('homeOrder'), k, it.value)); fill(base + HO.effective(pref('homeOrder')).indexOf(k)); }
+                app.refreshScreens();
+              } });
+            } });
         });
+        out.push({ label: t('set.homeReset'), note: t('set.homeResetNote'), action: function () {
+          UI.confirm(t('set.homeReset'), function () {
+            L.setPref('homeOrder', ''); L.setPref('homeHidden', ''); L.setPref('homeContext', false);
+            app.toast(t('set.homeResetDone')); fill(0); app.refreshScreens();
+          }, null, { safe: true });
+        } });
       } else if (sec === 'display') {
         out.push({ label: t('set.textSize'), value: pref('textSize') === 'large' ? t('set.textLarge') : t('set.textNormal'), action: function () {
           setPref('textSize', pref('textSize') === 'large' ? 'normal' : 'large'); app.applyTextSize();

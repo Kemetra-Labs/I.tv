@@ -23,7 +23,7 @@
 
   var DEFAULT_PREFS = {
     lang: '', audioLang: '', subLang: '', subtitles: 'auto', autoNext: true, autoNextSec: 10, preview: true,
-    refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home', pinHash: '', homeHidden: '',
+    refreshHours: 24, liveFormat: 'ts', aspect: 'contain', hideAdult: true, clock24: true, startup: 'home', pinHash: '', homeHidden: '', homeOrder: '', homeContext: false,
     // Live Home background (js/core/homebg.js): the last channel keeps playing behind Home.
     // Off by default: Home is the first screen, and a stream there spends the subscription's
     // one connection (with sound) before the viewer asked for anything.
@@ -101,7 +101,8 @@
   };
   var PREF_TEST = {
     liveCountry: function (v) { return v === '' || /^[A-Z]{2,5}$/.test(v); },
-    homeHidden: function (v) { return v.length <= 400 && /^([A-Za-z-]{1,24}(,[A-Za-z-]{1,24})*)?$/.test(v); }
+    homeHidden: function (v) { return v.length <= 400 && /^([A-Za-z0-9-]{1,24}(,[A-Za-z0-9-]{1,24})*)?$/.test(v); },
+    homeOrder: function (v) { return v.length <= 400 && /^([A-Za-z0-9-]{1,24}(,[A-Za-z0-9-]{1,24})*)?$/.test(v); }
   };
   // prefOk(name, value): true when value has the default's type and is one the Settings screens offer.
   function prefOk(k, v) {
