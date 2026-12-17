@@ -9,6 +9,7 @@
   var U = isNode ? require('./util.js') : root.ITV.util;
   var CS = isNode ? require('./chanstats.js') : root.ITV.chanstats;
   var SL = isNode ? require('./streamlearn.js') : root.ITV.streamlearn;
+  var EM = isNode ? require('./epgmap.js') : root.ITV.epgmap;
 
   var FLUSH_MS = 10000;
   var MIN_RESUME_SEC = 15;       // below this we start from the beginning
@@ -142,6 +143,8 @@
       chstats: CS.clean(store.get(this.ns + 'chstats', null)),
       // Lane C1. Which backup sources worked on this TV (hashed, bounded). Old saved data has no key: starts empty.
       sstats: SL.clean(store.get(this.ns + 'sstats', null)),
+      // Lane C3. The viewer's own live channel -> guide channel matches (js/core/epgmap.js). Old data has no key: starts empty.
+      epgmap: EM.clean(store.get(this.ns + 'epgmap', null)),
       recs: plainMap(store.get(this.ns + 'recs', {})),
       // Round 7. The viewer's own channel groups ([{id, name, ids, ts}], same shape and limits as collections).
       chgroups: cleanCollections(store.get(this.ns + 'chgroups', [])),
@@ -337,6 +340,35 @@
   };
   Library.prototype.sourceStats = function () { return this.data.sstats; };
   Library.prototype.resetSourceLearning = function () { this.data.sstats = SL.empty(); this.touch('sstats', true); };
+  // Lane C3: manual guide matches. Explicit choices (like favorites), so a private session keeps them too.
+  // opts as EM.set: {guide, allowed(ch), provider(ch), hideAdult}. Each change is written at once.
+  Library.prototype.epgMap = function () { return this.data.epgmap; };
+  Library.prototype.epgMapCount = function () { return EM.count(this.data.epgmap); };
+  Library.prototype.epgMapSet = function (ch, guideId, opts) {
+    var r = EM.set(this.data.epgmap, ch, guideId, opts);
+    if (r.ok) this.touch('epgmap', true);
+    return r;
+  };
+  Library.prototype.epgMapRemove = function (chId) {
+    var prev = EM.remove(this.data.epgmap, chId);
+    if (prev) this.touch('epgmap', true);
+    return prev;
+  };
+  Library.prototype.epgMapRestore = function (chId, prev) {
+    var ok = EM.restore(this.data.epgmap, chId, prev);
+    if (ok) this.touch('epgmap', true);
+    return ok;
+  };
+  Library.prototype.epgMapAccept = function (chId, guide, opts) {
+    var ok = EM.accept(this.data.epgmap, chId, guide, opts);
+    if (ok) this.touch('epgmap', true);
+    return ok;
+  };
+  Library.prototype.epgMapReset = function () {
+    var n = EM.reset(this.data.epgmap);
+    if (n) this.touch('epgmap', true);
+    return n;
+  };
   // Private session: kept in memory only, so it ends when turned off or when the app restarts.
   Library.prototype.setPrivate = function (on) { this.privateSession = !!on; this.privLive = null; this.rev++; };
   // Signals the recommender reads are those after this time (history, watched, favorites, list).
@@ -414,7 +446,7 @@
   /* ---------- profiles ---------- */
   // [{id, name, kids}] for the whole TV; each profile keeps its own library under 'p.<id>.'.
   var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum',
-    'collections', 'versions', 'chstats', 'sstats', 'recs', 'chgroups'];
+    'collections', 'versions', 'chstats', 'sstats', 'epgmap', 'recs', 'chgroups'];
   var profiles = {
     MAX: PROFILES_MAX,
     list: function (store) {

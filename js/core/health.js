@@ -374,7 +374,7 @@
   /*
    * problems(ctx) -> [{code, section, sev: 'error'|'warn'|'info', action, params}]
    * ctx: {sources: [{id, type, liveFormat}], epgUrls: n, guideAt: ms (app's last fresh guide), now,
-   *       tmdb: 'off' | 'ok' | 'auth' | 'rate' | 'offline'}
+   *       tmdb: 'off' | 'ok' | 'auth' | 'rate' | 'offline', epgUnresolved: n manual guide matches needing attention}
    * action: 'sources' (open the source's settings), 'refresh', 'refreshGuide', 'liveFormat', 'settings'.
    */
   P.problems = function (ctx) {
@@ -394,6 +394,8 @@
       else if (t - at > GUIDE_STALE_MS) out.push({ code: 'guideOld', section: 'guide', sev: 'warn', action: 'refreshGuide', params: { h: Math.floor((t - at) / 3600000) } });
       if (g && g.withEpgId >= 10 && g.matched / g.withEpgId < 0.5 && g.programmes) out.push({ code: 'guideMatch', section: 'guide', sev: 'info', action: '', params: { p: Math.round(100 * g.matched / g.withEpgId) } });
     }
+    // Lane C3: manual guide matches that no longer check out (the app counts them; nothing about them is stored here).
+    if (ctx.epgUnresolved > 0) out.push({ code: 'epgMap', section: 'guide', sev: 'warn', action: '', params: { n: int(ctx.epgUnresolved, 1000) } });
     var un = d.play.unsupported;
     for (var j = 0; j < srcs.length; j++) {
       var row = un[srcs[j].id];
