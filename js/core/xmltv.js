@@ -43,7 +43,7 @@
 
   // L1: a channel id that names a property every object has ("constructor", "toString", "__proto__", "hasOwnProperty") cannot
   // live on the plain maps below: it made parse() throw (list.push on Object.prototype's own member) or replaced the
-  // map's prototype. Such guide channels are skipped; the channel still matches by name.
+  // map's prototype. Such guide channels (and their programmes) are skipped entirely; they get no guide data.
   var OBJ = Object.prototype;
   function has(map, k) { return OBJ.hasOwnProperty.call(map, k) && !!map[k]; }
 
