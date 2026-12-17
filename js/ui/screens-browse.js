@@ -1215,7 +1215,11 @@
         if (fc.filters[k] || filt[k]) items.push({ label: t('filter.row', { k: t('filter.' + k), v: filt[k] ? filterValue(k, filt[k]) : t('filter.any') }), value: k });
       });
       if (anyFilter()) items.push({ label: t('filter.clear'), value: 'clear' });
+      // Movie Night (lane E3, js/core/movienight.js): the last row, so no existing row moves. Movies only,
+      // and only when the library has any (no row that leads to an empty answer).
+      if (kind === 'movie' && ITV.movieNightUI && app.catalog.kinds.movie.length) items.push({ label: t('mn.entry'), value: 'movienight' });
       UI.menu({ title: t('browse.options'), items: items, onPick: function (it) {
+        if (it.value === 'movienight') { setTimeout(function () { ITV.movieNightUI.open(app); }, 0); return; }
         if (it.value === 'search') { setTimeout(askSearch, 0); return; }
         if (it.value === 'clearsearch') { query = ''; queryGroup = null; fill(); return; }
         if (it.value === 'clear') { clearFilters(); fill(); return; }
