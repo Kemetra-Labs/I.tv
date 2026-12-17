@@ -149,15 +149,21 @@ const shots = process.env.SHOTS || os.tmpdir();
   check('noScreenFade', motion.anim === 'none');
   check('spinnerStillTurns', motion.spin === 'spin');
   check('focusRingKept', /255, 255, 255|255, 212, 0/.test(await ev(() => getComputedStyle(document.querySelector('.scr-home .card.focused .art')).boxShadow)));
-  // The spotlight: no idle rotation, and the next title by hand replaces the last at once (no crossfade).
+  // The hero: no idle rotation. On the plain spotlight the next title by hand replaces the
+  // last at once (no crossfade); on the one-decision card the same presses only move along
+  // the named alternatives and the card itself stays put.
   for (let i = 0; i < 8 && (await zone()) !== 'hero'; i++) await press('UP');
   check('heroZone', (await zone()) === 'hero');
   const d0 = await dotOn();
+  const sig0 = await ev(() => ITV.app.screens.home.decisionSignal());
+  const title0 = await ev(() => document.querySelector('.scr-home .hero-feat .hero-title').textContent);
   await p.waitForTimeout(9800);
   check('noRotation', (await dotOn()) === d0);
   await press(END); await press(END); await p.waitForTimeout(60);
   r.heroBoxes = await ev(() => ({ boxes: document.querySelectorAll('.scr-home .hero-feat').length, fading: document.querySelectorAll('.scr-home .fading').length }));
-  check('manualNextNoFade', (await dotOn()) === (d0 + 1) % (await ev(() => ITV.app.screens.home.featuredIds().length)) && r.heroBoxes.boxes === 1 && r.heroBoxes.fading === 0);
+  check('manualNextNoFade', sig0
+    ? (await ev(() => document.querySelector('.scr-home .hero-feat .hero-title').textContent)) === title0 && r.heroBoxes.boxes === 1 && r.heroBoxes.fading === 0
+    : (await dotOn()) === (d0 + 1) % (await ev(() => ITV.app.screens.home.featuredIds().length)) && r.heroBoxes.boxes === 1 && r.heroBoxes.fading === 0);
   await shot('home-reduced');
   await press('DOWN');
   // Survives a reload.
