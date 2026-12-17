@@ -9,6 +9,12 @@
 // (a worst case: M3U lists carry none, Xtream VOD lists usually only genre): the recommendation index (built in
 // idle slices in the app; timed whole here), Home's personal rows (2 "Because you watched" seeds + genres) and
 // one "More like this".
+// Lane G2 (searchq.js, what the Search screen now calls): p50 / p95 over 3 runs of each query. base* = Catalog.search alone
+// (the title search, the old Search screen path) on the plain + Arabic + typo queries; g2Plain* = SQ.run on the same queries
+// (title search plus the metadata pass); g2Struct* = structured queries ("arabic action films", "movies under 90 minutes"...);
+// on the rich catalog (genre / cast / director on every title, the worst case): g2PrepareMs = folding every title's cast /
+// director once (SQ.prepare; the app does it in idle slices of 3,000 titles after the catalog, like the word index),
+// g2Rich* = person and structured queries after it.
 // dupCatalogMs / dupVariantGroups: catalog build on a duplicate-heavy movie list (see dupTitles).
 // Final review (TV-2): dupColdRestoreMs = cold restore of that list from its saved copy (what every TV start does),
 // dupColdRestoreSavedMs = the same with the saved version groups (app.js 'vgroups'), which skips the grouping pass.
@@ -17,9 +23,11 @@
 // every live channel, programmes classified on first use).
 var M3U = require('../js/m3u.js'), CAT = require('../js/core/catalog.js'), XMLTV = require('../js/core/xmltv.js');
 var CHN = require('../js/core/channels.js'), SPO = require('../js/core/sports.js');
+var SQ = require('../js/core/searchq.js');
 var REC = require('../js/core/recommend.js'), LIB = require('../js/core/library.js'), STO = require('../js/storage.js');
 var fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 function ms(fn) { var t = process.hrtime(); var r = fn(); var d = process.hrtime(t); return { ms: d[0] * 1e3 + d[1] / 1e6, r: r }; }
+function pct(a, p) { a = a.slice().sort(function (x, y) { return x - y; }); return a[Math.min(a.length - 1, Math.floor(a.length * p))]; }
 function median(a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[Math.floor(a.length / 2)]; }
 
 // Child mode: time a cold rebuild from a serialized catalog file.
@@ -109,13 +117,21 @@ SIZES.forEach(function (n) {
   // One letter changed in the middle of the word (a typo the exact pass cannot find).
   var vTypo = vq.map(function (q) { var w = q.split(' ')[0], m = Math.floor(w.length / 2); var bad = w.slice(0, m) + (w.charAt(m) === 'x' ? 'y' : 'x') + w.slice(m + 1);
     return ms(function () { return vc.search(bad, { limit: 300 }); }).ms; });
-  // Round 9: personalization on the vocabulary catalog with metadata on every title.
+  var PLAIN = LATIN.concat(ARABIC, TYPO), STRUCT = ['arabic action films', 'movies under 90 minutes', 'films 2019', 'أفلام عربية 2005', '90s movies', 'افلام اقل من ساعتين'];
+  function times(qs, fn) { var out = []; for (var rep = 0; rep < 3; rep++) qs.forEach(function (q) { out.push(ms(function () { return fn(q); }).ms); }); return out; }
+  var baseT = times(PLAIN, function (q) { return cat.search(q, { limit: 300 }); });
+  var g2Plain = times(PLAIN, function (q) { return SQ.run(cat, q, { limit: 300 }); });
+  var g2Struct = times(STRUCT, function (q) { return SQ.run(cat, q, { limit: 300 }); });
+
   var GEN = ['Drama', 'Crime', 'Comedy', 'Action', 'Horror', 'Romance', 'Thriller', 'Family', 'Documentary', 'Animation', 'Sci-Fi', 'War'];
   var ritems = vt.items.map(function (it, i) {
     return { id: it.id, kind: 'movie', title: it.title, group: it.group, url: 'u', genre: GEN[i % 12] + ', ' + GEN[(i * 7 + 3) % 12],
       director: vt.words[(i * 13) % 3000] + ' ' + vt.words[(i * 17) % 3000], cast: [1, 2, 3, 4].map(function (k) { return vt.words[(i * k * 31) % 9000] + ' ' + vt.words[(i * k + 5) % 9000]; }).join(', ') };
   });
   var rc = new CAT.Catalog(ritems);
+  var RICH = [vt.words[(13 * 5) % 3000], vt.words[(31 * 7) % 9000] + ' ' + vt.words[12 % 9000].slice(0, 3), 'action 1999', 'drama films under 90 minutes', 'thriller 1980s', 'comedy ' + vt.words[42]];
+  var richPrep = ms(function () { return SQ.prepare(rc, 1e9); });
+  var g2Rich = times(RICH, function (q) { return SQ.run(rc, q, { limit: 300 }); });
   var recIdx = ms(function () { return REC.index(rc); });
   var rlib = new LIB.Library(STO.makeStore(STO.memoryLs()), 'perf');
   [3, 70, 400].forEach(function (k) { var m = rc.kinds.movie[k % rc.kinds.movie.length]; rlib.addHistory(m); rlib.markWatched(m, true); });
@@ -159,6 +175,9 @@ SIZES.forEach(function (n) {
   rows.push({ entries: n, m3uKB: Math.round(g.m3u.length / 1024), parseMs: +parse.ms.toFixed(1), toItemsMs: +items.ms.toFixed(1), catalogMs: +build.ms.toFixed(1),
     searchMedianMs: +median(lat).toFixed(2), searchMaxMs: +Math.max.apply(null, lat).toFixed(2), searchArMedianMs: +median(ar).toFixed(2), searchArMaxMs: +Math.max.apply(null, ar).toFixed(2),
     typingPerKeyMs: +median(typing).toFixed(2),
+    baseP50Ms: +pct(baseT, 0.5).toFixed(2), baseP95Ms: +pct(baseT, 0.95).toFixed(2), g2PlainP50Ms: +pct(g2Plain, 0.5).toFixed(2), g2PlainP95Ms: +pct(g2Plain, 0.95).toFixed(2),
+    g2StructP50Ms: +pct(g2Struct, 0.5).toFixed(2), g2StructP95Ms: +pct(g2Struct, 0.95).toFixed(2), g2PrepareMs: +richPrep.ms.toFixed(1),
+    g2RichP50Ms: +pct(g2Rich, 0.5).toFixed(2), g2RichP95Ms: +pct(g2Rich, 0.95).toFixed(2),
     wordIndexMs: +wordIdx.ms.toFixed(1), typoMedianMs: +median(typo).toFixed(2), typoMaxMs: +Math.max.apply(null, typo).toFixed(2), translitMedianMs: +median(tl).toFixed(2),
     translitMaxMs: +Math.max.apply(null, tl).toFixed(2), vocabWordIndexMs: +wi.ms.toFixed(1), vocabExactMedianMs: +median(vExact).toFixed(2),
     vocabTypoMedianMs: +median(vTypo).toFixed(2), vocabTypoMaxMs: +Math.max.apply(null, vTypo).toFixed(2), variantGroups: cat.variantGroups,

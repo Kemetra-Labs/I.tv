@@ -524,6 +524,8 @@
    *  - transliteration pass (opts.translit): the query's consonant skeleton inside the skeleton of a
    *    title written in the other script (Latin query -> Arabic titles and the reverse).
    * Each pass ranks below the one before it.
+   * opts.why (an object, optional): filled with id -> 'title' | 'typo' | 'translit', the pass that found each
+   * result (lane G2 explains results with it; nothing is computed when it is absent).
    */
   Catalog.prototype.search = function (q, opts) {
     opts = opts || {};
@@ -544,9 +546,19 @@
       if (key.indexOf(main) === 0) prefix.push(it); else other.push(it);
       if (prefix.length >= limit) break;
     }
-    var out = prefix.concat(other).slice(0, limit);
-    if (out.length < limit && opts.fuzzy !== false) out = out.concat(this._fuzzy(qw, kinds, hidden, limit - out.length, onlyIds));
-    if (out.length < limit && opts.translit) out = out.concat(this._translit(main, kinds, hidden, limit - out.length, out, onlyIds));
+    var out = prefix.concat(other).slice(0, limit), why = opts.why || null, k;
+    if (why) for (k = 0; k < out.length; k++) why[out[k].id] = 'title';
+    var more;
+    if (out.length < limit && opts.fuzzy !== false) {
+      more = this._fuzzy(qw, kinds, hidden, limit - out.length, onlyIds);
+      if (why) for (k = 0; k < more.length; k++) why[more[k].id] = 'typo';
+      out = out.concat(more);
+    }
+    if (out.length < limit && opts.translit) {
+      more = this._translit(main, kinds, hidden, limit - out.length, out, onlyIds);
+      if (why) for (k = 0; k < more.length; k++) why[more[k].id] = 'translit';
+      out = out.concat(more);
+    }
     return out;
   };
   function wordIn(key, alts) { return key.indexOf(alts[0]) >= 0 || (alts.length > 1 && key.indexOf(alts[1]) >= 0); }

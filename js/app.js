@@ -611,7 +611,9 @@
       if (app.catalog !== c) return;
       var top = app.top();
       if (top && top.name === 'player') { prepTimer = setTimeout(step, 10000); return; }
-      if (!c.prepareSearch(3000)) prepTimer = setTimeout(step, 60);
+      // Then the folded cast / director / description copies the Search screen's field matches read (lane G2): 800
+      // titles a slice (about 4 ms on a desktop CPU when every title carries cast and director).
+      if (!c.prepareSearch(3000) || (ITV.searchq && !ITV.searchq.prepare(c, 800))) prepTimer = setTimeout(step, 60);
     };
     prepTimer = setTimeout(step, 3000);
   }

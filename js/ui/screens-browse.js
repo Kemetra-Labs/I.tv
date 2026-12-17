@@ -1434,18 +1434,38 @@
     var rows = new UI.Rows(rowsEl, { lib: app.lib, haloState: haloState(app, el), onSelect: function (it) { app.openItem(it); } });
     var run = U.debounce(function (q) {
       // Typo tolerance is always on (ranked after exact matches); Arabic <-> Latin spelling is a setting.
-      var res = app.collapse(app.catalog.search(q, { limit: 300, hidden: app.hidden(), translit: !!app.lib.pref('searchTranslit') }));
+      // Lane G2 (js/core/searchq.js): the title search stays first and unchanged; a query with words it can read
+      // reliably (kind, genre, language, year, decade, "under 90 minutes") adds "Other matches", each with its reason.
+      var lib = app.lib, I = ITV.i18n, SQ = ITV.searchq;
+      var r = SQ.run(app.catalog, q, { limit: 300, hidden: app.hidden(), translit: !!lib.pref('searchTranslit'),
+        prefer: function (g) { return lib.versionFor(g); }, maxYear: new Date().getFullYear() + 1 });
+      var res = r.items.slice(0, r.titleCount), more = r.items.slice(r.titleCount);
+      var why = function (map) { return function (it) { return SQ.whyText(map[it.id], I); }; };
+      var said = r.understood.length ? SQ.understood(r.understood, I) : '';
       var onTv = onTvItems(app, q);
       var live = [], mov = [], ser = [];
       res.forEach(function (it) { (it.kind === 'live' ? live : it.kind === 'movie' ? mov : ser).push(it); });
-      rows.setRows([
+      var list = [
         { id: 'l', title: t('nav.live'), type: 'wide', items: live, sub: function (it) { return app.subtitleFor(it); } },
         { id: 'm', title: t('nav.movies'), type: 'poster', items: mov },
         { id: 's', title: t('nav.series'), type: 'poster', items: ser },
-        { id: 'tv', title: t('search.onTv'), type: 'wide', items: onTv, sub: onTvSub,
-          onSelect: function (it) { ITV.programmeCard(app, it._ch, it._prog, { context: app.visibleLive(), onChange: function () { rows.refreshCards(); } }); } }
-      ]);
-      msg.textContent = !q ? t('search.hint') : res.length || onTv.length ? '' : t('search.none', { q: q });
+        { id: 'x', title: said ? t('search.moreFor', { c: said }) : t('search.more'), type: 'poster', items: more, sub: why(r.why) }
+      ];
+      r.relax.forEach(function (x, i) {
+        list.push({ id: 'r' + i, title: t('search.without', { c: SQ.conLabel(x.drop, I) }), type: 'poster', items: x.items, sub: why(x.why) });
+      });
+      list.push({ id: 'tv', title: t('search.onTv'), type: 'wide', items: onTv, sub: onTvSub,
+        onSelect: function (it) { ITV.programmeCard(app, it._ch, it._prog, { context: app.visibleLive(), onChange: function () { rows.refreshCards(); } }); } });
+      rows.setRows(list);
+      var notes = [];
+      if (r.unknownLen) notes.push(t('search.unknownLen', { c: I.plural('common.items', r.unknownLen) }));
+      r.genreMissing.forEach(function (g) { notes.push(t('search.genreMissing', { c: g })); });
+      var head;
+      if (!q) head = t('search.hint');
+      else if (r.items.length || onTv.length) head = said ? t('search.understood', { c: said }) : '';
+      else if (said) head = t('search.noneAll', { c: said }) + (r.relax.length ? ' ' + t('search.tryWithout') : '');
+      else head = t('search.none', { q: q });
+      msg.textContent = q ? [head].concat(notes).filter(Boolean).join(' ') : head;
       D.dirAuto(msg, msg.textContent);
     }, 300);
     // EXPERIMENTAL voice search (Settings > Experimental, off by default): the Voice key exists only
