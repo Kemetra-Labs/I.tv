@@ -63,7 +63,9 @@
 
   /*
    * lookup({kind: 'movie'|'series', title, year}, cb(err, data|null), opts)
-   * data: {id, title, poster, backdrop, plot, year, genre, rating, cast, collection: {id, name}|null, similar: [ids]}
+   * data: {id, title, poster, backdrop, plot, year, genre, rating, voteCount, cast, collection: {id, name}|null, similar: [ids]}
+   * rating is 0 unless vote_count >= 5 (a thin average is not printed); voteCount rides along so
+   * callers that rank by it (the honest Top 10, js/core/top10.js) can check the count themselves.
    * err.code: 'auth' | 'rate' | 'network' | 'http' | 'dropped' | 'bad' | 'skipped'
    * opts.cacheOnly: answer from the cache only, never send a request and never write the cache (a private
    * session); a title not in the cache answers 'skipped'.
@@ -217,6 +219,7 @@
         year: yearOf(tv ? (d.first_air_date || match.first_air_date) : (d.release_date || match.release_date)),
         genre: genres,
         rating: d.vote_count >= 5 && d.vote_average > 0 ? Math.round(d.vote_average * 10) / 10 : 0,
+        voteCount: typeof d.vote_count === 'number' && d.vote_count > 0 ? Math.floor(d.vote_count) : 0,
         cast: cast,
         collection: col,
         similar: similar

@@ -611,6 +611,35 @@
     var sug = ITV.recommend.suggest(C, L, { limit: 20, hideAdult: L.pref('hideAdult') || app.isKids(), hidden: app.hidden() });
     rows.push({ id: 'suggest', title: t('row.suggest'), type: 'poster', items: app.collapse(unblocked(app, sug.map(function (s) { return s.item; }))),
       heroNote: function (it) { for (var i = 0; i < sug.length; i++) if (sug[i].item === it) return t('row.because', { g: sug[i].reason }); return null; } });
+    // Top 10, honestly (creative-motion council idea 7; js/core/top10.js): huge rank numerals
+    // and posters, ranked by one named source -- TMDB when ten candidates verified there, else
+    // the provider's own rating, labelled either way. app.top10() answers null on weak
+    // coverage (fewer than ten rated, dated, poster-carrying titles), and the row is absent:
+    // no invented stars. The card is the usual poster card, shifted to make room for the
+    // numeral at the reading start; the star badge sits on the art, clear of the quality tag.
+    if (!L.isHomeRowHidden('top10')) {
+      var t10 = app.top10();
+      if (t10 && t10.entries.length) {
+        var rankOf = {};
+        t10.entries.forEach(function (e, i) { rankOf[e.item.id] = { n: i + 1, rating: e.rating }; });
+        rows.push({ id: 'top10', type: 'top10', exact: true,
+          title: t(t10.source === 'tmdb' ? 'row.top10Tmdb' : 'row.top10Provider'),
+          items: t10.entries.map(function (e) { return e.item; }),
+          heroNote: function (it) {
+            var r = rankOf[it.id];
+            return r ? t('top10.hero', { n: r.n, r: r.rating, src: t(t10.source === 'tmdb' ? 'top10.srcTmdb' : 'top10.srcProvider') }) : null;
+          },
+          render: function (it, c, priority) {
+            var card = D.card(it, { lib: app.lib, priority: priority });
+            card.className += ' card-top10';
+            var rank = D.h('div', 'top10-rank', String(c + 1));
+            rank.setAttribute('aria-hidden', 'true'); // the position is already aria-posinset
+            card.insertBefore(rank, card.firstChild);
+            card.appendChild(D.h('div', 'top10-rating', '\u2605 ' + rankOf[it.id].rating));
+            return card;
+          } });
+      }
+    }
     rows.push({ id: 'newMovies', title: t('row.recentMovies'), type: 'poster', items: shown(app, C.recentlyAdded('movie', 30)) });
     rows.push({ id: 'newSeries', title: t('row.recentSeries'), type: 'poster', items: shown(app, C.recentlyAdded('series', 30)) });
     rows.push({ id: 'watchlist', title: t('row.watchlist'), type: 'poster', exact: true, items: unblocked(app, byIds(app, L.watchlistIds())) });

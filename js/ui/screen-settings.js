@@ -231,7 +231,9 @@
       // Round 9 rows go last, so the existing rows keep their places.
       ['upNext', 'row.upNext'], ['chNow', 'row.channelsNow'], ['because', 'set.homeBecause'], ['unfinished', 'row.unfinished'], ['genres', 'row.genres'],
       // Round 6
-      ['sportsLive', 'row.sportsLive']];
+      ['sportsLive', 'row.sportsLive'],
+      // Creative-motion council idea 7
+      ['top10', 'row.top10']];
 
     function newPin() { app.newPin(function () { refill(); }); }
     function pinMenu() {
