@@ -84,6 +84,7 @@ js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EP
            playctl   (player controls PR) FF/RW skip ramp, Go to time fields and checks, previous/next episode
            focusview (focus stays visible) which slice of an overflowing button row / column is drawn (pure logic)
            cinema    (cinema mode) Red-key eligibility, OSD timings and the class token (pure logic)
+           ticket    (tonight's ticket) detail-page commitment rows: finish clock, remaining, estimate honesty (pure logic)
            autoq     (auto quality) step-down / climb-back decisions over known-quality copies (pure logic)
            homebg    (live Home background) adopt / start / hand-over / stop decisions over the one engine
            homeart   (Home artwork background) which picture, settle-then-load timing, live suspension
@@ -1077,6 +1078,39 @@ modern screen is the target; webOS 3 / Chromium 38 stays the floor).
 
 Each round's notes as written at the time, kept for reference. Status words and counts below describe that moment;
 the tables above are current. Lines made stale by later rounds carry a "(Later: …)" note.
+
+## Tonight's ticket (2026-12-16, creative council idea 5)
+
+A cinema ticket stub on the detail page answers the commitment questions before Play: finish time
+(local wall clock, starting now), remaining minutes for a film or remaining episodes with an
+approximate span for a series, quality and language, and the resume point. Pure formatter in
+`js/core/ticket.js` (Node tests), wiring in `js/ui/screen-detail.js`, styling in `css/app.css`.
+Nothing here has run on a TV.
+
+- **Data, all already on the TV, zero network for the ticket:** provider duration (`duration_secs`
+  from VOD / episode info), local progress (its played duration beats the provider's) and watched
+  flags, quality and language tags parsed from the provider title. When details or episodes arrive
+  through the normal load, the stub fills in; before that it simply does not show.
+- **Honesty:** a row with no source is omitted and a version-only stub never shows; a series with no
+  episode durations shows the episode count only. Estimates are marked about / نحو: missing episode
+  durations from the median known episode of the same series, multi-episode totals (back-to-back, no
+  breaks) and half-hour rounding. Finish time rounds up to the minute, remaining minutes round up,
+  and a finish on another calendar day says tomorrow / in N days (local dates, DST-safe). The clock
+  follows the `clock24` preference. The stub re-renders every 30 s while the page is open so the
+  finish time never goes stale, and stops on leave.
+- **Look and keys:** vertical stub on the end side, dashed perforation and notches on its
+  reading-start edge (mirrored in Arabic), 52 px finish time, declared palette / type scale / radius
+  only. Static (no entrance motion; Reduce motion only stops the cinema dimming fade), never
+  focusable, no key changes. The info column narrows while it shows and a series buttons row ends
+  before it. Cinema mode dims it with the meta; High contrast is a black stub with white text and
+  perforation; Large text grows every reading size.
+- **Tests:** `test/ticket.test.js` (15 tests: the council example in Arabic, 12-hour edges, rounding,
+  missing / invalid data, played-vs-provider duration, midnight and multi-day finishes, series
+  remaining / median estimate / count-only / all-watched, Arabic plurals for minutes, episodes,
+  hours, halves and days, version text, wiring incl. no-network and timer, CSS mirroring / cinema /
+  contrast / large text / no motion); counted keys added to `test/arabic-daily.test.js`. Full suite
+  57 test files passed. IMPLEMENTED AND VERIFIED (unit); the stub's look, title narrowing and
+  buttons windowing on a real panel are DEVICE VALIDATION REQUIRED (TEST-MATRIX TT-1).
 
 ## Validation results (2026-12-14)
 
