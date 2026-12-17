@@ -517,6 +517,26 @@
   };
 
   /*
+   * Cast and crew discovery (lane E1, js/core/people.js). personCredits asks TMDB for one person's
+   * filmography (the viewer's own key; a private session reads saved answers only, like enrich()).
+   * personTitles answers from the viewer's catalog only, through the same gate Home uses plus the
+   * showcase rule of the Top 10 (adult-named categories are refused even with Hide adult off).
+   */
+  app.personCredits = function (pid, done) {
+    var cl = tmdbClient();
+    if (!cl) return done({ code: 'off' });
+    cl.person(pid, done, { cacheOnly: app.isPrivate() });
+  };
+  app.personTitles = function (person) {
+    if (!ITV.people || !app.catalog) return { movies: [], series: [], why: {}, extra: 0 };
+    var ok = app.recOk();
+    return ITV.people.titlesFor(app.catalog.kinds.movie.concat(app.catalog.kinds.series), person, {
+      ok: function (it) { return ok(it) && !ADULT_GROUP.test(it.group || ''); },
+      titleKey: function (it) { return ITV.catalog.titleKey(it).title; }
+    });
+  };
+
+  /*
    * The honest Top 10 (js/core/top10.js): Home asks, this answers from a cache and, when the
    * user brought a TMDB key, verifies at most POOL (30) provider-rated candidates in the
    * background -- never the catalog. The row shows at once by the provider's rating, labelled

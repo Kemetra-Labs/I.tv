@@ -578,6 +578,35 @@
     }, { help: 'similar', empty: function () { return t('similar.none'); } });
   };
 
+  /* ---------------- Cast and crew (lane E1) ---------------- */
+  // Opened from a title page's "Cast & crew": the titles of THIS catalog that involve one person
+  // (js/core/people.js). With a TMDB person id and the viewer's key, the person's filmography is asked
+  // once (one cached request) and matched to the catalog; credits the catalog does not hold are only
+  // counted, never shown as cards. Nothing here plays; a card opens the title page like any row.
+  ITV.screens.person = function (app) {
+    var note = '';
+    return rowsScreen(app, 'scr-person', function (a, params) {
+      var rows = [], name = params.name || '';
+      var fil = params._fil;
+      if (!fil) {
+        if (params.id && ITV.tmdb) {
+          params._fil = fil = { state: 'wait' };
+          app.personCredits(params.id, function (err, data) {
+            params._fil = { state: err || !data ? 'none' : 'ok', data: data || null, code: err ? err.code : '' };
+            app.refreshScreens();
+          });
+        } else params._fil = fil = { state: 'none', code: params.id ? 'off' : '' };
+      }
+      var r = a.personTitles({ name: name, id: params.id || 0, credits: fil.state === 'ok' && fil.data ? fil.data.credits : null });
+      var why = r.why;
+      var hero = function (it) { return why[it.id] === 'dir' ? t('person.dir', { n: name }) : t('person.cast', { n: name }); };
+      rows.push({ id: 'pMovies', title: t('person.movies', { n: name }), type: 'poster', items: unblocked(a, a.collapse(r.movies)), heroNote: hero });
+      rows.push({ id: 'pSeries', title: t('person.series', { n: name }), type: 'poster', items: unblocked(a, a.collapse(r.series)), heroNote: hero });
+      note = fil.state === 'wait' ? t('person.loading') : r.extra > 0 ? t('person.extra', { n: name, c: r.extra }) : fil.state === 'none' && fil.code === 'off' ? t('person.noKey') : '';
+      return rows;
+    }, { help: 'person', empty: function () { return t('person.none') + (note ? ' ' + note : ''); } });
+  };
+
   /* ---------------- Home ---------------- */
   // Round 6 order: what you are watching, then what we think you want, then what is on, then what is new,
   // then your own lists, then everything else.

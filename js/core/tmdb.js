@@ -18,6 +18,11 @@
  *    being opened, never the whole catalog.
  *  - 401 stops every request until the key changes; 429 pauses (Retry-After, else 60 s); a network
  *    failure answers 'network' and caches nothing. state(): 'ok' | 'auth' | 'rate' | 'offline'.
+ *  - Cast and crew (lane E1): the same details answer carries the credits, so the top cast and the
+ *    directors (the creators of a series) are kept with their TMDB person ids (data.people, no extra
+ *    request). person(id) asks for one person's filmography (one request, cached, rate limited, only
+ *    for a person the viewer opened) and keeps a bounded list of {kind, id, title, year, role}. The
+ *    app shows only what the viewer's own catalog holds; the rest is a count, never a card.
  * XHR only (fetch is missing on the oldest TV engines). Node tests inject a fake XHR.
  */
 (function (root) {
@@ -79,7 +84,10 @@
     var fresh = function (e) { return e && typeof e.ts === 'number' && self.now() - e.ts < (e.miss ? NEG_TTL : POS_TTL); };
     var get = this.cache ? function (k, f) { self.cache.get(k, f); } : function (k, f) { f(null, null); };
     get(key, function (e, entry) {
-      if (fresh(entry)) { self.stats.hits++; return cb(null, entry.miss ? null : entry.data); }
+      // An answer saved before the credits were kept has no `people`: it is asked again once (a private
+      // session, a refused key or a rate pause keeps serving the saved answer as it was).
+      var old = fresh(entry) && !entry.miss && entry.data && !entry.data.people;
+      if (fresh(entry) && !(old && !cacheOnly && self.state() === 'ok')) { self.stats.hits++; return cb(null, entry.miss ? null : entry.data); }
       if (cacheOnly) return cb(err('skipped'));
       var s = self.state();
       if (s === 'auth' || s === 'rate') return cb(err(s));
@@ -196,6 +204,77 @@
     });
   };
 
+  // Top cast and directors with TMDB person ids, from the credits already in the details answer.
+  // Bounded (8 cast, 3 directors), names cut at 80 characters, ids must be plain positive integers.
+  function personRef(c, str) {
+    var name = c && str(c.name).slice(0, 80);
+    return name && typeof c.id === 'number' && c.id > 0 && c.id % 1 === 0 && c.id < 1e9 ? { id: c.id, name: name } : null;
+  }
+  function peopleOf(d, tv) {
+    var str = function (v) { return typeof v === 'string' ? v.trim() : ''; };
+    var cast = [], dir = [], seen = {}, i, r;
+    var list = function (v) { return Object.prototype.toString.call(v) === '[object Array]' ? v : []; };
+    var cr = d.credits || {};
+    var crew = list(cr.crew);
+    for (i = 0; i < crew.length && dir.length < 3; i++) {
+      if (crew[i] && crew[i].job === 'Director' && (r = personRef(crew[i], str)) && !seen[r.id]) { seen[r.id] = 1; dir.push(r); }
+    }
+    if (tv) {
+      var by = list(d.created_by);
+      for (i = 0; i < by.length && dir.length < 3; i++) if ((r = personRef(by[i], str)) && !seen[r.id]) { seen[r.id] = 1; dir.push(r); }
+    }
+    var cl = list(cr.cast);
+    for (i = 0; i < cl.length && cast.length < 8; i++) if ((r = personRef(cl[i], str)) && !seen[r.id]) { seen[r.id] = 1; cast.push(r); }
+    return { cast: cast, dir: dir };
+  }
+
+  /*
+   * person(id, cb(err, data|null), opts): one person's filmography. data = {id, name, credits: [{kind:
+   * 'movie'|'series', id, title, year, role: 'director'|'cast'}]}, at most CREDITS_MAX, most popular
+   * first, adult credits dropped. One request (details + combined_credits), cached like lookup.
+   */
+  var CREDITS_MAX = 150;
+  Client.prototype.person = function (id, cb, opts) {
+    var cacheOnly = !!(opts && opts.cacheOnly);
+    var self = this;
+    id = String(id || '');
+    if (!/^\d{1,9}$/.test(id) || id === '0') return cb(err('bad'));
+    var key = 'tmdb.p.' + U.hash(id + '|' + this.lang);
+    var fresh = function (e) { return e && typeof e.ts === 'number' && self.now() - e.ts < (e.miss ? NEG_TTL : POS_TTL); };
+    var get = this.cache ? function (k, f) { self.cache.get(k, f); } : function (k, f) { f(null, null); };
+    get(key, function (e, entry) {
+      if (fresh(entry)) { self.stats.hits++; return cb(null, entry.miss ? null : entry.data); }
+      if (cacheOnly) return cb(err('skipped'));
+      var s = self.state();
+      if (s === 'auth' || s === 'rate') return cb(err(s));
+      self.request('person/' + id + '?append_to_response=combined_credits&language=' + encodeURIComponent(self.lang), function (e2, d) {
+        if (e2) return cb(e2);
+        if (!d || typeof d !== 'object') { self.stats.misses++; self.put(key, { ts: self.now(), miss: true }); return cb(null, null); }
+        var data = { id: +id, name: typeof d.name === 'string' ? d.name.trim().slice(0, 80) : '', credits: creditsOf(d.combined_credits) };
+        self.put(key, { ts: self.now(), data: data });
+        cb(null, data);
+      });
+    });
+  };
+  function creditsOf(cc) {
+    var out = [], byKey = {}, list = function (v) { return Object.prototype.toString.call(v) === '[object Array]' ? v : []; };
+    cc = cc || {};
+    function add(c, role) {
+      if (!c || c.adult === true || typeof c.id !== 'number' || c.id <= 0) return;
+      var kind = c.media_type === 'tv' ? 'series' : c.media_type === 'movie' ? 'movie' : '';
+      var title = typeof (c.title || c.name) === 'string' ? (c.title || c.name).trim().slice(0, 120) : '';
+      if (!kind || !title) return;
+      var k = kind + '|' + c.id, cur = byKey[k];
+      if (cur) { if (role === 'director') cur.role = 'director'; return; }
+      byKey[k] = { kind: kind, id: c.id, title: title, year: yearOf(kind === 'series' ? c.first_air_date : c.release_date), role: role, pop: +c.popularity || 0 };
+      out.push(byKey[k]);
+    }
+    list(cc.crew).forEach(function (c) { if (c && c.job === 'Director') add(c, 'director'); });
+    list(cc.cast).forEach(function (c) { add(c, 'cast'); });
+    out.sort(function (a, b) { return (b.pop - a.pop) || (b.year - a.year) || (a.id - b.id); });
+    return out.slice(0, CREDITS_MAX).map(function (c) { return { kind: c.kind, id: c.id, title: c.title, year: c.year, role: c.role }; });
+  }
+
   Client.prototype.details = function (q, match, cb) {
     var tv = q.kind === 'series';
     var path = (tv ? 'tv/' : 'movie/') + match.id + '?append_to_response=credits,similar&language=' + encodeURIComponent(this.lang);
@@ -206,6 +285,7 @@
       var img = function (p, size) { p = str(p); return /^\/[\w\-.]+$/.test(p) ? IMG + size + p : ''; };
       var genres = (d.genres || []).map(function (g) { return g && str(g.name); }).filter(Boolean).join(', ');
       var cast = ((d.credits && d.credits.cast) || []).slice(0, 6).map(function (c) { return c && str(c.name); }).filter(Boolean).join(', ');
+      var people = peopleOf(d, tv);
       var col = d.belongs_to_collection && typeof d.belongs_to_collection.id === 'number' ? { id: d.belongs_to_collection.id, name: str(d.belongs_to_collection.name) } : null;
       var similar = ((d.similar && d.similar.results) || []).slice(0, 10).map(function (r) { return r && r.id; }).filter(function (x) { return typeof x === 'number'; });
       cb(null, {
@@ -221,6 +301,8 @@
         rating: d.vote_count >= 5 && d.vote_average > 0 ? Math.round(d.vote_average * 10) / 10 : 0,
         voteCount: typeof d.vote_count === 'number' && d.vote_count > 0 ? Math.floor(d.vote_count) : 0,
         cast: cast,
+        director: people.dir.map(function (p) { return p.name; }).join(', '),
+        people: people,
         collection: col,
         similar: similar
       });
@@ -287,7 +369,7 @@
   };
 
   // Fill only what the provider left empty. Returns the names of the fields that were filled.
-  var FILL = [['poster', 'logo'], ['backdrop', 'backdrop'], ['year', 'year'], ['genre', 'genre'], ['rating', 'rating'], ['cast', 'cast']];
+  var FILL = [['poster', 'logo'], ['backdrop', 'backdrop'], ['year', 'year'], ['genre', 'genre'], ['rating', 'rating'], ['cast', 'cast'], ['director', 'director']];
   function fill(item, data) {
     var out = [];
     if (!item || !data) return out;
@@ -307,6 +389,8 @@
     // Stored for later features ("More like this", collections): not shown yet.
     if (data.collection && !item.tmdbCollection) item.tmdbCollection = data.collection;
     if (data.similar && data.similar.length && !item.tmdbSimilar) item.tmdbSimilar = data.similar;
+    // Cast and directors with their TMDB person ids (js/core/people.js): the way to a person's page.
+    if (data.people && !item.tmdbPeople && (data.people.cast.length || data.people.dir.length)) { item.tmdbPeople = data.people; out.push('tmdbPeople'); }
     if (!item.tmdb && data.id) item.tmdbId = data.id;
     return out;
   }
@@ -315,7 +399,7 @@
   var api = { Client: Client, keyType: keyType, fill: fill, cacheKey: cacheKey, hasArabic: hasArabic, arabicLabel: arabicLabel, plotFor: plotFor,
     secondaryTitle: secondaryTitle, genreFor: genreFor, applySeason: applySeason,
     ATTRIBUTION: ATTRIBUTION, MIN_GAP: MIN_GAP, QUEUE_MAX: QUEUE_MAX,
-    POS_TTL: POS_TTL, NEG_TTL: NEG_TTL, API: API };
+    CREDITS_MAX: CREDITS_MAX, POS_TTL: POS_TTL, NEG_TTL: NEG_TTL, API: API };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.tmdb = api; }
 })(this);
