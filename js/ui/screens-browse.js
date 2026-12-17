@@ -958,11 +958,27 @@
     return rows;
   }
 
+  // Lane I1: the door to "My teams & programmes" (js/ui/screen-sportsguide.js, loaded on first use). One chip, always present
+  // on the Sports screen, so the feature is found where the Sports Center is; it says how many names are followed.
+  function myTeamsRow(app) {
+    var n = ITV.sportsguide ? ITV.sportsguide.count(app.lib.sgData()) : 0;
+    return { id: 'sp-mine', title: t('spg.title'), type: 'chip', items: [{ id: 'sg:open', kind: 'genre', title: t('spg.title'), _n: n }],
+      render: function (it) {
+        var c = D.h('div', 'card card-chip');
+        c.appendChild(D.dirAuto(D.h('div', 'chip-name', it.title), it.title));
+        c.appendChild(D.dirAuto(D.h('div', 'chip-kind', it._n ? ITV.i18n.plural('spg.count', it._n) : t('spg.chipEmpty')), ''));
+        return c;
+      },
+      heroNote: function () { return t('spg.entryNote'); },
+      onSelect: function () { app.go('sportsguide'); } };
+  }
+
   /* ---------------- Sports / Kids collections ---------------- */
   ITV.screens.collection = function (app) {
     var scr = rowsScreen(app, 'scr-collection', function (a, params) {
       var topic = params.topic, items = visible(app, app.catalog.topics[topic] || []);
       var rows = topic === 'sports' ? sportsRows(app, params, function () { scr.build(true); }) : [], groups = {}, order = [];
+      if (topic === 'sports') rows.push(myTeamsRow(app)); // lane I1: after the Sports Center rows, before the provider's categories
       items.forEach(function (it) {
         var key = it.kind + '|' + it.group;
         if (!groups[key]) { groups[key] = []; order.push(key); }

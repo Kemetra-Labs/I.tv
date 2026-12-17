@@ -53,7 +53,7 @@ test('INFO modes: the panel only where INFO was unhandled', function () {
   assert.strictEqual(KH.infoMode('player'), 'player');
   ['home', 'mylist', 'collection', 'similar', 'movies', 'series', 'search', 'detail',
     'settings', 'health', 'transfer', 'profiles', 'profileEdit', 'welcome', 'source',
-    'calibration', 'insights', 'rail'].forEach(function (name) {
+    'calibration', 'insights', 'sportsguide', 'rail'].forEach(function (name) {
     assert.strictEqual(KH.infoMode(name), 'panel', name);
   });
   assert.strictEqual(KH.infoMode('nope'), '');
