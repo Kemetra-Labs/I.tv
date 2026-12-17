@@ -10,6 +10,7 @@
   var CS = isNode ? require('./chanstats.js') : root.ITV.chanstats;
   var SL = isNode ? require('./streamlearn.js') : root.ITV.streamlearn;
   var EM = isNode ? require('./epgmap.js') : root.ITV.epgmap;
+  var ID = isNode ? require('./identity.js') : root.ITV.identity;
 
   var FLUSH_MS = 10000;
   var MIN_RESUME_SEC = 15;       // below this we start from the beginning
@@ -146,6 +147,9 @@
       // Lane C3. The viewer's own live channel -> guide channel matches (js/core/epgmap.js). Old data has no key: starts empty.
       epgmap: EM.clean(store.get(this.ns + 'epgmap', null)),
       recs: plainMap(store.get(this.ns + 'recs', {})),
+      // Lane G1. What each saved id was (provider metadata only), so a saved entry can follow a title whose id changed
+      // (js/core/identity.js). Old saved data has no key: starts empty and fills at the next whole refresh.
+      ident: ID.clean(store.get(this.ns + 'ident', null)),
       // Round 7. The viewer's own channel groups ([{id, name, ids, ts}], same shape and limits as collections).
       chgroups: cleanCollections(store.get(this.ns + 'chgroups', [])),
       prefs: U.extend({}, DEFAULT_PREFS, store.get(this.ns + 'prefs', {}))
@@ -191,6 +195,35 @@
   Library.prototype.favoriteIds = function () { return idsByTime(this.data.favorites); };
   Library.prototype.watchlistIds = function () { return idsByTime(this.data.watchlist); };
 
+  /* ---------- content identity (lane G1) ---------- */
+  // Remember what an item is the first time it is saved (favorite, My List, progress, watched). Cheap after that: an
+  // item already recorded returns at once. Written with the next batched flush.
+  Library.prototype.noteIdentity = function (item) {
+    var changed = ID.note(this.data.ident, item, Date.now());
+    // An episode is only re-linkable through its series: record that too (the app sets resolveSeries).
+    if (item && item.kind === 'episode' && item.seriesId && this.resolveSeries) {
+      var sr = this.resolveSeries(item.seriesId);
+      if (sr && ID.note(this.data.ident, sr, Date.now())) changed = true;
+    }
+    if (changed) this.touch('ident');
+  };
+  // After a whole network refresh: record evidence for what is saved, and move saved entries whose id changed to the
+  // title that provably is the same one (ID.reconcile). opts: fresh, present, allowed. Returns the summary.
+  Library.prototype.reconcileIdentity = function (cat, opts) {
+    var r = ID.reconcile(this.data, cat, opts, Date.now());
+    return this.afterIdentity(r);
+  };
+  // A series' episode list was just loaded from the provider: re-link its saved episode entries.
+  Library.prototype.relinkEpisodes = function (series, episodes) {
+    var p = ID.planEpisodes(this.data, series, episodes), changed = ID.apply(this.data, p.moves);
+    return this.afterIdentity({ changed: changed, stats: p.stats, backfilled: 0, episodes: p.stats.moved });
+  };
+  Library.prototype.afterIdentity = function (r) {
+    for (var i = 0; i < r.changed.length; i++) this.dirty[r.changed[i]] = true;
+    if (r.changed.length) { this.rev++; this.flush(); }
+    return r;
+  };
+
   /* ---------- hidden categories ---------- */
   Library.prototype.isHidden = function (kind, group) { return !!this.data.hidden[kind + '|' + group]; };
   Library.prototype.toggleHidden = function (kind, group) {
@@ -219,6 +252,7 @@
       season: item.season || 0, episode: item.episode || 0
     };
     pruneProgress(this.data.progress);
+    this.noteIdentity(item);
     this.touch('progress', immediate);
   };
 
@@ -273,7 +307,7 @@
 
   Library.prototype.markWatched = function (item, watched) {
     var id = typeof item === 'string' ? item : item.id;
-    if (watched) { this.data.watched[id] = stamp(); delete this.data.progress[id]; }
+    if (watched) { this.data.watched[id] = stamp(); delete this.data.progress[id]; if (typeof item !== 'string') this.noteIdentity(item); }
     else delete this.data.watched[id];
     this.touch('watched', true); this.touch('progress', true);
   };
@@ -446,7 +480,7 @@
   /* ---------- profiles ---------- */
   // [{id, name, kids}] for the whole TV; each profile keeps its own library under 'p.<id>.'.
   var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum',
-    'collections', 'versions', 'chstats', 'sstats', 'epgmap', 'recs', 'chgroups'];
+    'collections', 'versions', 'chstats', 'sstats', 'epgmap', 'recs', 'chgroups', 'ident'];
   var profiles = {
     MAX: PROFILES_MAX,
     list: function (store) {

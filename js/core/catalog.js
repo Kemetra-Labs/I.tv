@@ -103,6 +103,14 @@
     return { it: it, title: tk, tmdb: it.tmdb ? 'tmdb|' + it.tmdb : '' };
   }
   function yearOf(it) { return (it && (it._y || it.year)) || 0; }
+  // The evidence grouping uses, for the identity layer (js/core/identity.js): the title key ('kind' not included: the
+  // caller knows it) and the provider TMDB key. '' when the title does not carry enough (a base and a year).
+  function titleKey(it) {
+    if (!it || (it.kind !== 'movie' && it.kind !== 'series')) return { title: '', tmdb: '', q: 0, lang: '' };
+    if (it._n == null) it._n = U.normalize(it.title); // a title key of 1 means "the normalized title as is"
+    var m = titleMeta(it, new Date().getFullYear() + 1);
+    return { title: m.title, tmdb: it.tmdb ? String(it.tmdb) : '', q: it._q || 0, lang: it._lang ? it._lang.join(',') : '' };
+  }
 
   /*
    * Quality versions: titles are grouped only with sufficient evidence, never on the title alone:
@@ -846,7 +854,7 @@
     });
   }
 
-  var api = { Catalog: Catalog, BuildJob: BuildJob, isHidden: isHidden, fromM3u: fromM3u, topicsOf: topicsOf, sort: sort, serialize: serialize,
+  var api = { Catalog: Catalog, BuildJob: BuildJob, isHidden: isHidden, fromM3u: fromM3u, titleKey: titleKey, topicsOf: topicsOf, sort: sort, serialize: serialize,
     facets: facets, filter: filter, yearOf: yearOf, genresOf: genresOf, durationOf: durationOf, durationBucket: durationBucket, isFresh: isFresh,
     cycleLens: cycleLens, popLens: popLens, LENS_KEYS: LENS_KEYS.slice(), RATING_MIN: RATING_MIN, FRESH_MS: FRESH_MS, FACET_MIN: FACET_MIN, FACET_SHARE: FACET_SHARE, TOPICS: TOPICS.map(function (t) { return t[0]; }) };
   if (isNode) module.exports = api;

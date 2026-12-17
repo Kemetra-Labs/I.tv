@@ -216,7 +216,9 @@
   // list lands, and again when the movie list lands: the app shows channels, then movies, while
   // the series list is still downloading. The final list arrives through done().
   function loadCatalog(src, getJson, done, progress, partial) {
-    var result = { items: [], info: null, unsupported: [] };
+    // failed: kinds whose list request errored; degraded: kinds whose list arrived but whose category request failed (every
+    // title would then read "Uncategorized", hiding the provider's adult category names). unsupported keeps its old meaning.
+    var result = { items: [], info: null, unsupported: [], failed: [], degraded: [] };
     getJson(apiUrl(src), function (err, json) {
       if (err) return done(err);
       var auth = normalizeAuth(json);
@@ -239,8 +241,9 @@
               var rows = arr(list), out = [];
               for (var r = 0; r < rows.length; r++) { var it = st[3](src, rows[r], map, r); if (it) out.push(it); }
               for (var k = 0; k < out.length; k++) result.items.push(out[k]);
+              if (e1) result.degraded.push(st[0]);
               if (idx < 2 && partial) partial(result.items.slice(), st[0]);
-            } else result.unsupported.push(st[0]);
+            } else { result.unsupported.push(st[0]); if (e2) result.failed.push(st[0]); }
             idx++;
             next();
           });
