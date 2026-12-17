@@ -28,7 +28,7 @@ Also 2026-12-17: context-aware viewing preferences (lane H1). The viewer can rem
 
 Also 2026-12-17: playback seek ergonomics and recovery (lane H2). Audit first (docs/EVOLUTION.md H2 lists what already existed and what was fixed); the ledger section below has the details. Real defects fixed: a held skip key showed "+0 s", a forward skip near the end jumped backwards, the engine accepted NaN / out-of-range / not-loaded seeks, a skip pending across a source switch or an error fired on the next load, the last progress was lost when the TV was waiting for the network or after a failure and when the app exited, switched profile or slept out (flush before stop), and error messages could not name an ended subscription or an unknown class. New pure `js/core/playerr.js` and two messages (EN + AR). IMPLEMENTED AND VERIFIED (unit, `test/playback-h2.test.js`, `test/playerr.test.js`); native behaviour DEVICE VALIDATION REQUIRED (TEST-MATRIX PB-1). Known limits: a skip or Go to time requested while the stream is still loading, retrying or offline is dropped (a pending skip is also dropped by an automatic quality step); an error on a play with an ended account report shows the ended-subscription message instead of the attempts cap. Intro / recap / credits skip stays NOT SUPPORTED / DEFERRED.
 
-Also 2026-12-17: My Entertainment Insights (lane E2). An optional, off-by-default, per-profile view of the viewing this TV really observed: minutes this week against the 7 days before, per-day minutes, favorite genres, most watched channels and titles, and films / episodes finished (Settings > Personal > My Entertainment Insights, the last row, shown even when off). Collected only from the engine's own playback ticks (never pause, buffering, previews, the Home background, private sessions, hidden or adult content), kept as a bounded local daily-bucket sidecar for 60 days, labelled with when counting began, never exported, transferred, shared or shown anywhere else. IMPLEMENTED AND VERIFIED (unit); DEVICE VALIDATION REQUIRED (INS-1). See the section "My Entertainment Insights" below.
+Also 2026-12-17: My Entertainment Insights (lane E2). An optional, off-by-default, per-profile view of the viewing this TV really observed: minutes in the last 7 days, and the last 7 complete days against the 7 before, per-day minutes, favorite genres, most watched channels and titles, and films / episodes finished (Settings > Personal > My Entertainment Insights, the last row, shown even when off). Collected only from the engine's own playback ticks (never pause, buffering, previews, the Home background, private sessions, hidden or adult content), kept as a bounded local daily-bucket sidecar for 60 days, labelled with when counting began, never exported, transferred, shared or shown anywhere else. IMPLEMENTED AND VERIFIED (unit); DEVICE VALIDATION REQUIRED (INS-1). See the section "My Entertainment Insights" below.
 
 Also 2026-12-17: quality lab, fault injection and fuzzing (lane L1). `test/fuzz-l1.test.js` (29 Node tests, about 2 s, seeded and bounded, no random CI run) feeds hostile input to M3U, XMLTV, the Xtream normalizers and `loadCatalog` (scripted faulty provider), title parsing and `titleKey`, transfer codes, the companion wire protocol (JS side) and Library load, and checks: no throw, a time budget per input, no prototype pollution, no login in redacted text, typed and finite output. Defects it found and the smallest fixes (valid input behaves as before): XMLTV quadratic scan on an opening tag without its closing tag (bounded tag length: an opening tag longer than 1024 characters is dropped, which no real guide produces; scan stops at the last closing tag); XMLTV ids that are Object.prototype member names (skipped; guide lookups use own-property checks); a negative-length programme (default length); Xtream hostile JSON (`hasOwnProperty` / `toString` keys, null EPG rows, reserved category ids, unbounded status error code); `Health.sanitizeDeep` and `U.extend` `__proto__` keys; quadratic `titles.parse` on huge titles (over 600 characters is left as written; the titles cache version is unchanged, so already-cached parses stay until the next refresh); Library load of wrong-typed or bad saved data (each container keeps its valid entries, wrong-typed settings fall back to their default) and a refused (quota) write now stays dirty for the next flush; `Catalog.get` of Object.prototype member names; an empty M3U channel name; and a wall-clock time bomb in `test/epgmap.test.js`. Full list and the open items (a half-written `pinHash` reads as no PIN; `info.status` unbounded) in [docs/EVOLUTION.md](EVOLUTION.md) (L row). No defect found in transfer codes, the companion wire protocol or redaction. IMPLEMENTED AND VERIFIED (unit); no device behaviour changed.
 
@@ -182,7 +182,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Player (H1) | Remembered audio language, subtitle language / Off and aspect per series and per live channel; Reset to profile defaults | IMPLEMENTED AND VERIFIED (unit, real player screen with a stubbed engine); native track behaviour on AVPlay / HTML5 DEVICE VALIDATION REQUIRED | test/trackprefs.test.js; TEST-MATRIX TP-1 |
 | Player (H2) | Seek and skip polish, Go to time, error classification with evidence, progress and resume robustness | IMPLEMENTED AND VERIFIED (unit, real engine and player screen on a fake clock); native AVPlay / HTML5 seek and error reporting DEVICE VALIDATION REQUIRED | test/playback-h2.test.js, test/playerr.test.js; TEST-MATRIX PB-1 |
 | Library (H2) | Intro / recap / credits skip | STILL NOT SUPPORTED / DEFERRED (no guessed offsets, no fingerprinting) | docs/EVOLUTION.md H2 |
-| Personal (E2) | My Entertainment Insights: observed viewing minutes (this week vs the 7 days before, per day), favorite genres, most watched channels and titles, finished films / episodes; opt-in, per profile, Delete and off controls, 60-day retention, coverage-labelled | IMPLEMENTED AND VERIFIED (unit, real screen on a fake DOM and clock); counting accuracy on AVPlay / HTML5 and live time events DEVICE VALIDATION REQUIRED | test/insights.test.js, test/insights-screen.test.js, TEST-MATRIX INS-1 |
+| Personal (E2) | My Entertainment Insights: observed viewing minutes (last 7 days, and the 7 complete days to yesterday vs the 7 before, per day), favorite genres, most watched channels and titles, finished films / episodes; opt-in, per profile, Delete and off controls, 60-day retention, coverage-labelled | IMPLEMENTED AND VERIFIED (unit, real screen on a fake DOM and clock); counting accuracy on AVPlay / HTML5 and live time events DEVICE VALIDATION REQUIRED | test/insights.test.js, test/insights-screen.test.js, TEST-MATRIX INS-1 |
 | Personal (R9) | Because you watched, More like this, recommended genres, Unfinished series, Up next | IMPLEMENTED AND VERIFIED (unit, desktop); Xtream lazy episode lists Node only | recommend-r9, r9.js |
 | Home | Honest Top 10 (council idea 7): huge outlined rank numerals + posters after Suggested for You, ranked by ONE named source. Candidates are cleaned provider ratings only (finite, in (0,10], known year, poster; one per version group and per provider TMDB id; adult-flagged, adult-named, hidden, Kids-blocked and unavailable titles never enter). With the user's TMDB key at most 30 candidates verify in the background (4 lookups in flight, cached answers free, private session cache-only); ten or more with vote_count >= 5 re-rank the row by TMDB alone and relabel it, otherwise the provider row stands unmixed and labelled provider. Fewer than ten eligible titles (M3U, a provider without ratings): no row, no invented stars. Hideable in Settings > Home rows like every row; the 200 px numeral is the one declared display exception in the css header | IMPLEMENTED AND VERIFIED (unit); look, numeral legibility and TMDB re-rank on a TV DEVICE VALIDATION REQUIRED | test/top10.test.js; TEST-MATRIX T10-1 |
 | Personal (R9) | Channel time by time of day, "Your channels now", Most watched | IMPLEMENTED AND VERIFIED (unit, desktop) | chanstats.test.js, r9.js |
@@ -2188,7 +2188,8 @@ catalog items). So the feature needed the smallest new local aggregate; it does 
   takes it along): `{v, on, since, off, gaps, d: {YYYYMMDD: {l, m, e (seconds), g (genre text), c (channel hash), t (title hash), a}}}`.
   Day keys come from the local calendar y/m/d, never from dividing milliseconds by a day (a 23 or 25 hour day is one day, tested
   in a DST zone); day arithmetic uses UTC midnights of those y/m/d. Channels and titles are 64-bit hashes of the id (two
-  differently seeded FNV-1a), never names or addresses; genres are the provider's own tag text, sanitized (no address or markup
+  differently seeded FNV-1a): hashed ids only, never names or addresses. A hash is obfuscation, not anonymity: anyone holding the same
+  catalog can recompute it, so the sidecar is as private as the TV itself and no more. Genres are the provider's own tag text, sanitized (no address or markup
   characters, no reserved names). Bounds: 60 days kept, at most 70 day entries whatever the clock does, 12 channel and 12 title
   counters and 10 genre counters per day (a full list keeps its real entries; a counter under a minute, i.e. zapping, is replaced;
   the day's kind totals always count), one kind cannot exceed 24 h in a day, a chunk is 1 to 3600 whole seconds. A saved object is
@@ -2207,10 +2208,19 @@ catalog items). So the feature needed the smallest new local aggregate; it does 
   programme and anything that is not a live channel, film or episode is not counted; a gate that throws means "do not count".
 - Coverage honesty: `since` (the day counting began), `off` (counting is off since), `gaps` (days it was off). The screen opens
   with "Counted since <date>. Earlier viewing is not included.", marks a day it did not count as "not counted" (never 0),
-  and a week-over-week comparison is made only when both 7-day windows were fully counted (otherwise "No comparison"). No number
+  and the up / down / same verdict compares the 7 COMPLETE days ending yesterday with the 7 complete days before them, only when both
+  were fully counted (otherwise "No comparison"); the headline "last 7 days (today so far included)" total is shown but never
+  compared, because today is not over. A day that reads "not counted" never carries minutes: totals, lists and the per-day rows
+  take only days when counting was on. When the list of off-periods (8) overflows, `since` moves past the dropped one (and its older
+  data goes), so those days stay "not counted" instead of turning into "0 minutes". Turning counting off while the TV clock is not
+  set is remembered (`offUnknown`): the next turn-on starts a fresh `since` and earlier days are not counted. A saved object with
+  counting on but no start date is repaired on load (start = earliest day with data, or counting is switched off). No number
   is derived from old resume positions.
 - Finished titles are labelled differently on purpose: they come from the `watched` timestamps inside the same 30 days, not
-  from observed time, so they have no `since` of their own and include titles marked by hand. They are split into films,
+  from observed time, and include titles marked by hand. Only stamps on days when counting was on are taken (never before `since`,
+  in an off-period or after it was turned off; the day is the local calendar day of the stamp, so the day counting began can include
+  a title marked earlier that same day); the block reads "Finished, last 30 days" only when all 30 were counted, otherwise
+  "Finished, counted days since <date>", and says so when no day of the window was counted. Nothing is back-filled. They are split into films,
   episodes and other (episodes are recognised only through the identity sidecar). A finished SERIES is not claimed (episode
   lists are not always known), only the episodes.
 - Screen (`js/ui/screen-insights.js`, lazy-loaded, EN + AR, INFO panel entry): the controls first (Count my viewing On / Off;
@@ -2242,7 +2252,8 @@ catalog items). So the feature needed the smallest new local aggregate; it does 
 ### Decisions taken where the brief was open
 
 - The on / off flag lives in the sidecar, not in the preferences: preferences travel through transfer codes and settings backups.
-- A "week" is the last 7 days including today so far, against the 7 before (no locale-dependent week start).
+- The headline "week" is the last 7 days including today so far (no locale-dependent week start); the comparison uses the 7 complete days
+  to yesterday against the 7 complete days before them, so a part-day is never set against a full one.
 - 60 days of retention (the brief allowed up to 90): twice the longest window shown, so a window is never cut short.
 - Clear history also deletes the insights (they are viewing history); counting stays as it was.
 - Genres are counted as labels: a title with several genres counts for each, a title with no genre tag is not listed, and the
@@ -2259,6 +2270,15 @@ catalog items). So the feature needed the smallest new local aggregate; it does 
   roughly 1 to 4 per second. A platform that fires none for a live stream would count none: INS-1 says to check. A platform that
   fires them less often than every 5 s would undercount.
 - Up to about 10 s of the last play can be lost when the app is killed without a stop or suspend event.
+- Rewinding live (time-shift) counts as live time: the position moves at real speed, so a viewer watching a few minutes behind live
+  is counted as watching the channel (it is not told apart from watching live).
+- Genre minutes cannot be re-gated at display time: only per-day genre totals are kept, so when a title is hidden afterwards its
+  minutes stay in the genre totals (a genre label is not a title; the title itself is no longer named).
+- Ids are stored as hashes: obfuscation, not anonymity (see above); "hashed ids only" is the claim, not "no ids".
+- A TV clock that jumps forward prunes history: retention is applied against the clock, so a jump of up to 60 days (or more) deletes
+  that much of the kept history at the next prune; nothing is reconstructed if the clock then returns.
+- Turning counting off with an unset clock cannot say when; the next turn-on starts a fresh `since` and drops the older days from the report
+  (they are removed, not hidden).
 - Time on something hidden after it was watched stays in the totals (it cannot be subtracted: no per-title seconds are kept beyond the
   day's bounded counters); its title is no longer named, and a genre label is a label, not a title, so it stays in the genre totals.
 - Top lists are bounded per day (12 and 10 counters): a title or channel that never made a day's list is undercounted there,
@@ -2267,9 +2287,9 @@ catalog items). So the feature needed the smallest new local aggregate; it does 
 - Name lookup scans the current catalog once when the screen opens (about 50 ms for 100 000 hashed ids on a desktop; not measured on a TV).
 - Nothing was observed on a television: DEVICE VALIDATION REQUIRED, TEST-MATRIX INS-1.
 
-Tests: `test/insights.test.js` (33: DST day keys in a DST zone, off by default, bounds, retention, coverage and comparison rules,
+Tests: `test/insights.test.js` (41: DST day keys in a DST zone (pure UTC day arithmetic is always asserted, never skipped), off by default, bounds, retention, coverage and comparison rules,
 catalog lookup with removed / hidden / duplicate ids, missing metadata, empty catalog, mixed language, stale data, Kids and blocked
-exclusion, hostile saved data, the collector's state machine, the Watcher with fake engine and screens, private session, Library
-persistence / reset / quota / profile removal, privacy walls, wiring and docs) and `test/insights-screen.test.js` (12: the real screen
+exclusion, hostile saved data, complete-day comparison, finished-titles coverage, gap overflow, unset-clock off, repair of a start date, the collector's state machine, the Watcher with fake engine and its gate-change refresh and screens, private session, Library
+persistence / reset / quota / profile removal, privacy walls, wiring and docs) and `test/insights-screen.test.js` (13: the real screen
 on a fake DOM with the real `VList` and dialogs: states, switch, delete confirmation, Kids and blocked naming, remote navigation without a
 trap, Arabic plurals, strings). Both use only injected clocks and pass with the system clock shifted by plus or minus 400 days.

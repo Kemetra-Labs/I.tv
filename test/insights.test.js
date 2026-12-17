@@ -37,7 +37,27 @@ function add(d, it, sec, now, kids) {
 
 /* ---------------- local days, DST ---------------- */
 
-test('day keys are the local calendar date; day arithmetic ignores DST (23 and 25 hour days)', { skip: !TZ_OK && 'no tz data' }, function () {
+test('day arithmetic is pure UTC calendar arithmetic: no DST, no time zone data needed', function () {
+  // Runs everywhere (it never skips): these day numbers are built from UTC midnights of the y/m/d only.
+  assert.strictEqual(INS.dayNum('20260309') - INS.dayNum('20260308'), 1);
+  assert.strictEqual(INS.dayNum('20261102') - INS.dayNum('20261101'), 1);
+  assert.strictEqual(INS.keyOfNum(INS.dayNum('20260308') + 1), '20260309');
+  assert.strictEqual(INS.keyOfNum(INS.dayNum('20261101') + 1), '20261102');
+  assert.strictEqual(INS.keyOfNum(INS.dayNum('20261231') + 1), '20270101');
+  assert.strictEqual(INS.keyOfNum(INS.dayNum('20240228') + 1), '20240229');
+  assert.strictEqual(INS.dayNum('20270101') - INS.dayNum('20260101'), 365);
+  for (var n = INS.dayNum('20260101'); n < INS.dayNum('20270101'); n++) assert.strictEqual(INS.dayNum(INS.keyOfNum(n)), n);
+});
+
+test('day keys are the local calendar date; a 23 or 25 hour day is one day (real DST check when the zone database exists)', function () {
+  if (!TZ_OK) {
+    // No tz data (a bare container or a TV-like Node): the local zone has no DST, so only what holds in any fixed zone is checked.
+    assert.strictEqual(INS.dayKey(at(2026, 3, 8, 23, 59)), '20260308');
+    assert.strictEqual(INS.dayKey(at(2026, 3, 9, 0, 0)), '20260309');
+    assert.strictEqual(INS.dayKey(at(2026, 11, 1, 23, 59)), '20261101');
+    assert.strictEqual(INS.dayKey(at(2026, 11, 2, 0, 0)), '20261102');
+    return;
+  }
   // 2026-03-08 has 23 hours, 2026-11-01 has 25 hours in New York.
   assert.strictEqual(INS.dayKey(at(2026, 3, 8, 0, 30)), '20260308');
   assert.strictEqual(INS.dayKey(at(2026, 3, 8, 23, 59)), '20260308');
@@ -84,7 +104,7 @@ test('off by default: nothing is recorded and a fresh state is empty', function 
   assert.strictEqual(l.store.get('p.p.insights', null), null, 'nothing is written for a profile that never turned it on');
 });
 
-test('add: whole seconds by kind and day, with channel / title hashes and genre text, never ids or names', function () {
+test('add: whole seconds by kind and day, with channel / title hashes and genre text, hashed ids only, never raw ids or names', function () {
   var d = enabled();
   assert.ok(add(d, live('s1:l:101'), 120, NOW));
   assert.ok(add(d, movie('s1:m:5', { genre: 'Comedy, Drama' }), 90, NOW));
@@ -208,7 +228,7 @@ test('the week comparison is made only when both weeks were fully counted; uncou
   var t2 = INS.summary(f, NOW, {});
   assert.strictEqual(t2.coverage.weekCounted && t2.coverage.previousCounted, true);
   assert.strictEqual(t2.trend, 'up'); assert.strictEqual(t2.deltaSec, 3600);
-  assert.strictEqual(t2.previous.total, 3600);
+  assert.strictEqual(t2.complete.previous.total, 3600); assert.strictEqual(t2.complete.current.total, 7200);
   var down = enabled(at(2026, 12, 1, 12));
   add(down, movie('m1'), 7200, at(2026, 12, 8, 20)); add(down, movie('m1'), 600, at(2026, 12, 16, 20));
   assert.strictEqual(INS.summary(down, NOW, {}).trend, 'down');
@@ -219,6 +239,143 @@ test('the week comparison is made only when both weeks were fully counted; uncou
   INS.setOn(f, false, at(2026, 12, 3, 9)); INS.setOn(f, true, at(2026, 12, 14, 9));
   var g = INS.summary(f, NOW, {});
   assert.strictEqual(g.coverage.previousCounted, false); assert.strictEqual(g.trend, 'unknown');
+  assert.strictEqual(g.deltaSec, undefined, 'no number without a verdict');
+});
+
+test('M2: the up / down / same verdict uses the 7 complete days to yesterday against the 7 before; today never decides it', function () {
+  // NOW is 2026-12-17 20:00: complete windows are 12-10..12-16 and 12-03..12-09.
+  var f = enabled(at(2026, 12, 3, 9));
+  add(f, movie('m1'), 600, at(2026, 12, 5, 20)); add(f, movie('m1'), 600, at(2026, 12, 12, 20));
+  var s0 = INS.summary(f, NOW, {});
+  assert.strictEqual(s0.trend, 'same');
+  // A huge "today so far" changes the headline week but not the verdict: today is not over.
+  add(f, movie('m1'), 3 * 3600, NOW);
+  var s1 = INS.summary(f, NOW, {});
+  assert.strictEqual(s1.week.total, 600 + 3 * 3600, 'the headline week still shows today so far');
+  assert.strictEqual(s1.trend, 'same'); assert.strictEqual(s1.deltaSec, 0);
+  assert.strictEqual(s1.complete.current.total, 600); assert.strictEqual(s1.complete.previous.total, 600);
+  // The same data viewed at 00:05 the next day: the big day is now complete and decides.
+  var s2 = INS.summary(f, at(2026, 12, 18, 0, 5), {});
+  assert.strictEqual(s2.trend, 'up');
+  // Counting began 12-04: the old "7 days incl. today vs the 7 before" windows were fully counted, the complete ones are not (12-03 is missing).
+  var g = enabled(at(2026, 12, 4, 9)); add(g, movie('m1'), 600, at(2026, 12, 12, 20));
+  var sg = INS.summary(g, NOW, {});
+  assert.strictEqual(sg.coverage.weekCounted, true, 'the headline week itself is fully counted');
+  assert.strictEqual(sg.coverage.previousCounted, false);
+  assert.strictEqual(sg.trend, 'unknown'); assert.strictEqual(sg.deltaSec, undefined);
+  // Counted from yesterday only: no verdict either (suppressed), headline still shown.
+  var y = enabled(at(2026, 12, 16, 9)); add(y, movie('m1'), 600, NOW);
+  var sy = INS.summary(y, NOW, {});
+  assert.strictEqual(sy.trend, 'unknown'); assert.strictEqual(sy.week.total, 600);
+  // Down, and a one-minute difference is still a difference (whole minutes).
+  var dn = enabled(at(2026, 12, 3, 9)); add(dn, movie('m1'), 660, at(2026, 12, 5, 20)); add(dn, movie('m1'), 600, at(2026, 12, 12, 20));
+  var sd = INS.summary(dn, NOW, {});
+  assert.strictEqual(sd.trend, 'down'); assert.strictEqual(sd.deltaSec, 60);
+});
+
+test('M1: finished titles count only days when counting was on, never before since, in a gap or after off; nothing counted is said, not shown as 0', function () {
+  var w = {}; w.old1 = at(2026, 12, 1, 10); w.before = at(2026, 12, 9, 23); w.pre = at(2026, 12, 12, 8); w.gap = at(2026, 12, 14, 8); w.ok1 = at(2026, 12, 16, 8); w.ok2 = at(2026, 12, 17, 9);
+  var classify = function () { return 'movie'; };
+  // Counting began 12-12, was off 12-13..12-15 (a gap), and is on again.
+  var d = enabled(at(2026, 12, 12, 7)); INS.setOn(d, false, at(2026, 12, 12, 22)); INS.setOn(d, true, at(2026, 12, 16, 7));
+  assert.deepStrictEqual(d.gaps, [['20261213', '20261215']]);
+  var s = INS.summary(d, NOW, { watched: w, classify: classify });
+  assert.strictEqual(s.finished.movies, 3, 'pre (12-12, the first counted day), ok1 and ok2; not 12-01, 12-09, or the gap day 12-14');
+  assert.strictEqual(s.finished.from, '20261212'); assert.strictEqual(s.finished.full, false); assert.strictEqual(s.finished.counted, true);
+  // Counting began today: yesterday's and last week's stamps are not claimed.
+  var t = enabled(NOW), st = INS.summary(t, NOW, { watched: w, classify: classify });
+  assert.strictEqual(st.finished.movies, 1); assert.strictEqual(st.finished.from, '20261217');
+  // Nothing counted in the window (counting off since long ago / never started with data): counted false, no numbers.
+  var none = INS.empty(); none.d['20261216'] = { l: 60, m: 0, e: 0, g: {}, c: {}, t: {}, a: 1 };
+  var sn = INS.summary(none, NOW, { watched: w, classify: classify });
+  assert.strictEqual(sn.finished.counted, false); assert.strictEqual(sn.finished.movies, 0); assert.strictEqual(sn.finished.full, false);
+  // A full 30 days of counting is labelled as such.
+  var full = enabled(at(2026, 11, 1, 9)), sf = INS.summary(full, NOW, { watched: w, classify: classify });
+  assert.strictEqual(sf.finished.full, true); assert.strictEqual(sf.finished.movies, 6, 'no gap and counting since before the window: all six stamps are inside the 30 days');
+});
+
+test('M1/M2/L3: a day that reads "not counted" never carries minutes, in the days list or in any total', function () {
+  var d = INS.empty(); d.since = '20261214'; d.on = true;
+  d.d['20261212'] = { l: 3600, m: 0, e: 0, g: {}, c: {}, t: {}, a: 0 }; // before since: stray data
+  d.d['20261215'] = { l: 60, m: 0, e: 0, g: {}, c: {}, t: {}, a: 0 };
+  var s = INS.summary(d, NOW, {});
+  var day10 = s.days.filter(function (x) { return x.key === '20261212'; })[0];
+  assert.strictEqual(day10.counted, false); assert.strictEqual(day10.sec, null);
+  assert.strictEqual(s.week.total, 60);
+});
+
+test('L1: when the gap list overflows, the dropped gap\'s days stay "not counted" (since moves past it)', function () {
+  var d = enabled(at(2026, 1, 1, 9)), day = at(2026, 1, 1, 9), i;
+  // Ten off / on cycles, each leaving a one-day gap: the two oldest gaps do not fit.
+  for (i = 0; i < 10; i++) {
+    var off = at(2026, 1, 2 + i * 4, 9), on2 = at(2026, 1, 4 + i * 4, 9);
+    INS.setOn(d, false, off); INS.setOn(d, true, on2);
+  }
+  assert.strictEqual(d.gaps.length, 8);
+  // gaps were [Jan 3..3], [Jan 7..7], ..., the first two (Jan 3 and Jan 7) were dropped.
+  assert.strictEqual(d.gaps[0][0], '20260111');
+  assert.strictEqual(d.since, '20260108', 'since is the day after the newest dropped gap');
+  assert.ok(!INS.counted(d, '20260103') && !INS.counted(d, '20260107'), 'the dropped gaps\' days are not counted');
+  assert.ok(!INS.counted(d, '20260101') && !INS.counted(d, '20260105'), 'neither is anything before since');
+  assert.ok(INS.counted(d, '20260108') && !INS.counted(d, '20260111'));
+  // They read null (not 0) in a report whose window covers them.
+  var now = at(2026, 1, 20, 12), s = INS.summary(d, now, {});
+  var k3 = s.days.filter(function (x) { return x.key === '20260103'; })[0];
+  assert.strictEqual(k3, undefined, 'outside the 7-day list');
+  var wide = INS.summary(d, at(2026, 1, 9, 12), {});
+  wide.days.forEach(function (x) { if (x.key < '20260108') assert.strictEqual(x.sec, null, x.key); });
+  // Data older than the new since is gone with it, not left to read as minutes.
+  var e = enabled(at(2026, 1, 1, 9)); INS.add(e, { kind: 'live', chId: 'c' }, 120, at(2026, 1, 1, 12), {});
+  for (i = 0; i < 9; i++) { INS.setOn(e, false, at(2026, 1, 2 + i * 4, 9)); INS.setOn(e, true, at(2026, 1, 4 + i * 4, 9)); }
+  assert.strictEqual(e.d['20260101'], undefined);
+  // The same rule when a saved object holds more gaps than fit (cleaned on load).
+  var raw = { on: true, since: '20260101', gaps: [] };
+  for (i = 0; i < 10; i++) raw.gaps.push([INS.keyOfNum(INS.dayNum('20260103') + i * 4), INS.keyOfNum(INS.dayNum('20260103') + i * 4)]);
+  var c = INS.clean(raw);
+  assert.strictEqual(c.gaps.length, 8); assert.strictEqual(c.since, '20260108');
+  assert.ok(!INS.counted(c, '20260103') && !INS.counted(c, '20260107'));
+});
+
+test('L2: turning off with an unset clock is remembered; the next turn-on starts a fresh since and earlier days are not counted', function () {
+  var d = enabled(at(2026, 12, 1, 9)); add(d, movie('m1'), 600, at(2026, 12, 5, 20));
+  assert.strictEqual(INS.setOn(d, false, 0), true);
+  assert.strictEqual(d.on, false); assert.strictEqual(d.offUnknown, true); assert.strictEqual(d.off, '');
+  // Off and unknown: days after the last known day are not counted (nothing is claimed for them).
+  assert.ok(INS.counted(d, '20261205') && !INS.counted(d, '20261206'));
+  var off = INS.summary(d, NOW, {});
+  assert.strictEqual(off.coverage.offUnknown, true); assert.strictEqual(off.coverage.off, '');
+  // The marker survives a save / load, and cleaning twice changes nothing.
+  var again = INS.clean(JSON.parse(JSON.stringify(d)));
+  assert.deepStrictEqual(again, d); assert.strictEqual(again.offUnknown, true);
+  // Still refused to turn on without a clock.
+  assert.strictEqual(INS.setOn(d, true, 0), false); assert.strictEqual(d.offUnknown, true);
+  // Turned on with a clock: fresh since, no invented gap or history, earlier data not claimed.
+  assert.strictEqual(INS.setOn(d, true, NOW), true);
+  assert.strictEqual(d.since, '20261217'); assert.deepStrictEqual(d.gaps, []); assert.strictEqual(d.offUnknown, undefined); assert.strictEqual(d.off, '');
+  assert.ok(!INS.counted(d, '20261205') && INS.counted(d, '20261217'));
+  assert.strictEqual(INS.summary(d, NOW, {}).week.total, 0);
+  // A normal off (clock fine) does not carry the marker.
+  INS.setOn(d, false, NOW); assert.strictEqual(d.offUnknown, undefined); assert.strictEqual(d.off, '20261217');
+  // A first-ever off with an unset clock, then on: no earlier data, plain since.
+  var e = INS.empty(); assert.strictEqual(INS.setOn(e, false, 0), false, 'already off: nothing changes');
+  // reset clears the marker.
+  var u = enabled(); INS.setOn(u, false, 0); INS.reset(u, NOW); assert.strictEqual(u.offUnknown, undefined);
+});
+
+test('L3: saved on:true without a start date is repaired (since from the earliest data day, or switched off), never minutes next to "not counted"', function () {
+  var withData = INS.clean({ on: true, since: '', d: { '20261212': { l: 300 }, '20261215': { m: 60 } } });
+  assert.strictEqual(withData.on, true); assert.strictEqual(withData.since, '20261212');
+  var s = INS.summary(withData, NOW, {});
+  s.days.forEach(function (x) { assert.ok(x.counted === (x.key >= '20261212') && (x.counted || x.sec === null), x.key); });
+  assert.strictEqual(s.week.total, 360);
+  var none = INS.clean({ on: true });
+  assert.strictEqual(none.on, false); assert.strictEqual(none.since, '');
+  var offData = INS.clean({ on: false, d: { '20261213': { e: 90 } } });
+  assert.strictEqual(offData.since, '20261213', 'data with no start date gets one too');
+  var bad = INS.clean({ on: true, since: '20261301', d: { '20261214': { l: 60 } } });
+  assert.strictEqual(bad.since, '20261214');
+  // A valid since is never moved.
+  assert.strictEqual(INS.clean({ on: true, since: '20261201', d: { '20261214': { l: 60 } } }).since, '20261201');
 });
 
 test('states: off with nothing, empty while on, data, unset clock; stale data falls out of the windows', function () {
@@ -229,7 +386,7 @@ test('states: off with nothing, empty while on, data, unset clock; stale data fa
   var d = enabled(at(2026, 10, 1, 12));
   add(d, movie('m1'), 3600, at(2026, 10, 5, 20));
   var stale = INS.summary(d, NOW, {}); // 73 days later
-  assert.strictEqual(stale.week.total, 0); assert.strictEqual(stale.previous.total, 0);
+  assert.strictEqual(stale.week.total, 0); assert.strictEqual(stale.complete.previous.total, 0);
   assert.deepStrictEqual(stale.genres, []);
   assert.strictEqual(stale.state, 'data', 'the data still exists until retention or a reset removes it');
   // Disabled but with data: still reported (it stays until deleted), and says it is off.
@@ -318,7 +475,7 @@ test('finished titles come from the watched list timestamps in the same 30 days,
   var w = {}; w.m1 = at(2026, 12, 16, 10); w.m2 = at(2026, 12, 1, 10); w.e1 = at(2026, 12, 10, 10); w.old = at(2026, 10, 1, 10); w.future = at(2027, 1, 1, 10); w.blocked = at(2026, 12, 15, 10); w.unk = at(2026, 12, 15, 11); w.bad = 'x';
   var classify = function (id) { return id === 'blocked' ? '' : id[0] === 'm' ? 'movie' : id[0] === 'e' ? 'episode' : 'other'; };
   var s = INS.summary(d, NOW, { watched: w, classify: classify });
-  assert.deepStrictEqual(s.finished, { movies: 2, episodes: 1, other: 1 }, 'old, future, blocked and non-numeric entries are not counted');
+  assert.deepStrictEqual(s.finished, { movies: 2, episodes: 1, other: 1, from: '20261201', full: false, counted: true }, 'old, future, blocked and non-numeric entries are not counted');
   assert.strictEqual(INS.summary(d, NOW, {}).finished, null, 'no watched list given: nothing claimed');
   var hostile = JSON.parse('{"__proto__": 5, "a": 1}');
   assert.doesNotThrow(function () { INS.summary(d, NOW, { watched: hostile, classify: classify }); });
@@ -331,7 +488,7 @@ test('hostile saved data is rebuilt entry by entry: wrong types, bad days, proto
     '"d":{"__proto__":{"l":99},"20261217":{"l":999999999,"m":-5,"e":"7","g":{"__proto__":50,"constructor":5,"fine":30,"http://x/y":4,"x":1},"c":{"__proto__":9,"zzzz":5,"0123456789abcdef":40,"toString":3},"t":[1,2],"a":"x"},"20260231":{"l":5},"20261216":5,"20261215":{"l":0},"hasOwnProperty":{"l":9}}}');
   var c = INS.clean(raw);
   assert.strictEqual(c.on, false, 'only a real true turns it on');
-  assert.strictEqual(c.since, ''); assert.strictEqual(c.off, '20261201');
+  assert.strictEqual(c.since, '20261217', 'a bad start date is repaired from the earliest day that holds data'); assert.strictEqual(c.off, '20261201');
   assert.deepStrictEqual(c.gaps, [['20261101', '20261102']]);
   assert.deepStrictEqual(Object.keys(c.d), ['20261217']);
   var day = c.d['20261217'];
@@ -350,7 +507,7 @@ test('hostile saved data is rebuilt entry by entry: wrong types, bad days, proto
   assert.deepStrictEqual(again, d); assert.deepStrictEqual(INS.clean(again), again);
   var l = lib(); l.store.set('p.p.insights', { on: true, d: { '20261217': { l: 'x' }, '__proto__': 5 }, since: 7 });
   var l2 = new L.Library(l.store, 'p'); libs.push(l2);
-  assert.strictEqual(l2.insightsOn(), true); assert.strictEqual(INS.hasData(l2.insights()), false);
+  assert.strictEqual(l2.insightsOn(), false, 'on with no start date and no data is switched off, never shown with an unexplained state'); assert.strictEqual(INS.hasData(l2.insights()), false);
 });
 
 /* ---------------- the player glue ---------------- */
@@ -483,6 +640,31 @@ test('Watcher: hidden, blocked and adult content is never counted, an unknown ga
   assert.strictEqual(thrower.total(), 0, 'a gate that cannot decide counts nothing');
 });
 
+test('L5: a gate change while a title plays stops counting (at once through gateChanged, within ~30 s without it)', function () {
+  var blocked = { v: false };
+  var h = fakeEnv({ blocked: function () { return blocked.v; } });
+  h.lib.setInsightsOn(true, h.clock.now);
+  var pos = 0;
+  function tick(sec) { for (var i = 0; i < sec * 4; i++) { h.clock.now += 250; pos += 0.25; h.E.state = 'playing'; h.w.time(pos); } h.w.flush(); }
+  h.E.item = movie('m1'); h.w.load(); tick(20);
+  var a = h.total(); assert.ok(a >= 19);
+  // Hide adult / a hidden category flipped; the app tells the watcher: the very next tick counts nothing.
+  blocked.v = true; h.w.gateChanged(); tick(20);
+  assert.strictEqual(h.total(), a, 'no second after gateChanged()');
+  // Allowed again: counting resumes (the anchor is re-set by the first tick).
+  blocked.v = false; h.w.gateChanged(); tick(10);
+  assert.ok(h.total() > a);
+  // Without the hook the cached verdict is dropped by the clock: at most DESC_TTL_MS of counting after the change.
+  var h2 = fakeEnv({ blocked: function () { return blocked.v; } });
+  h2.lib.setInsightsOn(true, h2.clock.now); blocked.v = false; pos = 0;
+  function tick2(sec) { for (var i = 0; i < sec * 4; i++) { h2.clock.now += 250; pos += 0.25; h2.E.state = 'playing'; h2.w.time(pos); } h2.w.flush(); }
+  h2.E.item = movie('m1'); h2.w.load(); tick2(10);
+  var before = h2.total(); blocked.v = true; tick2(120);
+  var after = h2.total();
+  assert.ok(after - before <= INS.DESC_TTL_MS / 1000 + 1, 'counted ' + (after - before) + ' s after the gate changed');
+  tick2(20); assert.strictEqual(h2.total(), after, 'and then nothing');
+});
+
 test('Watcher: a Kids profile marks its days Kids-safe, another profile does not', function () {
   var k = fakeEnv({ kids: true }), a = fakeEnv({ kids: false });
   [k, a].forEach(function (h) { h.lib.setInsightsOn(true, h.clock.now); h.play(movie('m1'), 15); h.w.flush(); });
@@ -603,6 +785,7 @@ test('wiring: scripts load in order, the screen is lazy, the Settings row is las
   assert.ok(/new ITV\.insights\.Watcher\(/.test(app) && /engine\.on\('time', function \(pos\) \{ insights\.time\(pos\); \}\)/.test(app) && /engine\.on\('state', function \(s\) \{ insights\.state\(s\); \}\)/.test(app));
   assert.ok(/beforeunload', function \(\) \{ app\.insightsFlush\(\); app\.lib\.flush\(\);/.test(app), 'the pending seconds are handed over before the unload flush');
   assert.ok(/app\.engine\.stop\(\); app\.lib\.flush\(\); P\.exit\(\)/.test(app) && /app\.engine\.stop\(\); app\.lib\.flush\(\); \/\/ stop first/.test(app), 'exit and profile switch still stop the engine before flushing (the engine\'s idle state hands the pending seconds over)');
+  assert.ok(/app\.insightsGate = function \(\) \{ insights\.gateChanged\(\); \}/.test(app) && /if \(!guideOnly && app\.insightsGate\) app\.insightsGate\(\);/.test(app), 'a visibility change (Hide adult, hidden categories) drops the Watcher\'s cached verdict');
   var set = read('js/ui/screen-settings.js'), pers = set.slice(set.indexOf("sec === 'personal'"), set.indexOf("sec === 'health'"));
   assert.ok(/id: 'insights'/.test(pers) && pers.lastIndexOf("id: 'insights'") > pers.indexOf("id: 'xferIn'"), 'appended after the existing personal rows');
   assert.ok(!/insightsOn\(\)\s*\?[^:]*:\s*t\('common\.on'\)/.test(pers), 'the row shows the real state');
@@ -620,4 +803,8 @@ test('docs: the ledger, the evolution table and the device matrix record the lan
   assert.ok(/\| E2 My Entertainment Insights \| IMPLEMENTED AND VERIFIED \(unit\); DEVICE VALIDATION REQUIRED \(INS-1\)/.test(ev));
   var led = read('docs/LEDGER.md');
   assert.ok(/## My Entertainment Insights \(2026-12-17, lane E2\)/.test(led) && /\| Personal \(E2\) \| My Entertainment Insights/.test(led));
+  var sec = led.slice(led.indexOf('## My Entertainment Insights (2026-12-17, lane E2)')), row2 = ev.slice(ev.indexOf('| E2 My Entertainment'), ev.indexOf('\n', ev.indexOf('| E2 My Entertainment')));
+  assert.ok(/obfuscation, not anonymity/.test(sec) && /hashed ids only/.test(sec) && /hashed ids only/.test(row2), 'the hash is described honestly');
+  assert.ok(/Rewinding live/.test(sec) && /Genre minutes cannot be re-gated/.test(sec) && /clock that jumps forward prunes/.test(sec), 'known limits are in the ledger');
+  assert.ok(/time-shift\) counts as live time/.test(row2) && /cannot be re-gated/.test(row2) && /up to 60 days of history/.test(row2) && /7 complete days/.test(row2), 'and in the evolution row');
 });

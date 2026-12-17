@@ -123,13 +123,16 @@ test('with data: week, comparison only when comparable, per-day minutes with unc
   var week = rows.filter(function (r) { return /^Last 7 days/.test(r.label); })[0];
   assert.strictEqual(week.value, '4 h 50 min');
   assert.ok(/Live TV 1 h 30 min · Movies 3 h 20 min · Series under a minute|Series 0 minutes/.test(week.note) && /Not fully counted/.test(week.note), week.note);
-  var prev = rows.filter(function (r) { return r.label === 'The 7 days before'; })[0];
-  assert.strictEqual(prev.value, 'Not fully counted'); assert.ok(/No comparison/.test(prev.note), 'no comparison with a week that was not counted');
+  var cur = rows.filter(function (r) { return r.label === 'Last 7 complete days (to yesterday)'; })[0];
+  assert.strictEqual(cur.value, 'Not fully counted'); assert.ok(/No comparison/.test(cur.note), 'no comparison with a week that was not counted');
+  var prev = rows.filter(function (r) { return r.label === 'The 7 complete days before'; })[0];
+  assert.strictEqual(prev.value, 'Not fully counted');
   var days = rows.filter(function (r) { return /^\u202A2026-12-1\d\u202C$/.test(r.label); });
   assert.strictEqual(days.length, 7);
   assert.strictEqual(days[0].value, 'not counted'); assert.strictEqual(days[2].value, 'not counted'); assert.strictEqual(days[3].value, '0 minutes'); assert.strictEqual(days[5].value, '3 h 20 min'); assert.strictEqual(days[6].value, '1 h 30 min');
   assert.ok(/Favorite genres, last 30 days/.test(txt) && /Drama \| 3 h 20 min/.test(txt), 'the genre is capitalized for display only');
   assert.ok(/Film m1 \| 3 h 20 min/.test(txt) && /Channel c1 \| 1 h 30 min/.test(txt));
+  assert.ok(/Finished, counted days since \u202A2026-12-14\u202C/.test(txt), 'a shorter coverage is not labelled "last 30 days"');
   assert.ok(/Films \| 1/.test(txt) && /Episodes \| 0/.test(txt) && /Other titles \| 1/.test(txt), 'finished comes from the watched list');
   assert.ok(/A finished series is not claimed/.test(txt));
   assert.ok(!/Time on titles or channels that are gone or hidden/.test(txt), 'nothing to report there');
@@ -140,9 +143,36 @@ test('two fully counted weeks give a comparison', function () {
   var m1 = movie('m1'), h = mk({ items: { live: [], movie: [m1], series: [] } });
   h.lib.setInsightsOn(true, at(2026, 11, 20, 9));
   rec(h, m1, 3600, at(2026, 12, 8, 20)); rec(h, m1, 5400, at(2026, 12, 16, 20));
-  var prev = h.enter().filter(function (r) { return r.label === 'The 7 days before'; })[0];
-  assert.strictEqual(prev.value, '1 hour'.replace('1 hour', '1 h'));
-  assert.strictEqual(prev.note, '30 minutes more than the 7 days before');
+  var rows = h.enter();
+  var cur = rows.filter(function (r) { return r.label === 'Last 7 complete days (to yesterday)'; })[0];
+  var prev = rows.filter(function (r) { return r.label === 'The 7 complete days before'; })[0];
+  assert.strictEqual(prev.value, '1 h'); assert.strictEqual(cur.value, '1 h 30 min');
+  assert.strictEqual(cur.note, '30 minutes more than the 7 complete days before');
+  assert.strictEqual(rows.filter(function (r) { return /^Finished/.test(r.label); }).map(function (r) { return r.label; }).join('|'), 'Finished, counted days since \u202A2026-11-20\u202C');
+});
+
+test('M1/M2 on the screen: today is not compared, finished never reaches back before counting, an uncounted window says so', function () {
+  I.setLang('en');
+  var m1 = movie('m1'), h = mk({ items: { live: [], movie: [m1], series: [] } });
+  // Counting began today: nothing finished earlier is claimed, nothing is compared.
+  h.lib.setInsightsOn(true, NOW);
+  h.lib.data.watched = { m1: at(2026, 12, 10, 22), other: at(2026, 12, 17, 12) };
+  rec(h, m1, 1800, NOW);
+  var rows = h.enter(), txt = h.text().join('\n');
+  assert.ok(/Finished, counted days since \u202A2026-12-17\u202C/.test(txt), 'label says from when');
+  assert.ok(/Other titles \| 1/.test(txt) && /Films \| 0/.test(txt), 'only today\'s stamp counts');
+  var cur = rows.filter(function (r) { return r.label === 'Last 7 complete days (to yesterday)'; })[0];
+  assert.strictEqual(cur.value, 'Not fully counted'); assert.ok(/No comparison/.test(cur.note) && /Today is never compared/.test(cur.note));
+  var week = rows.filter(function (r) { return /^Last 7 days \(today so far included\)/.test(r.label); })[0];
+  assert.strictEqual(week.value, '30 minutes');
+  // Data on days that are not counted (an older save) never shows minutes or a finished block of numbers.
+  var h2 = mk({ items: { live: [], movie: [m1], series: [] } });
+  h2.lib.data.insights.d['20261216'] = { l: 600, m: 0, e: 0, g: {}, c: {}, t: {}, a: 1 };
+  h2.lib.data.insights.since = '20261217'; h2.lib.data.insights.on = true;
+  h2.lib.data.watched = { m1: at(2026, 12, 16, 22) };
+  var r2 = h2.enter(), t2 = h2.text().join('\n');
+  assert.ok(/not counted/.test(t2) && !/10 minutes/.test(t2));
+  assert.ok(/Films \| 0/.test(t2), 'the finished stamp on an uncounted day is not claimed');
 });
 
 test('Kids profile: only what a Kids profile may see is named, and the screen says so; hidden or removed titles are one line', function () {

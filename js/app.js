@@ -1408,6 +1408,7 @@
 
   function refreshScreens(guideOnly) {
     // Visibility rules (Hide adult, hidden categories) may have changed: manual guide matches are decided again.
+    if (!guideOnly && app.insightsGate) app.insightsGate();
     if (!guideOnly && app.guide && app.guide.clearMemo && app.lib && app.lib.epgMapCount()) app.guide.clearMemo();
     for (var k in app.screens) if (app.screens.hasOwnProperty(k) && app.screens[k].dataChanged) {
       if (!guideOnly || app.screens[k].guideAware) app.screens[k].dataChanged(guideOnly);
@@ -1863,6 +1864,7 @@
     app.engine.on('state', function (s) { insights.state(s); });
     app.engine.on('load', function () { insights.load(); });
     app.insightsFlush = function () { insights.flush(); };
+    app.insightsGate = function () { insights.gateChanged(); }; // Hide adult / hidden categories changed: describe the playing item again
     // Health Center: failures, reconnects and network waits from the engine's 'diag' events; start
     // latency from a new load to the first picture (retries and network waits included); buffering.
     // Each play's clock starts at the engine's 'load' (ITV.health.StartTracker); Live TV previews give a

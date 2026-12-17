@@ -7,8 +7,8 @@
  *   - shown even when off (that is where it is turned on); off by default; nothing here is shown on Home or on any
  *     other screen, and nothing is exported, shared or sent;
  *   - every number says what it covers: "Counted since <date>. Earlier viewing is not included." comes first, days
- *     with counting off read "not counted", a week-over-week comparison is made only when both weeks were fully
- *     counted, unknown stays unknown and an empty state says so;
+ *     with counting off read "not counted", the up / down / same verdict compares the 7 COMPLETE days to
+ *     yesterday with the 7 before and only when both were fully counted (today is never compared), unknown stays unknown and an empty state says so;
  *   - what it lists is re-checked against the profile now: a title or channel that is gone, hidden, adult or not
  *     allowed for a Kids profile is not named (its time is one "gone or hidden" line);
  *   - Back leaves to Settings (a key this screen does not use is left to the app); the delete asks first.
@@ -64,16 +64,18 @@
     var cv = s.coverage;
     if (cv.since) note(t('ins.since', { d: dateOf(cv.since) }));
     if (cv.off) note(t('ins.offSince', { d: dateOf(cv.off) }));
+    else if (cv.offUnknown) note(t('ins.offUnknown'));
     if (cv.gaps) note(t('ins.gapsNote'));
     if (app.isKids()) note(t('ins.kids'));
     note(t('ins.scope'));
     if (s.state === 'empty') { note(t('ins.emptyOn')); note(t('ins.retention', { k: I18N.plural('ins.days', INS.RETAIN_DAYS) })); return out; }
 
-    var w = s.week, p = s.previous;
+    var w = s.week, c = s.complete;
     out.push({ label: t('ins.week'), value: dur(w.total), note: t('ins.kinds', { l: dur(w.live), m: dur(w.movie), e: dur(w.episode) }) + (cv.weekCounted ? '' : '  ·  ' + t('ins.notFull')), info: true, wide: true });
     var trend = s.trend === 'up' ? t('ins.trendUp', { d: dur(s.deltaSec) }) : s.trend === 'down' ? t('ins.trendDown', { d: dur(s.deltaSec) })
       : s.trend === 'same' ? t('ins.trendSame') : t('ins.trendUnknown');
-    out.push({ label: t('ins.prev'), value: cv.previousCounted ? dur(p.total) : t('ins.notFull'), note: trend, info: true });
+    out.push({ label: t('ins.cur'), value: c.currentCounted ? dur(c.current.total) : t('ins.notFull'), note: trend, info: true, wide: true });
+    out.push({ label: t('ins.prev'), value: c.previousCounted ? dur(c.previous.total) : t('ins.notFull'), info: true });
     out.push({ label: t('ins.perDay'), info: true, head: true });
     for (i = 0; i < s.days.length; i++) out.push({ label: dateOf(s.days[i].key), value: s.days[i].sec === null ? t('ins.notCounted') : dur(s.days[i].sec), info: true });
 
@@ -87,10 +89,15 @@
     list(t('ins.titles'), '', s.titles);
     if (s.otherSec > 0) out.push({ label: t('ins.other'), value: dur(s.otherSec), info: true, wide: true });
     if (s.finished) {
-      out.push({ label: t('ins.finished'), note: t('ins.finishedNote'), info: true, head: true, wide: true });
-      out.push({ label: t('ins.filmsDone'), value: I18N.formatCount(s.finished.movies), info: true });
-      out.push({ label: t('ins.epsDone'), value: I18N.formatCount(s.finished.episodes), info: true });
-      if (s.finished.other) out.push({ label: t('ins.otherDone'), value: I18N.formatCount(s.finished.other), info: true });
+      // Only days when counting was on are included, so the label says from when (never "last 30 days" over a shorter coverage).
+      var fin = s.finished;
+      out.push({ label: fin.counted && !fin.full ? t('ins.finishedSince', { d: dateOf(fin.from) }) : t('ins.finished'), note: fin.counted ? t('ins.finishedNote') : '', info: true, head: true, wide: true });
+      if (!fin.counted) out.push({ label: t('ins.finishedNone'), info: true, wide: true });
+      else {
+        out.push({ label: t('ins.filmsDone'), value: I18N.formatCount(fin.movies), info: true });
+        out.push({ label: t('ins.epsDone'), value: I18N.formatCount(fin.episodes), info: true });
+        if (fin.other) out.push({ label: t('ins.otherDone'), value: I18N.formatCount(fin.other), info: true });
+      }
     }
     note(t('ins.retention', { k: I18N.plural('ins.days', INS.RETAIN_DAYS) }));
     return out;

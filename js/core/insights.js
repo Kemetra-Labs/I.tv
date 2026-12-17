@@ -11,11 +11,13 @@
  *
  * State, one plain JSON object per profile (Library key 'insights'; never part of a transfer code, a backup or the
  * phone companion):
- *   {v:1, on:false, since:'YYYYMMDD'|'', off:'YYYYMMDD'|'', gaps:[[from,to],..],
+ *   {v:1, on:false, since:'YYYYMMDD'|'', off:'YYYYMMDD'|'', offUnknown:true (only when it was turned off while the TV
+ *    clock was not set: when is unknown), gaps:[[from,to],..],
  *    d:{ 'YYYYMMDD': {l,m,e: seconds of live / movie / episode, g:{genre:sec}, c:{channelHash:sec}, t:{titleHash:sec}, a:0|1} }}
  * Day keys are the LOCAL calendar date (derived from the clock's y/m/d, never by dividing milliseconds by a day,
  * so a 23 or 25 hour day is one day); day arithmetic runs on UTC midnights of those y/m/d, which have no DST.
- * Channels and titles are kept as 64-bit hashes of their ids (no names, no addresses: a name is looked up in the
+ * Channels and titles are kept as 64-bit hashes of their ids (hashed ids only, no names, no addresses; a hash is
+ * obfuscation, not anonymity: anyone holding the same catalog can recompute it. A name is looked up in the
  * current catalog when the screen opens, and an item that is gone or hidden is simply not listed). Genres are the
  * provider's own tag text (short, sanitized). Bounds: RETAIN_DAYS days, DAY_TOP entries per day and list, the
  * smallest entry leaves first, every number is clamped, a saved object is rebuilt entry by entry on load.
@@ -34,6 +36,7 @@
   var FLUSH_MS = 10000;        // the collector hands over whole seconds about every 10 s of watching
   var CLOCK_MIN = 1577836800000; // 2020-01-01: an earlier TV clock is "not set" and nothing is counted by day
   var MAX_GAPS = 8;
+  var DESC_TTL_MS = 30000;     // the Watcher describes the playing item again at least this often (the viewer's gates may have changed)
   var TOP_N = 5, WINDOW_TOPS = 30;
   var KIND_KEY = { live: 'l', movie: 'm', episode: 'e' };
   var ADULT_GROUP = /(\b(adult|xxx|porn)|18\+|\u0644\u0644\u0643\u0628\u0627\u0631)/i;
@@ -69,7 +72,7 @@
 
   /* ---------------- hashing and genre text ---------------- */
 
-  // Two differently seeded FNV-1a 32-bit hashes, 16 hex characters: ids are never stored, and the 64 bits make a
+  // Two differently seeded FNV-1a 32-bit hashes, 16 hex characters: ids are stored only as these hashes (obfuscation, not anonymity), and the 64 bits make a
   // wrong match between two catalog items practically impossible (a lookup that is still ambiguous is not shown).
   function hid(s) {
     var a = 0x811c9dc5, b = 0x9747b28c, i, c;
@@ -128,11 +131,17 @@
     out.on = raw.on === true;
     if (validKey(raw.since)) out.since = raw.since;
     if (validKey(raw.off) && !out.on) out.off = raw.off;
+    if (raw.offUnknown === true && !out.on) out.offUnknown = true;
     if (isArr(raw.gaps)) {
-      for (var i = 0; i < raw.gaps.length && out.gaps.length < MAX_GAPS; i++) {
+      var gl = [];
+      for (var i = 0; i < raw.gaps.length; i++) {
         var g = raw.gaps[i];
-        if (isArr(g) && g.length === 2 && validKey(g[0]) && validKey(g[1]) && g[0] <= g[1]) out.gaps.push([g[0], g[1]]);
+        if (isArr(g) && g.length === 2 && validKey(g[0]) && validKey(g[1]) && g[0] <= g[1]) gl.push([g[0], g[1]]);
       }
+      gl.sort(function (a, b) { return cmpStr(a[0], b[0]) || cmpStr(a[1], b[1]); });
+      // More than MAX_GAPS: the newest are kept and `since` moves past the dropped ones, so their days stay "not counted".
+      if (gl.length > MAX_GAPS) { out.since = laterSince(out.since, gl.slice(0, gl.length - MAX_GAPS)); gl = gl.slice(gl.length - MAX_GAPS); }
+      out.gaps = gl;
     }
     if (isObj(raw.d)) {
       var keys = [], k;
@@ -149,7 +158,20 @@
         if (day.l + day.m + day.e > 0) out.d[keys[j]] = day;
       }
     }
+    // Counting "on" with no start date (or data with none) would put minutes next to "not counted": repair it from the
+    // earliest day that holds data, or, with nothing to go on, switch counting off (turning it on again sets a fresh date).
+    if (!out.since) {
+      var ds = dayKeys(out);
+      if (ds.length) out.since = ds[0]; else if (out.on) out.on = false;
+    }
     return out;
+  }
+  // The day after the latest `to` of `dropped` gaps, when later than `since` (everything before it is then not counted).
+  function laterSince(since, dropped) {
+    var last = '', i;
+    for (i = 0; i < dropped.length; i++) if (dropped[i][1] > last) last = dropped[i][1];
+    var n = last ? keyOf(numOf(last) + 1) : '';
+    return n > since ? n : since;
   }
 
   function secOfDay(day) { return day ? day.l + day.m + day.e : 0; }
@@ -220,36 +242,65 @@
   function nextKey(k) { return keyOf(numOf(k) + 1); }
   function prevKey(k) { return keyOf(numOf(k) - 1); }
 
-  // Turn counting on or off. The first time on sets `since`; a later on records the days it was off as a gap.
+  // Remove every day older than `key` (they are "not counted" once `since` has moved past them).
+  function dropBefore(d, key) {
+    for (var k in d.d) if (own(d.d, k) && k < key) delete d.d[k];
+  }
+
+  // Turn counting on or off. The first time on sets `since`; a later on records the days it was off as a gap. An off
+  // with an unset clock cannot say when: it is marked `offUnknown`, and the next on (with a clock) starts a fresh
+  // `since` and treats everything earlier as not counted. When the gap list is full the oldest gap is dropped and
+  // `since` moves past it (with the days before), so its days stay "not counted" instead of reading "0 minutes".
   // Returns true when the state changed.
   function setOn(d, on, now) {
     on = !!on;
     if (!d || d.on === on) return false;
-    if (!clockOk(now)) { if (on) return false; d.on = false; return true; }
+    if (!clockOk(now)) {
+      if (on) return false;
+      d.on = false; d.off = ''; d.offUnknown = true;
+      return true;
+    }
     var today = dayKey(now);
     if (on) {
-      if (!d.since) d.since = today;
+      if (!d.since || d.offUnknown) { d.since = today; d.gaps = []; dropBefore(d, today); }
       else if (d.off) {
         var from = nextKey(d.off), to = prevKey(today);
-        if (from <= to) { d.gaps.push([from, to]); if (d.gaps.length > MAX_GAPS) d.gaps = d.gaps.slice(d.gaps.length - MAX_GAPS); }
+        if (from <= to) {
+          d.gaps.push([from, to]);
+          if (d.gaps.length > MAX_GAPS) {
+            var cut = d.gaps.length - MAX_GAPS;
+            d.since = laterSince(d.since, d.gaps.slice(0, cut));
+            d.gaps = d.gaps.slice(cut);
+            dropBefore(d, d.since);
+          }
+        }
       }
       d.off = '';
+      delete d.offUnknown;
       d.on = true;
-    } else { d.on = false; d.off = today; }
+    } else { d.on = false; d.off = today; delete d.offUnknown; }
     return true;
   }
 
   // Delete everything counted. Whether counting is on stays; counting then starts again from today.
   function reset(d, now) {
-    d.d = {}; d.gaps = []; d.since = ''; d.off = '';
+    d.d = {}; d.gaps = []; d.since = ''; d.off = ''; delete d.offUnknown;
     if (d.on && clockOk(now)) d.since = dayKey(now);
     return d;
   }
 
   // Was counting on during this calendar day (as far as the kept dates show)?
+  // When counting was switched off without a usable clock the day is unknown: only days up to the last one that holds
+  // data (or `since`) are taken as counted.
+  function lastDay(d) {
+    var last = d.since, k;
+    for (k in d.d) if (own(d.d, k) && k > last) last = k;
+    return last;
+  }
   function counted(d, key) {
     if (!d.since || key < d.since) return false;
     if (d.off && key > d.off) return false;
+    if (d.offUnknown && !d.on && key > lastDay(d)) return false;
     for (var i = 0; i < d.gaps.length; i++) if (key >= d.gaps[i][0] && key <= d.gaps[i][1]) return false;
     return true;
   }
@@ -328,11 +379,11 @@
    * top), blocked(item), series(id), kids(), now()}. It counts only while the engine is really playing a live
    * channel, film or episode full screen (the player, or the guide's corner window), never a preview or the Home
    * background (another screen is on top), never in a private session or while the feature is off. The description of
-   * an item is made once per item.
+   * an item is made once per item (and again every DESC_TTL_MS or when the app says its visibility gates changed).
    */
   function Watcher(env) {
     var self = this;
-    this.env = env; this.item = null; this.desc = null;
+    this.env = env; this.item = null; this.desc = null; this.descAt = 0;
     this.col = new Collector(function (desc, sec, at) { self.env.lib.recordInsight(desc, sec, at, !!self.env.kids()); });
   }
   Watcher.prototype.time = function (pos) {
@@ -340,21 +391,29 @@
     if (!L.insightsOn() || L.privateSession) { if (this.col.desc) this.col.stop(); return false; }
     var top = e.top(), it = E.item, desc = null;
     if (it && E.state === 'playing' && !E.preview && top && (top.name === 'player' || top.name === 'guide')) {
-      if (it !== this.item) { this.item = it; this.desc = describe(it, { blocked: e.blocked, series: e.series }); }
+      var now = e.now();
+      // Made once per item, and again at least every DESC_TTL_MS (and at once on gateChanged()): the viewer may have
+      // hidden a category or turned Hide adult on since the play began, and counting must stop then.
+      if (it !== this.item || !(now - this.descAt < DESC_TTL_MS) || now < this.descAt) {
+        this.item = it; this.descAt = now; this.desc = describe(it, { blocked: e.blocked, series: e.series });
+      }
       desc = this.desc;
     }
     return this.col.tick({ now: e.now(), pos: pos, live: !!E.live, desc: desc });
   };
+  // The viewer changed what is hidden or adult (the app's visibility gates): describe the playing item again.
+  Watcher.prototype.gateChanged = function () { this.item = null; this.desc = null; this.descAt = 0; };
   Watcher.prototype.state = function (s) { if (s !== 'playing') this.col.stop(); };
-  Watcher.prototype.load = function () { this.col.stop(); this.item = null; this.desc = null; };
+  Watcher.prototype.load = function () { this.col.stop(); this.gateChanged(); };
   Watcher.prototype.flush = function () { this.col.stop(); };
 
   /* ---------------- the report ---------------- */
 
+  // Seconds on days when counting was on only: a day that reads "not counted" never carries minutes.
   function sumKinds(d, from, to) {
     var r = { live: 0, movie: 0, episode: 0, total: 0 };
     for (var n = from; n <= to; n++) {
-      var k = keyOf(n), day = own(d.d, k) ? d.d[k] : null;
+      var k = keyOf(n), day = own(d.d, k) && counted(d, k) ? d.d[k] : null;
       if (day) { r.live += day.l; r.movie += day.m; r.episode += day.e; }
     }
     r.total = r.live + r.movie + r.episode;
@@ -366,7 +425,7 @@
   function sumLists(d, from, to, field, kids) {
     var out = {}, n, k, day, h;
     for (n = from; n <= to; n++) {
-      k = keyOf(n); day = own(d.d, k) ? d.d[k] : null;
+      k = keyOf(n); day = own(d.d, k) && counted(d, k) ? d.d[k] : null;
       if (!day || (kids && day.a)) continue;
       for (h in day[field]) if (own(day[field], h)) out[h] = (own(out, h) ? out[h] : 0) + day[field][h];
     }
@@ -408,28 +467,31 @@
    */
   function summary(d, now, opts) {
     opts = opts || {};
-    var out = { enabled: !!(d && d.on), clockOk: clockOk(now), state: 'off', coverage: null, week: null, previous: null,
-      trend: 'unknown', days: [], genres: [], channels: [], titles: [], otherSec: 0, finished: null, retainDays: RETAIN_DAYS, topDays: WINDOW_TOPS };
+    var out = { enabled: !!(d && d.on), clockOk: clockOk(now), state: 'off', coverage: null, week: null,       trend: 'unknown', complete: null, days: [], genres: [], channels: [], titles: [], otherSec: 0, finished: null, retainDays: RETAIN_DAYS, topDays: WINDOW_TOPS };
     if (!d || !isObj(d.d)) d = empty();
     var any = hasData(d);
     if (!out.clockOk) { out.state = 'clock'; return out; }
     out.state = any ? 'data' : d.on ? 'empty' : 'off';
     var today = numOf(dayKey(now)), i;
-    out.coverage = { since: d.since, off: d.off, gaps: d.gaps.length, retainDays: RETAIN_DAYS };
-    // The last 7 days (today so far included) and the 7 before.
-    var wf = today - 6, pf = today - 13;
+    out.coverage = { since: d.since, off: d.off, offUnknown: !!d.offUnknown && !d.on, gaps: d.gaps.length, retainDays: RETAIN_DAYS };
+    // The headline week: the last 7 days, today so far included. It is not compared with anything, because today is
+    // not over. The up / down / same verdict uses COMPLETE days only: the 7 days ending yesterday against the 7 before,
+    // both fully counted (otherwise no verdict).
+    var wf = today - 6;
     out.week = sumKinds(d, wf, today);
-    out.previous = sumKinds(d, pf, today - 7);
     out.coverage.weekCounted = allCounted(d, wf, today);
-    out.coverage.previousCounted = allCounted(d, pf, today - 7);
-    if (out.coverage.weekCounted && out.coverage.previousCounted) {
-      var dm = Math.round(out.week.total / 60) - Math.round(out.previous.total / 60);
+    var cf = today - 7, cl = today - 1, pf = today - 14, pl = today - 8;
+    out.complete = { current: sumKinds(d, cf, cl), previous: sumKinds(d, pf, pl), currentCounted: allCounted(d, cf, cl), previousCounted: allCounted(d, pf, pl) };
+    out.coverage.completeCounted = out.complete.currentCounted;
+    out.coverage.previousCounted = out.complete.previousCounted;
+    if (out.complete.currentCounted && out.complete.previousCounted) {
+      var dm = Math.round(out.complete.current.total / 60) - Math.round(out.complete.previous.total / 60);
       out.trend = dm > 0 ? 'up' : dm < 0 ? 'down' : 'same';
-      out.deltaSec = Math.abs(Math.round(out.week.total / 60) - Math.round(out.previous.total / 60)) * 60;
+      out.deltaSec = Math.abs(dm) * 60;
     }
     for (i = wf; i <= today; i++) {
       var k = keyOf(i), day = own(d.d, k) ? d.d[k] : null, c = counted(d, k);
-      out.days.push({ key: k, counted: c, sec: day ? secOfDay(day) : c ? 0 : null });
+      out.days.push({ key: k, counted: c, sec: c ? secOfDay(day) : null });
     }
     // Favorite genres, most watched channels and titles over the last WINDOW_TOPS days.
     var tf = today - WINDOW_TOPS + 1, kids = !!opts.kids, cat = opts.catalog || {}, lost = { sec: 0 };
@@ -447,14 +509,21 @@
     resolve(tsum, cat.series, 's:', tfound, dup);
     out.titles = ranked(tsum, tfound, ok, nameOf, function (it) { return it.kind === 'series' ? 'series' : 'movie'; }, lost);
     out.otherSec = lost.sec;
-    // Finished titles: the watched list's own timestamps in the same window (not time observed by this feature).
+    // Finished titles: the watched list's own timestamps in the same window (not time observed by this feature), but
+    // only those stamped on days when counting was on (never before `since`, never in a gap or after it was turned
+    // off), so the block never reaches back before counting began. `from` is the first counted day of the window and
+    // `full` says every day of the window was counted; `counted` is false when no day of it was (nothing is claimed).
     if (isObj(opts.watched) && typeof opts.classify === 'function') {
-      var from = startMs(keyOf(tf)), f = { movies: 0, episodes: 0, other: 0 }, id;
-      for (id in opts.watched) if (own(opts.watched, id)) {
+      var from = startMs(keyOf(tf)), f = { movies: 0, episodes: 0, other: 0, from: '', full: true, counted: false }, id, n;
+      for (n = tf; n <= today; n++) {
+        if (counted(d, keyOf(n))) { f.counted = true; if (!f.from) f.from = keyOf(n); } else f.full = false;
+      }
+      if (!f.counted) f.full = false;
+      for (id in opts.watched) if (f.counted && own(opts.watched, id)) {
         var ts = opts.watched[id];
-        if (typeof ts !== 'number' || !isFinite(ts) || ts < from || ts > now) continue;
-        var cl = opts.classify(id);
-        if (cl === 'movie') f.movies++; else if (cl === 'episode') f.episodes++; else if (cl === 'other') f.other++;
+        if (typeof ts !== 'number' || !isFinite(ts) || ts < from || ts > now || !counted(d, dayKey(ts))) continue;
+        var cls = opts.classify(id);
+        if (cls === 'movie') f.movies++; else if (cls === 'episode') f.episodes++; else if (cls === 'other') f.other++;
       }
       out.finished = f;
     }
@@ -462,7 +531,7 @@
   }
 
   var api = { RETAIN_DAYS: RETAIN_DAYS, MAX_DAYS: MAX_DAYS, DAY_TOP: DAY_TOP, GENRE_TOP: GENRE_TOP, SEC_DAY_MAX: SEC_DAY_MAX, ADD_MAX: ADD_MAX,
-    TICK_MAX_MS: TICK_MAX_MS, FLUSH_MS: FLUSH_MS, CLOCK_MIN: CLOCK_MIN, TOP_N: TOP_N, WINDOW_TOPS: WINDOW_TOPS,
+    TICK_MAX_MS: TICK_MAX_MS, FLUSH_MS: FLUSH_MS, DESC_TTL_MS: DESC_TTL_MS, CLOCK_MIN: CLOCK_MIN, TOP_N: TOP_N, WINDOW_TOPS: WINDOW_TOPS,
     empty: empty, clean: clean, add: add, setOn: setOn, reset: reset, prune: prune, counted: counted, summary: summary, describe: describe,
     Collector: Collector, Watcher: Watcher, dayKey: dayKey, dayNum: numOf, keyOfNum: keyOf, validKey: validKey, startMs: startMs, hid: hid, genreKey: genreKey,
     genresOf: genresOf, isAdult: adultish, hasData: hasData, total: total, clockOk: clockOk };
