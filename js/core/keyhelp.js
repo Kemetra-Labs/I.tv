@@ -57,7 +57,7 @@
       title: title, back: 'help.back.browse', info: 'panel',
       bar: [['ok', 'common.play'], ['green', 'hint.search'], ['red', 'browse.options'],
         ['yellow', 'hint.fav'], ['blue', 'hint.list']],
-      panel: [['ok', 'common.play'], ['green', 'help.searchCategory'], ['red', 'browse.options'],
+      panel: [['ok', 'common.play'], ['ud', 'help.lens'], ['green', 'help.searchCategory'], ['red', 'browse.options'],
         ['yellow', 'hint.fav'], ['blue', 'hint.list'], ['info', 'help.title']]
     };
   }

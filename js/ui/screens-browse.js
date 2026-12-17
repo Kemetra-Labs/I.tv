@@ -887,12 +887,23 @@
 
   /* ---------------- Movies / Series browse ---------------- */
   // Sort and filter choices come from ITV.catalog.facets: only what the current list has data for.
-  var FILTERS = ['genre', 'lang', 'res', 'decade'];
+  // The same facets drive the live lens bar above the grid (creative council idea 3): one chip per
+  // lens the current category has data for, OK cycles its value, lenses combine, the count beside
+  // the chips is the grid's live size, and Back removes the last lens before it leaves the screen.
+  var FILTERS = ITV.catalog.LENS_KEYS.slice();
   function filterValue(k, v) {
     if (k === 'lang') { var l = t('lang.' + v); return l === 'lang.' + v ? v : l; }
     if (k === 'res') return ITV.titles.qualityLabel(v);
     if (k === 'decade') return t('filter.decadeVal', { a: v, b: v + 9 });
+    if (k === 'rating') return t('filter.ratingVal', { n: v });
+    if (k === 'duration') return t('filter.duration.' + v);
+    if (k === 'fresh' || k === 'unwatched') return t('filter.' + k);
     return String(v);
+  }
+  // A toggle lens names itself (New / Unwatched); the rest read "Genre: Action" / "Genre: Any".
+  function lensLabel(k, v) {
+    if (k === 'fresh' || k === 'unwatched') return t('filter.' + k);
+    return t('filter.row', { k: t('filter.' + k), v: v ? filterValue(k, v) : t('filter.any') });
   }
   function browseScreen(app, kind) {
     var CAT = ITV.catalog;
@@ -907,14 +918,21 @@
     head.appendChild(title); head.appendChild(sub); head.appendChild(optBtn);
     var body = D.h('div', 'browse-body');
     var catEl = D.h('div', 'browse-cats');
+    var lensEl = D.h('div', 'lens-bar');
+    var lensTrack = D.h('div', 'lens-track');
+    var lensCount = D.h('div', 'lens-count');
+    lensEl.appendChild(lensTrack); lensEl.appendChild(lensCount);
     var gridWrap = D.h('div', 'browse-grid');
     var noneEl = D.h('div', 'browse-none hidden', t('filter.none'));
-    body.appendChild(catEl); body.appendChild(gridWrap); body.appendChild(noneEl);
+    body.appendChild(catEl); body.appendChild(lensEl); body.appendChild(gridWrap); body.appendChild(noneEl);
     el.appendChild(head); el.appendChild(body);
     el.appendChild(D.hintsFor(kind === 'movie' ? 'movies' : 'series'));
     // chipSaved: the viewer's own filters while a Home genre chip's filter is on (null otherwise). The chip's
     // filter is for that visit only: the next visit from the rail brings the viewer's filters back.
     var sort = 'default', filt = {}, zone = 'cats', prevZone = 'cats', groups = [], stale = false, chipSaved = null, query = '', queryGroup = null;
+    // Lens bar state: the offered lens keys, the focused chip, switch-on order (Back pops the last
+    // one), the viewer's saved order while a Home genre chip's filter is on, and the facets cache.
+    var lensList = [], lensI = 0, lensHistory = [], chipSavedHistory = null, lensCache = null, lensShift = 0;
     var cats = new UI.VList(catEl, {
       rowH: 76, height: 820,
       render: function (g) {
@@ -937,11 +955,52 @@
     function scheduleFill() { clearTimeout(fillTimer); fillTimer = setTimeout(fill, 150); }
     function flushFill() { if (fillTimer) fill(); }
     function anyFilter() { for (var i = 0; i < FILTERS.length; i++) if (filt[FILTERS[i]]) return true; return false; }
+    // Titles the viewer has started or finished, by id: watched marks, resume progress and history,
+    // with an episode naming its series. Bounded maps (progress/history are capped), rebuilt per
+    // fill so returning from a film is always current. A version group counts as started when any
+    // of its versions was played: the card is that title, whichever copy stands for it.
+    function lensOpts() {
+      var set = Object.create(null), d = app.lib && app.lib.data, sig = '';
+      if (d) {
+        var id, it, wn = 0, wMax = 0, pn = 0, pMax = 0;
+        for (id in d.watched) if (d.watched.hasOwnProperty(id)) {
+          set[id] = 1; wn++; if (d.watched[id] > wMax) wMax = d.watched[id];
+          it = app.catalog.get(id); if (it && it.seriesId) set[it.seriesId] = 1;
+        }
+        for (id in d.progress) if (d.progress.hasOwnProperty(id)) {
+          set[id] = 1; pn++; if (d.progress[id].ts > pMax) pMax = d.progress[id].ts;
+          if (d.progress[id].seriesId) set[d.progress[id].seriesId] = 1;
+        }
+        (d.history || []).forEach(function (h) { set[h.id] = 1; if (h.seriesId) set[h.seriesId] = 1; });
+        // A cheap change signature for the caches (sizes + newest stamps), not the id list itself.
+        sig = wn + ':' + wMax + '|' + pn + ':' + pMax + '|' + (d.history || []).length + ':' + ((d.history || [])[0] || {}).ts;
+      }
+      return { now: Date.now(), sig: sig, started: function (item) {
+        if (set[item.id]) return true;
+        if (!item._g) return false;
+        var vs = app.catalog.variantsOf(item);
+        for (var i = 0; i < vs.length; i++) if (set[vs[i].id]) return true;
+        return false;
+      } };
+    }
+    // One place switches a lens on/off, so the Back order (lensHistory) can never drift from filt.
+    function noteLens(k, was) {
+      var at = lensHistory.indexOf(k);
+      if (!was && filt[k] && at < 0) lensHistory.push(k);
+      if (was && !filt[k] && at >= 0) lensHistory.splice(at, 1);
+    }
+    function setFilter(k, v) {
+      var was = !!filt[k];
+      if (v === '' || v == null) delete filt[k]; else filt[k] = v;
+      noteLens(k, was);
+    }
+    function clearFilters() { filt = {}; lensHistory = []; chipSaved = null; chipSavedHistory = null; }
     // The category's visible titles (provider order), before sorting and filtering.
     function baseList(g) { return !g ? [] : g.all ? visibleAll() : app.catalog.inGroup(kind, g.name, app.hidden()); }
     function shownList(g) {
       if (!g) return [];
-      var f = function (list) { return app.collapse(CAT.filter(CAT.sort(list, sort), filt), sort === 'quality'); };
+      var o = lensOpts();
+      var f = function (list) { return app.collapse(CAT.filter(CAT.sort(list, sort), filt, o), sort === 'quality'); };
       var list;
       if (!g.all) list = f(baseList(g));
       else list = null;
@@ -952,7 +1011,9 @@
       }
       if (list) return list;
       // The whole "All" list is reused until the catalog, hidden set, sort or filters change.
-      var key = JSON.stringify(app.hidden()) + '|' + sort + '|' + JSON.stringify(filt);
+      // "New" moves with the day and "Unwatched" with the library: both belong in the cache key.
+      var key = JSON.stringify(app.hidden()) + '|' + sort + '|' + JSON.stringify(filt) +
+        (filt.fresh ? '|d' + Math.floor(o.now / 86400000) : '') + (filt.unwatched ? '|w' + o.sig : '');
       if (!allCache || allCache.catalog !== app.catalog || allCache.key !== key) allCache = { catalog: app.catalog, key: key, items: f(visibleAll()) };
       if (query && queryGroup === g.name) {
         var onlyAll = {}; allCache.items.forEach(function (it) { onlyAll[it.id] = 1; });
@@ -980,15 +1041,81 @@
       D.dirAuto(sub, sub.textContent);
       noneEl.textContent = query ? t('search.categoryNone', { q: query }) : t('filter.none');
       noneEl.className = 'browse-none' + (g && !items.length && (anyFilter() || query) ? '' : ' hidden');
-      // Nothing left in the grid (a filter with no match): focus never stays on an empty grid. With a
-      // filter on it goes to Sort & filter, where OK offers Clear filters; otherwise to the categories.
-      if (zone === 'grid' && !items.length) setZone(anyFilter() || query ? 'opts' : 'cats');
+      renderLens(items.length);
+      // Nothing left in the grid (a lens combination with no match): focus never stays on an empty
+      // grid. It goes to the lens bar, where OK cycles a lens onward and Back removes the last one;
+      // with no lens bar, to Sort & filter (Clear filters); otherwise to the categories.
+      if (zone === 'grid' && !items.length) setZone(lensList.length ? 'lens' : anyFilter() || query ? 'opts' : 'cats');
+      if (zone === 'lens' && !lensList.length) setZone(items.length ? 'grid' : 'cats');
+    }
+    // The facets of the current category, cached: the bar is rebuilt on every fill, and a pass over
+    // a 50k "All" list per keypress is exactly what an old TV must not do. The cache key carries
+    // everything the facets read (catalog, category, hidden set, started set, day); entering the
+    // screen drops it, so detail-page enrichment (genre/duration/rating) is picked up on return.
+    function lensFacets(g, o) {
+      var key = (g.all ? '*' : g.name) + '|' + JSON.stringify(app.hidden()) + '|' + o.sig + '|' + Math.floor(o.now / 86400000);
+      if (!lensCache || lensCache.catalog !== app.catalog || lensCache.key !== key) {
+        lensCache = { catalog: app.catalog, key: key, fc: CAT.facets(baseList(g), o) };
+      }
+      return lensCache.fc;
+    }
+    // Rebuild the chips for the current category: a lens the data supports, plus any lens already
+    // on (its chip is the way to cycle it off even where this category has no data for it). With
+    // no chips the bar hides and the grid takes its height back (css .lens-off).
+    function renderLens(count) {
+      var g = cats.current(), wasKey = lensList[lensI];
+      var fc = g ? lensFacets(g, lensOpts()) : { filters: {} };
+      lensList = FILTERS.filter(function (k) { return fc.filters[k] || filt[k]; });
+      lensI = wasKey && lensList.indexOf(wasKey) >= 0 ? lensList.indexOf(wasKey) : Math.min(lensI, Math.max(0, lensList.length - 1));
+      el.className = el.className.replace(/ ?\blens-off\b/g, '') + (lensList.length ? '' : ' lens-off');
+      D.clear(lensTrack);
+      lensList.forEach(function (k, i) {
+        var chip = D.h('div', 'lens-chip' + (filt[k] ? ' lens-on' : '') + (zone === 'lens' && i === lensI ? ' focused' : ''));
+        chip.appendChild(D.dirAuto(D.h('span', 'lens-chip-label', lensLabel(k, filt[k])), lensLabel(k, filt[k])));
+        chip.setAttribute('data-lens', k);
+        chip.setAttribute('aria-label', t('lens.aria', { k: t('filter.' + k), v: filt[k] ? filterValue(k, filt[k]) : t('filter.any') }));
+        chip.setAttribute('aria-pressed', filt[k] ? 'true' : 'false');
+        chip.setAttribute('aria-posinset', i + 1);
+        chip.setAttribute('aria-setsize', lensList.length);
+        lensTrack.appendChild(chip);
+      });
+      lensCount.textContent = ITV.i18n.plural('common.items', count);
+      // Keep the focused chip in view when the chips overflow the bar (transform only).
+      var chip = lensTrack.childNodes[lensI];
+      if (chip && lensEl.clientWidth) {
+        var room = lensEl.clientWidth - 210, x = chip.offsetLeft, w = chip.offsetWidth;
+        if (x + lensShift < 0) lensShift = -x;
+        if (x + w + lensShift > room) lensShift = room - (x + w);
+        var over = Math.max(0, lensTrack.scrollWidth - room);
+        lensShift = ITV.i18n.rtl() ? Math.max(0, Math.min(over, lensShift)) : Math.min(0, Math.max(-over, lensShift));
+        lensTrack.style.transform = 'translate(' + lensShift + 'px,0)';
+        lensTrack.style.webkitTransform = lensTrack.style.transform;
+      }
+    }
+    // OK on a chip cycles that lens through the values this category offers (Any at both ends of
+    // the cycle) and the grid follows at once; the focus stays on the chip.
+    function cycleChip() {
+      var k = lensList[lensI];
+      if (!k) return;
+      var g = cats.current(), fc = g ? lensFacets(g, lensOpts()) : { filters: {} };
+      var vals = (fc.filters[k] || []).map(function (v) { return v.value; });
+      if (!vals.length && filt[k]) vals = [filt[k]]; // no data here: OK still switches it off
+      var was = !!filt[k];
+      CAT.cycleLens(filt, k, vals);
+      noteLens(k, was);
+      chipSaved = null; chipSavedHistory = null; // the viewer chose these lenses: they stay
+      fill(true);
     }
     function visibleAll(h) { h = h || app.hidden(); return app.catalog.kinds[kind].filter(function (it) { return !CAT.isHidden(it, h); }); }
     function setZone(z) {
       if (z === 'opts' && zone !== 'opts') prevZone = zone;
       zone = z; cats.setFocused(z === 'cats'); grid.setFocused(z === 'grid');
       optBtn.className = 'btn browse-opts' + (z === 'opts' ? ' focused' : '');
+      // The chips carry the focus ring only in their zone (one .focused on screen, for the reader).
+      for (var i = 0; i < lensTrack.childNodes.length; i++) {
+        var chip = lensTrack.childNodes[i];
+        chip.className = chip.className.replace(/ focused/g, '') + (z === 'lens' && i === lensI ? ' focused' : '');
+      }
     }
     // Category counts as the grid shows them: one per group of versions (counted in one pass, only
     // when the catalog has versions).
@@ -1019,7 +1146,7 @@
     // Options: Sort, then each filter the current category has enough data for, then Clear.
     function options() {
       flushFill();
-      var fc = CAT.facets(baseList(cats.current()));
+      var fc = lensFacets(cats.current() || { name: '' }, lensOpts());
       var g = cats.current();
       var items = [{ label: t('search.inCategory', { c: g ? g.name : '' }), value: 'search' }];
       if (query) items.push({ label: t('search.clearCategory'), value: 'clearsearch' });
@@ -1031,7 +1158,7 @@
       UI.menu({ title: t('browse.options'), items: items, onPick: function (it) {
         if (it.value === 'search') { setTimeout(askSearch, 0); return; }
         if (it.value === 'clearsearch') { query = ''; queryGroup = null; fill(); return; }
-        if (it.value === 'clear') { filt = {}; chipSaved = null; fill(); return; }
+        if (it.value === 'clear') { clearFilters(); fill(); return; }
         setTimeout(function () { it.value === 'sort' ? sortMenu(fc) : filterMenu(it.value, fc); }, 0);
       } });
     }
@@ -1054,48 +1181,73 @@
       if (filt[k] && !vals.some(function (v) { return v.active; })) vals.unshift({ label: filterValue(k, filt[k]), value: filt[k], active: true });
       UI.menu({ title: t('filter.' + k), items: [{ label: t('filter.any'), value: '', active: !filt[k] }].concat(vals),
         onPick: function (it) {
-          if (it.value === '' || it.value == null) delete filt[k]; else filt[k] = it.value;
-          chipSaved = null; // the viewer chose these filters: they stay
+          setFilter(k, it.value);
+          chipSaved = null; chipSavedHistory = null; // the viewer chose these filters: they stay
           fill();
         } });
     }
     return {
       el: el,
       enter: function (p, isBack) {
+        lensCache = null; // enrichment / watched state may have moved while this screen was away
         // A genre chip on Home (round 9) opens All with only that genre filter, for this visit: the viewer's
         // own filters are put aside and come back on the next visit without a chip.
         if (!isBack) { query = ''; queryGroup = null; }
         if (!isBack && p && p.genre) {
-          if (!chipSaved) chipSaved = filt;
-          filt = { genre: p.genre }; delete p.genre; build(false); setZone(grid.items.length ? 'grid' : 'cats'); stale = false; return;
+          if (!chipSaved) { chipSaved = filt; chipSavedHistory = lensHistory; }
+          filt = { genre: p.genre }; lensHistory = ['genre']; delete p.genre; build(false); setZone(grid.items.length ? 'grid' : 'cats'); stale = false; return;
         }
-        if (!isBack && chipSaved) { filt = chipSaved; chipSaved = null; }
+        if (!isBack && chipSaved) { filt = chipSaved; lensHistory = chipSavedHistory || []; chipSaved = null; chipSavedHistory = null; }
         if (!isBack) { build(false); setZone('cats'); }
         else if (stale) { build(true); setZone(zone); }
-        else { grid.render(); setZone(zone); }
+        else { fill(true); setZone(zone); }
         stale = false;
       },
       // A hidden screen rebuilds when it is next entered; sorting 50k titles while invisible is wasted work.
-      dataChanged: function () { if (!el.className.match(/hidden/)) build(true); else stale = true; },
-      focus: function () { setZone(zone); }, blur: function () { cats.setFocused(false); grid.setFocused(false); optBtn.className = 'btn browse-opts'; },
+      dataChanged: function () { lensCache = null; if (!el.className.match(/hidden/)) build(true); else stale = true; },
+      focus: function () { setZone(zone); },
+      blur: function () {
+        cats.setFocused(false); grid.setFocused(false); optBtn.className = 'btn browse-opts';
+        for (var i = 0; i < lensTrack.childNodes.length; i++) {
+          lensTrack.childNodes[i].className = lensTrack.childNodes[i].className.replace(/ focused/g, '');
+        }
+      },
       key: function (k) {
         if (k === 'GREEN') { askSearch(); return true; }
         if (k === 'BACK' && query && zone !== 'opts') { query = ''; queryGroup = null; fill(); return true; }
+        // Back removes the last lens before it leaves the screen (one step out at a time, like a
+        // layer). From Sort & filter it first returns to where the viewer was, as before.
+        if (k === 'BACK' && zone !== 'opts' && CAT.popLens(filt, lensHistory)) { chipSaved = null; chipSavedHistory = null; fill(true); return true; }
         if (k === 'RED') { options(); return true; }
         if (zone === 'opts') {
           if (k === 'OK') { options(); return true; }
-          if (k === 'DOWN' || k === 'BACK') { setZone(prevZone === 'grid' && grid.items.length ? 'grid' : 'cats'); return true; }
+          if (k === 'DOWN' || k === 'BACK') { setZone(prevZone === 'grid' && grid.items.length ? 'grid' : prevZone === 'lens' && lensList.length ? 'lens' : 'cats'); return true; }
           if (UI.hdir(k) < 0) { setZone('cats'); return false; } // on to the rail, like the list
           return true;
         }
+        if (zone === 'lens') {
+          var d = UI.hdir(k);
+          if (d) {
+            var next = lensI + d;
+            if (next < 0) { setZone('cats'); return true; } // before the first chip: the categories
+            if (next < lensList.length) { lensI = next; renderLens(grid.items.length); setZone('lens'); }
+            return true;
+          }
+          if (k === 'OK') { cycleChip(); return true; }
+          if (k === 'DOWN') { if (grid.items.length) setZone('grid'); return true; }
+          if (k === 'UP') { setZone('opts'); return true; }
+          if (k === 'BACK') { setZone(grid.items.length ? 'grid' : 'cats'); return true; }
+          return false;
+        }
         if (zone === 'cats') {
-          if (UI.hdir(k) > 0) { flushFill(); if (grid.items.length) setZone('grid'); return true; }
+          if (UI.hdir(k) > 0) { flushFill(); if (grid.items.length) setZone('grid'); else if (lensList.length) setZone('lens'); return true; }
           if (k === 'UP' && cats.i === 0) { setZone('opts'); return true; }
           return cats.key(k);
         }
         var it = grid.current();
         if (cardKey(app, k, it)) { grid.setItems(grid.items, true); return true; }
-        if (k === 'UP' && grid.i < grid.cols) { setZone('opts'); return true; }
+        // Up from the first row reaches the lens bar (Sort & filter when no lens has data).
+        if (k === 'UP' && grid.i < grid.cols) { setZone(lensList.length ? 'lens' : 'opts'); return true; }
         if (grid.key(k)) return true;
         if (UI.hdir(k) < 0 || k === 'BACK') { setZone('cats'); return true; }
         return k === 'UP';
@@ -1103,6 +1255,11 @@
       click: function (tg) {
         var n = tg; while (n && n !== el) {
           if (n === optBtn) { if (UI.pointer.hovering) { setZone('opts'); return true; } setZone('opts'); options(); return true; }
+          if (n.getAttribute && n.getAttribute('data-lens')) {
+            lensI = lensList.indexOf(n.getAttribute('data-lens'));
+            if (UI.pointer.hovering) { setZone('lens'); return true; }
+            setZone('lens'); cycleChip(); return true;
+          }
           if (n === catEl) { setZone('cats'); return cats.click(tg); } if (n === gridWrap) { setZone('grid'); return grid.click(tg); } n = n.parentNode;
         }
       }

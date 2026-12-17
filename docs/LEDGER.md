@@ -154,7 +154,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Library (R5) | Title parser; Clean titles option (off by default) | IMPLEMENTED AND VERIFIED (unit) / IMPLEMENTED (option) | test/titles.test.js |
 | Library (R5) | Quality version grouping, Versions menu, played version becomes the card (final F1), saved groups on cold start (final TV-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | catalog-r5, library-r5, r5.js, final.js |
 | Library (R5) | Custom collections | IMPLEMENTED AND VERIFIED (unit, desktop) | r5.js |
-| Library (R5) | Sort and filter in Movies / Series (only options the data supports) | IMPLEMENTED AND VERIFIED (desktop) | r5.js |
+| Library (R5) | Sort and filter in Movies / Series (only options the data supports), plus the live lens bar above the grid (genre / decade / language / quality / rating 7+ / duration / new / unwatched chips, OK cycles, lenses combine, live count, Back removes the last lens; a lens with too little data is not offered) | IMPLEMENTED AND VERIFIED (unit); look and keys on a TV DEVICE VALIDATION REQUIRED | r5.js; test/lens-bar.test.js; TEST-MATRIX LENS-1 to LENS-3 |
 | Library (R5) | TMDB enrichment with the user's key | EXPERIMENTAL (off by default); IMPLEMENTED AND VERIFIED (unit, desktop with a stubbed API); real API never reached here, DEVICE VALIDATION REQUIRED | test/tmdb.test.js |
 | Library | Arabic synopses: in an Arabic UI, a TMDB overview that really is Arabic (language=ar) is shown instead of the provider's English plot for films and series (detail page and Home hero), and episode plots are fetched one season at a time (tv/{id}/season/{n}, 350 ms settle, one request per season viewed) into ep.plotAr; the provider plot is never overwritten and stays when TMDB has no Arabic overview (no machine translation invented), an English UI is unchanged, answers are cached per language (no-Arabic season answers only 7 days), private sessions use the cache only. Needs TMDB on with the user's own key (off by default); without a key nothing changes | IMPLEMENTED AND VERIFIED (unit, stubbed API); real Arabic overviews on a TV DEVICE VALIDATION REQUIRED | test/tmdb.test.js; TEST-MATRIX R5-7 |
 | Library (R5) | Intro / recap / credits skip | NOT SUPPORTED (no source supplies markers) | round 5 notes |
@@ -465,7 +465,8 @@ oldest supported platform (webOS 3 / Chromium 38) as the floor.
   goes Home or to the rail, and only Home's rail asks to exit (Cancel focused). Named
   exceptions that predate the contract and stay: the live banner's first Back right after
   zapping only hides the banner; Back in Live / Movies with an in-category search typed
-  clears the search first; Settings opened from the Health Center returns there; Back stops
+  clears the search first, and in Movies / Series it then removes the last filter lens
+  (the lens bar below) before the zone step; Settings opened from the Health Center returns there; Back stops
   voice listening in Search. Dispatch order is frozen with it: dialog, player, rail, screen,
   Back, rail edge, Green search.
 - **The colour-key map is frozen as it is; the teaching now matches it.** The tips no longer
@@ -1861,6 +1862,29 @@ panel). Search folding already treated ؤ / ئ as و / ي (`titles.searchKey`, n
 IMPLEMENTED AND VERIFIED (unit, `test/arabic-daily.test.js`); reading the meta lines and the
 cross-language keyboard on a real TV is DEVICE VALIDATION REQUIRED (TEST-MATRIX AR-1 to AR-3).
 
+## Live lens bar (2026-12-16, creative council idea 3)
+
+IMPLEMENTED AND VERIFIED (unit, `test/lens-bar.test.js`); the look, chip overflow and keys on
+a real remote are DEVICE VALIDATION REQUIRED (TEST-MATRIX LENS-1 to LENS-3). Above the Movies /
+Series grid sits a persistent chip bar: genre / decade / language / quality from the existing
+`catalog.facets`, plus rating 7+, duration (under 1h / 1-2h / over 2h), new (added within
+30 days) and unwatched (no watched mark, progress or history for the title or any of its
+versions; an episode names its series). Up from the grid's first row reaches the bar, Left /
+Right move between chips (mirrored in Arabic), OK cycles a lens Any -> values -> Any and the
+grid and the count beside the chips update at once, lenses combine, Down returns to the grid,
+Up reaches Sort & filter, and Back removes the last lens switched on before it leaves the
+screen (the Sort & filter menu offers the same lenses; one filter set, two doors). Honesty
+rules, same as the facets they extend: a lens needs >=4 titles and >=20% of the category
+carrying its field, and a toggle (7+ / new / unwatched) is offered only when it would remove
+something and leave something. Duration is the expected casualty: list payloads carry none
+(a film's arrives with its detail info, a series' with its episodes), so that chip stays
+hidden until enough titles actually carry one -- never estimated. With no chips the bar hides
+and the grid takes its height back. Facets are cached per category / hidden set / started set
+/ day (entering the screen drops the cache, so detail enrichment and watched state are picked
+up on return), so cycling a lens never rescans a 50k "All" list for its chips. Chips carry
+aria-label / aria-pressed / position for the spoken focus and reading bar, follow the visual
+freeze (palette, 24 px floor, 4 px ring, brand active marker, themes, Large text, Reduce
+motion), and the INFO panel teaches the bar (`help.lens`).
 
 ## One-decision hero (2026-12-17, creative council idea 2)
 

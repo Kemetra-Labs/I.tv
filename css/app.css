@@ -194,7 +194,7 @@ html .prof-name[dir=auto] { text-align: center; }
 .scr-browse .browse-title, .scr-settings > .browse-title, .scr-live .browse-title { position: relative; }
 .browse-body { position: absolute; left: 160px; top: 180px; right: 0; bottom: 70px; }
 .browse-cats { position: absolute; left: 20px; top: 0; width: 400px; height: 820px; }
-.browse-grid { position: absolute; left: 430px; top: -10px; right: 0; height: 820px; overflow: hidden; }
+.browse-grid { position: absolute; left: 430px; top: 64px; right: 0; height: 756px; overflow: hidden; }
 .grid-track { position: absolute; left: 0; top: 22px; right: 0; -webkit-transition: -webkit-transform .2s ease-out; transition: transform .2s ease-out; }
 .browse-grid .card { margin-left: 22px; }
 
@@ -651,8 +651,30 @@ html .prof-name[dir=auto] { text-align: center; }
 [dir=rtl] .browse-opts { right: auto; left: 0; }
 .scr-browse .browse-sub { padding-right: 360px; }
 [dir=rtl] .scr-browse .browse-sub { padding-right: 0; padding-left: 360px; }
-.browse-none { position: absolute; left: 470px; top: 60px; right: 40px; font-size: 30px; color: #9aa3b5; }
+.browse-none { position: absolute; left: 470px; top: 140px; right: 40px; font-size: 30px; color: #9aa3b5; }
 [dir=rtl] .browse-none { left: 40px; right: 470px; }
+/* Live lens bar (creative council idea 3): filter chips above the Movies / Series grid, the grid's
+   live count at the far end. A lens with too little data has no chip; with no chips at all the bar
+   hides and the grid takes its height back. An active lens keeps the brand marker (border + inset
+   bar, as .card-chip.chip-on); focus is the one 4 px white ring. */
+.lens-bar { position: absolute; left: 452px; top: 0; right: 40px; height: 64px; overflow: hidden; }
+[dir=rtl] .lens-bar { left: 40px; right: 452px; }
+.lens-track { position: absolute; left: 0; right: 0; top: 6px; white-space: nowrap; padding-right: 210px;
+  -webkit-transition: -webkit-transform .18s ease-out; transition: transform .18s ease-out; }
+[dir=rtl] .lens-track { padding-right: 0; padding-left: 210px; }
+.lens-chip { display: inline-block; vertical-align: top; height: 52px; line-height: 48px; padding: 0 22px; margin-right: 12px;
+  max-width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-radius: 26px; background: #1d2028; border: 2px solid #2c303a; color: #eef1f6; font-size: 24px; font-weight: 700; }
+[dir=rtl] .lens-chip { margin-right: 0; margin-left: 12px; }
+.lens-chip-label { display: block; overflow: hidden; text-overflow: ellipsis; }
+.lens-chip.lens-on { background: #262a33; border-color: #ff3d6e; box-shadow: inset 0 -5px 0 #ff3d6e; }
+.lens-chip.focused { border-color: #fff; box-shadow: 0 0 0 4px #fff; -webkit-transform: scale(1.06); transform: scale(1.06); }
+.lens-chip.lens-on.focused { box-shadow: 0 0 0 4px #fff, inset 0 -5px 0 #ff3d6e; }
+.lens-count { position: absolute; right: 0; top: 6px; height: 52px; line-height: 52px; font-size: 24px; font-weight: 700; color: #9aa3b5; }
+[dir=rtl] .lens-count { right: auto; left: 0; }
+.lens-off .lens-bar { display: none; }
+.lens-off .browse-grid { top: -10px; height: 820px; }
+.lens-off .browse-none { top: 60px; }
 .prompt-box { left: 450px; top: 110px; width: 940px; }
 .prompt-field { height: 76px; line-height: 76px; padding: 0 24px; font-size: 32px; background: #000; border-radius: 14px; border: 3px solid #2c303a;
   white-space: nowrap; overflow: hidden; margin-bottom: 18px; }
@@ -832,12 +854,12 @@ body.theme-midnight, .theme-midnight .scr, .theme-midnight .hints, .theme-midnig
 [dir=rtl] .theme-midnight .detail-shade { background: linear-gradient(270deg, #0b1220 35%, rgba(11,18,32,.6) 70%, rgba(11,18,32,.3) 100%), linear-gradient(0deg, #0b1220 30%, rgba(11,18,32,0) 70%); }
 .theme-midnight .chan, .theme-midnight .set-row, .theme-midnight .ep, .theme-midnight .guide-ch, .theme-midnight .guide-prog, .theme-midnight .kb-key,
 .theme-midnight .search-field, .theme-midnight .modal-box, .theme-midnight .skel-card, .theme-midnight .welcome-action, .theme-midnight .form-input { background-color: #131c2e; }
-.theme-midnight .btn, .theme-midnight .btn-more, .theme-midnight .mitem, .theme-midnight .vrow.selected, .theme-midnight .card-chip, .theme-midnight .guide-prog.live, .theme-midnight .pin-key { background-color: #1b2640; }
+.theme-midnight .btn, .theme-midnight .btn-more, .theme-midnight .mitem, .theme-midnight .vrow.selected, .theme-midnight .card-chip, .theme-midnight .lens-chip, .theme-midnight .guide-prog.live, .theme-midnight .pin-key { background-color: #1b2640; }
 .theme-midnight .guide-prog.past { background-color: #0e1626; }
 .theme-midnight .set-row.info { background-color: transparent; }
 .theme-midnight .vrow.focused, .theme-midnight .vrow.focused.chan, .theme-midnight .vrow.focused.ep, .theme-midnight .vrow.focused.set-row, .theme-midnight .vrow.focused.mitem,
 .theme-midnight .guide-prog.focused, .theme-midnight .zap-row.focused, .theme-midnight .rail-item.focused { background-color: #2a3a58; }
-.theme-midnight .btn.focused, .theme-midnight .kb-key.focused, .theme-midnight .pin-key.focused, .theme-midnight .card-chip.focused { background-color: #34486d; }
+.theme-midnight .btn.focused, .theme-midnight .kb-key.focused, .theme-midnight .pin-key.focused, .theme-midnight .card-chip.focused, .theme-midnight .lens-chip.focused { background-color: #34486d; }
 .theme-midnight .btn-primary, .theme-midnight .btn-primary.focused { background-color: #e0245a; }
 .theme-midnight .zap-list { background: linear-gradient(90deg, rgba(11,18,32,.95) 70%, rgba(11,18,32,0)); }
 [dir=rtl] .theme-midnight .zap-list { background: linear-gradient(270deg, rgba(11,18,32,.95) 70%, rgba(11,18,32,0)); }
@@ -847,11 +869,11 @@ body.theme-contrast { color: #fff; }
 .theme-contrast .card-sub, .theme-contrast .browse-sub, .theme-contrast .chan-now, .theme-contrast .set-note, .theme-contrast .ep-meta, .theme-contrast .li-desc,
 .theme-contrast .hints, .theme-contrast .cat-count, .theme-contrast .hero-plot, .theme-contrast .hero-meta, .theme-contrast .detail-plot, .theme-contrast .card-title,
 .theme-contrast .row-title, .theme-contrast .rail-item, .theme-contrast .guide-prog, .theme-contrast .guide-tick, .theme-contrast .zap-prog, .theme-contrast .chan-num,
-.theme-contrast .modal-text, .theme-contrast .empty-state, .theme-contrast .search-msg, .theme-contrast .chip-kind, .theme-contrast .detail-credits,
+.theme-contrast .modal-text, .theme-contrast .empty-state, .theme-contrast .search-msg, .theme-contrast .chip-kind, .theme-contrast .lens-count, .theme-contrast .detail-credits,
 .theme-contrast .hero-title-ar, .theme-contrast .detail-title-ar { color: #fff; }
 .theme-contrast .guide-prog.past { color: #d6d9de; }
 .theme-contrast .chan, .theme-contrast .set-row, .theme-contrast .ep, .theme-contrast .guide-ch, .theme-contrast .guide-prog, .theme-contrast .kb-key, .theme-contrast .mitem,
-.theme-contrast .btn, .theme-contrast .btn-more, .theme-contrast .card-chip, .theme-contrast .search-field, .theme-contrast .pin-key { background-color: #000; border-color: #c8ccd4; }
+.theme-contrast .btn, .theme-contrast .btn-more, .theme-contrast .card-chip, .theme-contrast .lens-chip, .theme-contrast .search-field, .theme-contrast .pin-key { background-color: #000; border-color: #c8ccd4; }
 .theme-contrast .chan, .theme-contrast .set-row, .theme-contrast .ep, .theme-contrast .guide-ch, .theme-contrast .guide-prog, .theme-contrast .kb-key, .theme-contrast .mitem,
 .theme-contrast .pin-key { box-shadow: inset 0 0 0 2px #8a8f99; }
 .theme-contrast .set-row.info { box-shadow: none; }
@@ -860,7 +882,7 @@ body.theme-contrast { color: #fff; }
 .theme-contrast .modal-box { background: #000; border: 3px solid #fff; }
 .theme-contrast .vrow.focused, .theme-contrast .vrow.focused.chan, .theme-contrast .vrow.focused.ep, .theme-contrast .vrow.focused.set-row, .theme-contrast .vrow.focused.mitem,
 .theme-contrast .guide-prog.focused, .theme-contrast .zap-row.focused, .theme-contrast .rail-item.focused { background-color: #000; color: #fff; box-shadow: inset 0 0 0 6px #ffd400; }
-.theme-contrast .btn.focused, .theme-contrast .kb-key.focused, .theme-contrast .pin-key.focused, .theme-contrast .card-chip.focused { background-color: #000; color: #fff; border-color: #ffd400; box-shadow: 0 0 0 6px #ffd400; }
+.theme-contrast .btn.focused, .theme-contrast .kb-key.focused, .theme-contrast .pin-key.focused, .theme-contrast .card-chip.focused, .theme-contrast .lens-chip.focused { background-color: #000; color: #fff; border-color: #ffd400; box-shadow: 0 0 0 6px #ffd400; }
 .theme-contrast .card.focused .art { box-shadow: 0 0 0 6px #ffd400; }
 .theme-contrast .kb-key.voice-busy { background-color: #ffd400; color: #000; }
 .theme-contrast .vrow.selected { box-shadow: inset 0 0 0 2px #8a8f99, inset 8px 0 0 #fff; }
@@ -910,7 +932,7 @@ body.theme-contrast { color: #fff; }
    loading spinners keep turning: a still ring would look like a frozen app. */
 .reduce-motion *, .reduce-motion *:before, .reduce-motion *:after { -webkit-transition: none !important; transition: none !important; -webkit-animation: none !important; animation: none !important; }
 .reduce-motion .spinner, .reduce-motion .player-spinner { -webkit-animation: spin 1s linear infinite !important; animation: spin 1s linear infinite !important; }
-.reduce-motion .card.focused, .reduce-motion .btn.focused, .reduce-motion .kb-key.focused { -webkit-transform: none; transform: none; }
+.reduce-motion .card.focused, .reduce-motion .btn.focused, .reduce-motion .kb-key.focused, .reduce-motion .lens-chip.focused { -webkit-transform: none; transform: none; }
 
 /* ===================== Branding: Zezo T.V ===================== */
 /* Launch intro (js/ui/brand.js). Above everything (the screensaver is 90). The logo is still and in place from
@@ -1255,7 +1277,7 @@ html .osd-pause-times[dir=auto] { text-align: center; }
 .text-large .kb-wide, .text-large .syn-meta, .text-large .xfer-info, .text-large .xfer-pos,
 .text-large .chip-kind, .text-large .li-why, .text-large .osd-src, .text-large .te-unit,
 .text-large .home-live-badge, .text-large .priv-badge,
-.text-large .browse-opts, .text-large .live-opts, .text-large .chan-srcs, .text-large .chan-cu,
+.text-large .browse-opts, .text-large .live-opts, .text-large .chan-srcs, .text-large .chan-cu, .text-large .lens-chip, .text-large .lens-count,
 .text-large .detail-seasons .btn, .text-large .ep-panel-seasons .btn { font-size: 28px; }
 .text-large .browse-sub, .text-large .guide-meta, .text-large .form-msg, .text-large .next-count,
 .text-large .cat, .text-large .syn-plot { font-size: 32px; }
