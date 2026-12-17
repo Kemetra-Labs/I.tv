@@ -21,7 +21,8 @@ var COUNTED = ['common.items', 'common.channels', 'common.minLeft', 'resume.from
   'health.p.guideOld', 'health.p.playNetwork', 'health.p.playOffline',
   'xfer.n.fav', 'xfer.n.list', 'xfer.n.coll', 'xfer.n.groups', 'xfer.n.prog', 'xfer.n.chnum',
   'xfer.n.prefs', 'xfer.n.hist', 'decision.startsIn', 'decision.reminderStarts',
-  'ticket.minutes', 'ticket.hours', 'ticket.episodesLeft', 'ticket.daysLater'];
+  'ticket.minutes', 'ticket.hours', 'ticket.episodesLeft', 'ticket.daysLater',
+  'sub.daysLeft', 'sub.hoursLeft', 'sub.conn', 'sub.toastDays', 'sub.toastHours'];
 
 test('every counted key has all plural forms in both languages', function () {
   COUNTED.forEach(function (k) {

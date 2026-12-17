@@ -1141,6 +1141,37 @@
     app.store.remove('favorites'); app.store.remove('recent');
   }
 
+  /* ---------------- Subscription Center (lane C2; js/core/subscription.js) ----------------
+     Remembers what each source's own account answer said during a refresh that already happens (no extra
+     request, no polling), and shows an optional local expiry reminder. TV-wide, because sources are. */
+  var subState = null;
+  app.subState = function () {
+    if (!subState) subState = ITV.subscription.clean(app.store.get('subs', null));
+    return subState;
+  };
+  function subTrack(res, cacheOnly) {
+    try {
+      var SUB = ITV.subscription, st = app.subState(), now = Date.now(), changed = false;
+      if (!cacheOnly) app.sources.forEach(function (s) { if (SUB.record(st, s, res.status[s.id], now)) changed = true; });
+      if (SUB.prune(st, app.sources)) changed = true;
+      if (changed) app.store.set('subs', st);
+    } catch (e) { /* the Subscription Center never breaks a refresh */ }
+  }
+  // One reminder per call, the most urgent. Called AFTER the refresh's own toast (one toast element: the
+  // "titles loaded" toast would replace it) and never while booting, on "Who's watching?", in a Kids profile or
+  // over the full-screen player: it stays due, and nothing is marked until it is actually shown.
+  app.subRemind = function () {
+    try {
+      var SUB = ITV.subscription, st = app.subState(), tp = app.top();
+      if (app.booting || (tp && (tp.name === 'player' || tp.name === 'profiles'))) return;
+      if (app.lib.pref('expiryReminder') === false || app.isKids()) return;
+      var d = SUB.due(st, app.sources, Date.now());
+      if (!d.length) return;
+      if (SUB.markShown(st, d[0].id, d[0].rank)) app.store.set('subs', st);
+      app.toast(SUB.reminderText(d[0], { t: t, plural: I18N.plural }), 7000);
+    } catch (e) { /* never breaks a refresh */ }
+  };
+
   // refresh({cacheOnly, quiet, forceGuide}, done). forceGuide: fetch the guide now even if the saved
   // copy is recent (a failed fetch still falls back to the saved copy; it is never deleted first).
   app.refresh = function (opts, done) {
@@ -1209,8 +1240,10 @@
           hz('timing', opts.cacheOnly ? 'cacheRestore' : 'networkLoad', loadMs);
           hz('timing', 'catalogBuild', app.perf.catalogMs);
           if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceResult', s, res.status[s.id]); });
+          subTrack(res, !!opts.cacheOnly);
           loadGuide(res.epgUrls, !!opts.cacheOnly, !!opts.forceGuide && !opts.cacheOnly);
           if (!opts.quiet && !opts.cacheOnly) app.toast(I18N.plural('toast.loaded', app.catalog.count()));
+          app.subRemind();
           if (done) done(res);
           refreshScreens();
           setTimeout(maybeTips, 600);
@@ -1861,6 +1894,7 @@
       // With "Who's watching?" open, these run once the viewer keeps this profile (another one reloads).
       if (picking && !startupPicked) { if (anyCache) startupSteps = steps; else app.refresh({}); return; }
       steps();
+      setTimeout(app.subRemind, 1500); // due reminders wait for the first calm moment (not booting, not over the player)
       introReady(); // Home has the saved catalog (or its outlines when there is none): the intro may end
     });
   }

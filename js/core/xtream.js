@@ -70,6 +70,8 @@
 
   /* ---------- auth ---------- */
 
+  function sent(v) { return v != null && String(v).trim() !== ''; }
+
   function normalizeAuth(json) {
     if (!json || typeof json !== 'object') return { ok: false, error: 'bad_response' };
     var u = json.user_info || {}, s = json.server_info || {};
@@ -83,7 +85,11 @@
       formats: arr(u.allowed_output_formats).map(str),
       serverTz: str(s.timezone),
       serverNow: secs(s.timestamp_now),
-      https: str(s.server_protocol) === 'https'
+      https: str(s.server_protocol) === 'https',
+      // Which account fields the panel actually sent (a missing field and a sent 0 look alike above, and a missing
+      // status reads as Active once auth succeeded).
+      // Subscription Center (js/core/subscription.js) uses this to say "not provided" instead of guessing.
+      has: { exp: sent(u.exp_date), max: sent(u.max_connections), active: sent(u.active_cons) && parseFloat(u.active_cons) >= 0, status: sent(u.status) }
     };
     if (!auth) return { ok: false, error: 'auth_failed', info: info };
     if (status && !/^active$/i.test(status)) return { ok: false, error: 'account_' + status.toLowerCase(), info: info };
@@ -214,7 +220,7 @@
     getJson(apiUrl(src), function (err, json) {
       if (err) return done(err);
       var auth = normalizeAuth(json);
-      if (!auth.ok) { var e = new Error(auth.error); e.code = auth.error; return done(e); }
+      if (!auth.ok) { var e = new Error(auth.error); e.code = auth.error; if (auth.info) e.info = auth.info; return done(e); }
       result.info = auth.info;
       var steps = [
         ['live', 'get_live_categories', 'get_live_streams', normalizeLive],
