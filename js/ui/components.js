@@ -5,7 +5,7 @@
  */
 (function (root) {
   'use strict';
-  var ITV = root.ITV, U = ITV.util, D = ITV.dom, IQ = ITV.imgqueue;
+  var ITV = root.ITV, U = ITV.util, D = ITV.dom, IQ = ITV.imgqueue, RH = ITV.rhythm, PH = ITV.posterhalo;
   function rtl() { return ITV.i18n.rtl(); }
   // Set while a pointer hover (Magic Remote) is dispatched: click() then only moves focus, so one
   // press on the focused item selects it, as LG's pointer convention expects.
@@ -21,11 +21,152 @@
   // +1 / -1 for the horizontal direction a key means, respecting RTL layouts.
   function hdir(k) { if (k !== 'LEFT' && k !== 'RIGHT') return 0; var d = k === 'RIGHT' ? 1 : -1; return rtl() ? -d : d; }
 
+  /* ---------------- Chase scrolling («إيقاع الريموت», js/core/rhythm.js) ----------------
+   * Logical focus is immediate: key() moves the index and the focus ring in the same
+   * press, exactly as before. Only the visual offset (a strip, a track) chases its
+   * target on one rAF loop per component, with exponential damping: re-targeting
+   * moves the goal, nothing queues, and the offset can never overshoot. Calm presses
+   * glide with a heavy tau; rapid presses / key repeat become a fast belt -- the
+   * container gains .belt (css drops the card zoom), artwork for passing cards is
+   * demoted to the off-screen tier, and onFocus carries meta.belt so the hero stops
+   * chasing passers-by. When the belt ends and the offset has settled, onSettle
+   * fires once: decorations and artwork tiers come back and the hero is shown for
+   * the title the viewer actually stopped on. Rebuilds, pointer clicks and Reduce
+   * motion snap instantly (content never slides under a resting pointer), as does
+   * an engine without rAF. */
+  var rafFn = root.requestAnimationFrame || root.webkitRequestAnimationFrame || null;
+  var cancelRafFn = root.cancelAnimationFrame || root.webkitCancelAnimationFrame || null;
+  function reducedMotion(o) {
+    if (o && o.reducedMotion) return !!o.reducedMotion();
+    return typeof document !== 'undefined' && !!document.body &&
+      /\breduce-motion\b/.test(document.body.className || '');
+  }
+  function setTransform(el, x, y) {
+    var v = 'translate(' + (Math.round(x * 100) / 100) + 'px,' + (Math.round(y * 100) / 100) + 'px)';
+    el.style.transform = v;
+    el.style.webkitTransform = v;
+  }
+  function ChaseDriver(el, opts, onSettle) {
+    this.el = el; this.o = opts || {}; this.onSettle = onSettle;
+    this.rhythm = new RH.Rhythm();
+    this.channels = [];
+    this.meta = { mode: 'calm', belt: false, tau: RH.CALM_TAU_MS, interval: 0, streak: 0 };
+    this.rafId = null; this.lastT = 0; this.timer = null; this.wasBelt = false;
+  }
+  ChaseDriver.prototype.channel = function (apply) {
+    var ch = { chase: new RH.Chase(0), apply: apply, applied: null };
+    this.channels.push(ch);
+    return ch;
+  };
+  ChaseDriver.prototype.drop = function (ch) {
+    var i = this.channels.indexOf(ch);
+    if (i >= 0) this.channels.splice(i, 1);
+  };
+  ChaseDriver.prototype.instant = function () { return !rafFn || reducedMotion(this.o); };
+  ChaseDriver.prototype.belt = function () { return !this.instant() && this.rhythm.beltAt(Date.now()); };
+  ChaseDriver.prototype.setBeltClass = function (on) {
+    this.el.className = this.el.className.replace(/ ?\bbelt\b/g, '') + (on ? ' belt' : '');
+  };
+  // One successful focus move. Returns the meta handed to onFocus.
+  ChaseDriver.prototype.press = function (dirKey) {
+    if (this.instant()) { this.reset(); return this.meta; }
+    this.meta = this.rhythm.note(Date.now(), dirKey);
+    if (this.meta.belt) this.wasBelt = true;
+    this.setBeltClass(this.meta.belt);
+    this.armSettle();
+    return this.meta;
+  };
+  ChaseDriver.prototype.move = function (ch, target, instant) {
+    if (instant || this.instant()) {
+      ch.chase.snap(target);
+      if (ch.applied !== ch.chase.pos) { ch.applied = ch.chase.pos; ch.apply(ch.chase.pos); }
+      return;
+    }
+    ch.chase.retarget(target, this.rhythm.tau);
+    if (!ch.chase.settled()) this.startLoop();
+  };
+  ChaseDriver.prototype.allSettled = function () {
+    for (var i = 0; i < this.channels.length; i++) if (!this.channels[i].chase.settled()) return false;
+    return true;
+  };
+  ChaseDriver.prototype.startLoop = function () {
+    if (this.rafId != null || !rafFn) return;
+    var self = this;
+    var step = function (t) {
+      self.rafId = null;
+      var now = typeof t === 'number' ? t : Date.now();
+      var dt = self.lastT ? now - self.lastT : 1000 / 60;
+      self.lastT = now;
+      for (var i = 0; i < self.channels.length; i++) {
+        var ch = self.channels[i];
+        if (ch.chase.settled()) continue;
+        ch.chase.step(dt);
+        if (ch.applied !== ch.chase.pos) { ch.applied = ch.chase.pos; ch.apply(ch.chase.pos); }
+      }
+      if (!self.allSettled()) { self.rafId = rafFn.call(root, step); return; }
+      self.lastT = 0;
+      self.maybeSettle();
+    };
+    this.rafId = rafFn.call(root, step);
+  };
+  // The belt is over when presses stop AND the offset has landed; whichever
+  // happens second fires onSettle, exactly once per belt.
+  ChaseDriver.prototype.armSettle = function () {
+    if (!this.wasBelt) return;
+    if (this.timer != null) clearTimeout(this.timer);
+    var self = this;
+    var wait = Math.max(30, RH.BELT_EXIT_MS + 20 - (Date.now() - this.rhythm.last));
+    this.timer = setTimeout(function () { self.timer = null; self.maybeSettle(); }, wait);
+  };
+  ChaseDriver.prototype.maybeSettle = function () {
+    if (!this.wasBelt) return;
+    if (this.rhythm.beltAt(Date.now())) { this.armSettle(); return; }
+    if (!this.allSettled()) {
+      if (this.timer != null) clearTimeout(this.timer);
+      var self = this;
+      this.timer = setTimeout(function () { self.timer = null; self.maybeSettle(); }, 50);
+      return;
+    }
+    this.wasBelt = false;
+    this.setBeltClass(false);
+    this.rhythm.reset();
+    this.meta = { mode: 'calm', belt: false, tau: RH.CALM_TAU_MS, interval: 0, streak: 0 };
+    if (this.onSettle) this.onSettle();
+  };
+  // A rebuild / pointer jump / Reduce motion: no chase, no belt, no settle
+  // callback (the caller shows the current title itself).
+  ChaseDriver.prototype.reset = function () {
+    if (this.rafId != null && cancelRafFn) cancelRafFn.call(root, this.rafId);
+    this.rafId = null; this.lastT = 0;
+    if (this.timer != null) clearTimeout(this.timer);
+    this.timer = null;
+    this.wasBelt = false;
+    this.rhythm.reset();
+    this.meta = { mode: 'calm', belt: false, tau: RH.CALM_TAU_MS, interval: 0, streak: 0 };
+    this.setBeltClass(false);
+  };
+  /* ---------------- Poster halo wiring (js/core/posterhalo.js) ---------------- */
+  // One controller per Rows / Grid. opts.haloState() reports the guards (modern tier,
+  // High contrast, cinema, Reduce motion, live background); without it there is no halo
+  // at all, so a component built without the wiring stays exactly as it was. A guard
+  // read must never break navigation: any failure simply means no halo.
+  function makeHalo(opts) {
+    if (!PH || !opts || !opts.haloState) return null;
+    return new PH.Controller({
+      show: function (card) { D.showHalo(card); },
+      hide: function (card, now) { D.hideHalo(card, now); },
+      ready: function (card) { return D.haloReady(card); }
+    });
+  }
+  function haloAllowed(opts, item, card) {
+    if (!item || !card || !card._haloArt || !PH.eligibleKind(item.kind)) return false;
+    try { return PH.enabled(opts.haloState()); } catch (e) { return false; }
+  }
+
   /* ---------------- Rows: vertical stack of horizontal card strips ---------------- */
-  // 'chip': short text tiles (round 9: recommended genres). 'top10': huge rank numeral + poster
-  // (creative-motion council idea 7; the card itself is drawn by the row's render, screens-browse).
-  var ROW_H = { poster: 540, wide: 400, chip: 190, top10: 540 };
-  var PITCH = { poster: 272, wide: 420, chip: 340, top10: 384 };
+  // 'chip': short text tiles (round 9: recommended genres).
+  var ROW_H = { poster: 540, wide: 400, chip: 190 };
+  var PITCH = { poster: 272, wide: 420, chip: 340 };
   var WIN_BEFORE = 4, WIN_AFTER = 9;
 
   function Rows(el, opts) {
@@ -37,7 +178,28 @@
     this.track = D.h('div', 'rows-track');
     el.appendChild(this.track);
     this.rowEls = {};
+    var self = this;
+    this.motion = new ChaseDriver(el, this.o, function () {
+      self.render(true); // artwork tiers come back for the title stopped on
+      if (self.o.onSettle) self.o.onSettle(self.current(), self.rows[self.r]);
+    });
+    this.trackCh = this.motion.channel(function (y) { setTransform(self.track, 0, y); });
+    this.halo = makeHalo(this.o);
   }
+  Rows.prototype.dropRowEls = function () {
+    for (var k in this.rowEls) if (this.rowEls.hasOwnProperty(k)) this.motion.drop(this.rowEls[k].ch);
+    this.rowEls = {};
+  };
+  // After the focused row renders: tell the halo where focus rests (idempotent, so
+  // re-renders and background rebuilds never restart its settle).
+  Rows.prototype.syncHalo = function () {
+    if (!this.halo) return;
+    var row = this.rows[this.r], re = this.rowEls[this.r];
+    var item = row && row.items[row.c], card = re && re.cards[row.c];
+    if (!this.focused || !item || !card) { this.halo.off(); return; }
+    this.halo.focus(row.id + '|' + item.id, card, haloAllowed(this.o, item, card));
+  };
+  Rows.prototype.haloOff = function () { if (this.halo) this.halo.off(); };
 
   // rows: [{id, title, items, type:'poster'|'wide', sub(item), progress(item) (optional override; cards read
   // their own progress from lib by default), onSelect(item, i), onKey(k, item, i), focusId}]
@@ -76,40 +238,46 @@
     for (var j = 0; j < this.rows.length; j++) { this.rows[j].top = top; top += ROW_H[this.rows[j].type || 'poster']; }
     D.release(this.track); // waiting artwork of the old rows never starts
     D.clear(this.track);
-    this.rowEls = {};
-    this.render();
+    this.dropRowEls();
+    this.motion.reset(); // a rebuild teleports: no chase across different rows
+    this.render(true);
   };
 
   Rows.prototype.isEmpty = function () { return !this.rows.length; };
   Rows.prototype.current = function () { var row = this.rows[this.r]; return row ? row.items[row.c] : null; };
 
-  Rows.prototype.render = function () {
+  // instant: snap the offsets (rebuild, pointer, focus returning); otherwise
+  // they chase the logical focus (see ChaseDriver). 2D transforms only: a GPU
+  // layer exists only while the chase runs (3D ones kept ~30 layers alive).
+  Rows.prototype.render = function (instant) {
     var lo = Math.max(0, this.r - 1), hi = Math.min(this.rows.length - 1, this.r + 3);
     for (var key in this.rowEls) if (this.rowEls.hasOwnProperty(key)) {
       var idx = +key;
-      if (idx < lo || idx > hi) { D.release(this.rowEls[key].el); this.track.removeChild(this.rowEls[key].el); delete this.rowEls[key]; }
+      if (idx < lo || idx > hi) { D.release(this.rowEls[key].el); this.track.removeChild(this.rowEls[key].el); this.motion.drop(this.rowEls[key].ch); delete this.rowEls[key]; }
     }
-    for (var i = lo; i <= hi; i++) this.renderRow(i);
+    for (var i = lo; i <= hi; i++) this.renderRow(i, instant);
     var row = this.rows[this.r];
-    // 2D transforms: a GPU layer exists only while the transition runs (3D ones kept ~30 layers alive on Home).
-    this.track.style.transform = 'translate(0,' + (row ? -row.top : 0) + 'px)';
-    this.track.style.webkitTransform = this.track.style.transform;
+    this.motion.move(this.trackCh, row ? -row.top : 0, instant);
   };
 
   // Artwork tier for a card (js/core/imgqueue.js): the focused card and the visible span of
   // the focused and next rows first, the cards just past the edges next, the rest of the
   // virtualized window last. Recomputed on every render, so waiting loads follow focus.
   Rows.prototype.artPriority = function (i, c, sc, type) {
-    var vis = type === 'wide' || type === 'top10' ? 4 : type === 'chip' ? 5 : 6; // cards across the 1920 frame
+    // On the belt every passing card is off-screen tier: no artwork settling
+    // is started for titles the viewer is only flying past. The settle
+    // re-render promotes the title actually stopped on.
+    if (this.motion.belt()) return IQ.OFFSCREEN;
+    var vis = type === 'wide' ? 4 : type === 'chip' ? 5 : 6; // cards across the 1920 frame
     if (i === this.r && c === this.rows[i].c) return IQ.FOCUSED;
     if ((i === this.r || i === this.r + 1) && c >= sc && c < sc + vis) return IQ.FOCUSED;
     if (i >= this.r - 1 && i <= this.r + 2 && c >= sc - 2 && c < sc + vis + 2) return IQ.NEXT;
     return IQ.OFFSCREEN;
   };
 
-  Rows.prototype.renderRow = function (i) {
+  Rows.prototype.renderRow = function (i, instant) {
     var row = this.rows[i], type = row.type || 'poster', pitch = PITCH[type];
-    var re = this.rowEls[i];
+    var re = this.rowEls[i], fresh = !re;
     if (!re) {
       var el = D.h('div', 'row row-' + type);
       el.style.top = row.top + 'px';
@@ -118,6 +286,7 @@
       el.appendChild(strip);
       this.track.appendChild(el);
       re = this.rowEls[i] = { el: el, strip: strip, cards: {} };
+      re.ch = this.motion.channel(function (x) { setTransform(strip, x, 0); });
     }
     var sc = row.sc != null ? row.sc : Math.max(0, row.c - 1); // a pointer focus keeps the strip where it is
     var lo = Math.max(0, Math.min(row.c, sc) - WIN_BEFORE), hi = Math.min(row.items.length - 1, Math.max(row.c, sc + 1) + WIN_AFTER);
@@ -126,7 +295,7 @@
     for (var c = lo; c <= hi; c++) {
       if (!re.cards[c]) {
         var item = row.items[c];
-        var card = row.render ? row.render(item, c, this.artPriority(i, c, sc, type)) : D.card(item, { wide: type === 'wide', lib: this.o.lib, subtitle: row.sub ? row.sub(item) : '', progress: row.progress ? row.progress(item) : null, priority: this.artPriority(i, c, sc, type) });
+        var card = row.render ? row.render(item, c) : D.card(item, { wide: type === 'wide', lib: this.o.lib, subtitle: row.sub ? row.sub(item) : '', progress: row.progress ? row.progress(item) : null, priority: this.artPriority(i, c, sc, type) });
         card.style[side] = (c * pitch) + 'px';
         card.setAttribute('data-c', c);
         // The true place in the row (the drawn window is smaller): the reading bar / screen readers.
@@ -137,13 +306,15 @@
       D.setArtPriority(re.cards[c], this.artPriority(i, c, sc, type));
       re.cards[c].className = re.cards[c].className.replace(/ focused/g, '') + (this.focused && i === this.r && c === row.c ? ' focused' : '');
     }
+    // RTL: cards anchor to the right and the strip chases a positive offset;
+    // the sign lives in the target, the damping itself is direction-blind.
     var shift = sc * pitch * (rtl() ? 1 : -1);
-    re.strip.style.transform = 'translate(' + shift + 'px,0)';
-    re.strip.style.webkitTransform = re.strip.style.transform;
+    this.motion.move(re.ch, shift, instant || fresh); // a row entering the window starts landed
     re.el.className = 'row row-' + type + (i === this.r && this.focused ? ' row-active' : '');
+    if (i === this.r) this.syncHalo();
   };
 
-  Rows.prototype.setFocused = function (f) { this.focused = f; if (this.rows.length) this.render(); };
+  Rows.prototype.setFocused = function (f) { this.focused = f; if (this.rows.length) this.render(true); else this.haloOff(); };
 
   Rows.prototype.key = function (k) {
     this.lost = null; // the viewer moved: a row that comes back later does not take the focus
@@ -153,13 +324,13 @@
     if (d) {
       var c = row.c + d;
       if (c < 0 || c >= row.items.length) return d < 0 ? false : true;
-      row.c = c; row.sc = null; this.renderRow(this.r); this.notify();
+      row.c = c; row.sc = null; this.motion.press(k); this.renderRow(this.r); this.notify();
       return true;
     }
     if (k === 'UP' || k === 'DOWN') {
       var r = this.r + (k === 'DOWN' ? 1 : -1);
       if (r < 0 || r >= this.rows.length) return k === 'DOWN';
-      this.r = r; this.render(); this.notify();
+      this.r = r; this.motion.press(k); this.render(); this.notify();
       return true;
     }
     var item = row.items[row.c];
@@ -169,8 +340,8 @@
     return false;
   };
 
-  Rows.prototype.notify = function () { if (this.o.onFocus) this.o.onFocus(this.current(), this.rows[this.r]); };
-  Rows.prototype.refreshCards = function () { D.release(this.track); this.track.innerHTML = ''; this.rowEls = {}; this.render(); };
+  Rows.prototype.notify = function () { if (this.o.onFocus) this.o.onFocus(this.current(), this.rows[this.r], this.motion.meta); };
+  Rows.prototype.refreshCards = function () { D.release(this.track); this.track.innerHTML = ''; this.dropRowEls(); this.motion.reset(); this.render(true); };
 
   // Pointer (Magic Remote / mouse): click a card to focus it, click again to select.
   Rows.prototype.click = function (target) {
@@ -184,7 +355,7 @@
       // Hovering never scrolls: moving the content under a still pointer would focus another card.
       if (pointer.hovering && +i !== this.r) return true;
       if (row.sc == null) row.sc = Math.max(0, row.c - 1);
-      this.r = +i; row.c = c; this.render(); this.notify();
+      this.r = +i; row.c = c; this.motion.reset(); this.render(true); this.notify(); // pointing never slides content
       return true;
     }
     return false;
@@ -203,24 +374,40 @@
     el.appendChild(this.track);
     this.cells = {};
     this.visibleRows = this.o.visibleRows || 2;
+    var self = this;
+    this.motion = new ChaseDriver(el, this.o, function () {
+      self.render(true); // artwork tiers come back for the title stopped on
+      if (self.o.onSettle) self.o.onSettle(self.current());
+    });
+    this.trackCh = this.motion.channel(function (y) { setTransform(self.track, 0, y); });
+    this.halo = makeHalo(this.o);
   }
+  Grid.prototype.syncHalo = function () {
+    if (!this.halo) return;
+    var item = this.items[this.i], card = this.cells[this.i];
+    if (!this.focused || !item || !card) { this.halo.off(); return; }
+    this.halo.focus('grid|' + item.id, card, haloAllowed(this.o, item, card));
+  };
+  Grid.prototype.haloOff = function () { if (this.halo) this.halo.off(); };
   Grid.prototype.setItems = function (items, keep) {
     this.items = items || [];
     this.i = keep ? U.clamp(this.i, 0, Math.max(0, this.items.length - 1)) : 0;
     D.release(this.track);
     D.clear(this.track); this.cells = {};
-    this.render();
+    this.motion.reset(); // a new list teleports: no chase across categories
+    this.render(true);
   };
   Grid.prototype.current = function () { return this.items[this.i] || null; };
   // Artwork tier: focused cell and the visible rows first, the rows just past them next.
   Grid.prototype.artPriority = function (idx) {
+    if (this.motion.belt()) return IQ.OFFSCREEN; // passing titles start no artwork settling
     if (idx === this.i) return IQ.FOCUSED;
     var row = Math.floor(this.i / this.cols), cellRow = Math.floor(idx / this.cols);
     if (cellRow >= row && cellRow < row + this.visibleRows) return IQ.FOCUSED;
     if (cellRow === row - 1 || cellRow === row + this.visibleRows) return IQ.NEXT;
     return IQ.OFFSCREEN;
   };
-  Grid.prototype.render = function () {
+  Grid.prototype.render = function (instant) {
     var row = Math.floor(this.i / this.cols);
     var firstRow = Math.max(0, row - 1);
     var lo = Math.max(0, (firstRow - 1) * this.cols), hi = Math.min(this.items.length - 1, (row + this.visibleRows + 1) * this.cols - 1);
@@ -240,31 +427,31 @@
       this.cells[i].className = this.cells[i].className.replace(/ focused/g, '') + (this.focused && i === this.i ? ' focused' : '');
     }
     var y = Math.max(0, row - 1) * this.cellH;
-    this.track.style.transform = 'translate(0,' + (-y) + 'px)';
-    this.track.style.webkitTransform = this.track.style.transform;
+    this.motion.move(this.trackCh, -y, instant);
+    this.syncHalo();
   };
-  Grid.prototype.setFocused = function (f) { this.focused = f; this.render(); };
+  Grid.prototype.setFocused = function (f) { this.focused = f; this.render(true); };
   Grid.prototype.key = function (k) {
     var n = this.items.length;
     if (!n) return false;
     var d = hdir(k), col = this.i % this.cols;
     if (d) {
       if ((d < 0 && col === 0) || (d > 0 && (col === this.cols - 1 || this.i === n - 1))) return d > 0;
-      this.i += d; this.render(); this.notify(); return true;
+      this.i += d; this.motion.press(k); this.render(); this.notify(); return true;
     }
-    if (k === 'UP') { if (this.i < this.cols) return false; this.i -= this.cols; this.render(); this.notify(); return true; }
+    if (k === 'UP') { if (this.i < this.cols) return false; this.i -= this.cols; this.motion.press(k); this.render(); this.notify(); return true; }
     if (k === 'DOWN') {
       if (Math.floor(this.i / this.cols) === Math.floor((n - 1) / this.cols)) return true;
-      this.i = Math.min(n - 1, this.i + this.cols); this.render(); this.notify(); return true;
+      this.i = Math.min(n - 1, this.i + this.cols); this.motion.press(k); this.render(); this.notify(); return true;
     }
     if (k === 'CH_DOWN' || k === 'CH_UP') {
-      this.i = U.clamp(this.i + (k === 'CH_DOWN' ? 3 : -3) * this.cols, 0, n - 1); this.render(); this.notify(); return true;
+      this.i = U.clamp(this.i + (k === 'CH_DOWN' ? 3 : -3) * this.cols, 0, n - 1); this.motion.press(k); this.render(); this.notify(); return true;
     }
     if (this.o.onKey && this.o.onKey(k, this.items[this.i], this.i)) return true;
     if (k === 'OK' && this.o.onSelect) { this.o.onSelect(this.items[this.i], this.i); return true; }
     return false;
   };
-  Grid.prototype.notify = function () { if (this.o.onFocus) this.o.onFocus(this.current()); };
+  Grid.prototype.notify = function () { if (this.o.onFocus) this.o.onFocus(this.current(), this.motion.meta); };
   Grid.prototype.click = function (t) {
     while (t && t !== this.el && !(t.getAttribute && t.getAttribute('data-i'))) t = t.parentNode;
     if (!t || t === this.el || !t.getAttribute) return false;
@@ -272,7 +459,7 @@
     if (i === this.i) return selectOrFocus(this);
     var top = function (g, n) { return Math.max(0, Math.floor(n / g.cols) - 1); };
     if (pointer.hovering && top(this, i) !== top(this, this.i)) return true; // hovering never scrolls
-    this.i = i; this.render(); this.notify(); return true;
+    this.i = i; this.motion.reset(); this.render(true); this.notify(); return true; // pointing never slides content
   };
 
   /* ---------------- VList: windowed vertical list ---------------- */
@@ -383,7 +570,7 @@
     for (var i = 0; i < this.list.length; i++) {
       // sticky: the chosen button stays marked after focus leaves the row (season pills).
       var on = i === this.i, cls = this.focused && on ? ' focused' : (!this.focused && on && this.o.sticky ? ' selected' : '');
-      var b = D.h('div', 'btn' + (this.list[i].primary ? ' btn-primary' : '') + cls, this.list[i].label);
+      var b = D.h('div', 'btn' + (this.list[i].primary ? ' btn-primary' : '') + (this.list[i].cls ? ' ' + this.list[i].cls : '') + cls, this.list[i].label);
       b.setAttribute('data-i', i);
       b.setAttribute('aria-posinset', i + 1); b.setAttribute('aria-setsize', this.list.length);
       // act: a fixed name for the control (player controls), independent of the label's language.

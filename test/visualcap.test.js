@@ -168,7 +168,8 @@ test('strings and wiring: en + ar, Settings row, Health rows, first-session star
     keys.forEach(function (k) { assert.notStrictEqual(I.t(k), k, lang + ' ' + k); });
   });
   I.setLang('en');
-  assert(/stay exactly as they are/.test(I.t('set.visualModeNote')), 'the note says no ceiling moves');
+  assert(/Artwork sizes stay exactly as they are/.test(I.t('set.visualModeNote')), 'the note says no ceiling moves');
+  assert(/poster halo/.test(I.t('set.visualModeNote')), 'the note names the one modern-gated effect');
   assert(/not download sizes/.test(I.t('health.visualImagesNote')), 'image sizes are honestly labelled');
   var app = read('js/app.js'), set = read('js/ui/screen-settings.js'), health = read('js/ui/screen-health.js');
   assert(/measureVisual\('first'\)/.test(app), 'first session measures');

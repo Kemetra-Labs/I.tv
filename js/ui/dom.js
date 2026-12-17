@@ -1,7 +1,7 @@
 /* DOM helpers and content cards. All text goes through textContent: provider metadata is never parsed as HTML. */
 (function (root) {
   'use strict';
-  var ITV = root.ITV, U = ITV.util, IQ = ITV.imgqueue;
+  var ITV = root.ITV, U = ITV.util, IQ = ITV.imgqueue, PH = ITV.posterhalo;
 
   function h(tag, cls, text) {
     var e = document.createElement(tag);
@@ -144,6 +144,14 @@
   // Waiting jobs are dropped before they start; running ones are aborted and free their slot.
   function release(el) {
     if (!el) return;
+    // A card leaving the window takes its poster halo with it: no timer, no raster kept.
+    if (el._haloEl) hideHalo(el, true);
+    var halos = el.getElementsByClassName ? el.getElementsByClassName('card-halo') : [];
+    for (var hi = halos.length - 1; hi >= 0; hi--) {
+      var owner = halos[hi].parentNode;
+      if (owner && owner._haloEl === halos[hi]) hideHalo(owner, true);
+      else if (halos[hi].parentNode) halos[hi].parentNode.removeChild(halos[hi]);
+    }
     var arts = el.getElementsByClassName ? el.getElementsByClassName('art') : [];
     var list = [];
     if (el._job || el._img) list.push(el);
@@ -157,6 +165,55 @@
       img.onload = img.onerror = null;
       if (!img.complete) img.src = 'data:,';
     }
+  }
+
+  /*
+   * Poster halo (js/core/posterhalo.js decides when; this only draws). One extra element
+   * on the one focused card, behind its artwork: the card's own picture again, enlarged
+   * by CSS and capped at low opacity with a feathered mask, so the title glows in its
+   * own colours. The background is the exact URL the card already loaded (stored on the
+   * card by card() below) and is only set once that picture has arrived, so the halo
+   * downloads nothing, decodes no second size, and never retries a failed poster.
+   * Decorative only: aria-hidden, pointer-transparent (CSS), removed after the fade.
+   */
+  function haloReady(card) { return !!(card && card._haloArt && card._artBox && card._artBox._img); }
+  function showHalo(card) {
+    if (!haloReady(card)) return false;
+    var el = card._haloEl;
+    if (card._haloTimer != null) { clearTimeout(card._haloTimer); card._haloTimer = null; }
+    if (!el) {
+      el = card._haloEl = h('div', 'card-halo');
+      el.setAttribute('aria-hidden', 'true');
+      el.style.backgroundImage = 'url("' + card._haloArt.replace(/["\\\n\r]/g, '') + '")';
+      card.insertBefore(el, card.firstChild);
+      // Next frame, so the fade runs from the rendered opacity 0 (as the hero layers do).
+      card._haloTimer = setTimeout(function () {
+        card._haloTimer = null;
+        if (card._haloEl === el) el.className = 'card-halo card-halo-on';
+      }, 30);
+    } else el.className = 'card-halo card-halo-on';
+    return true;
+  }
+  function hideHalo(card, now) {
+    if (!card || !card._haloEl) return false;
+    var el = card._haloEl;
+    if (card._haloTimer != null) { clearTimeout(card._haloTimer); card._haloTimer = null; }
+    el.className = 'card-halo';
+    if (now) {
+      card._haloEl = null;
+      el.style.backgroundImage = '';
+      if (el.parentNode) el.parentNode.removeChild(el);
+      return true;
+    }
+    // Let the fade finish, then empty and remove it: at rest no halo raster is kept.
+    card._haloTimer = setTimeout(function () {
+      card._haloTimer = null;
+      if (card._haloEl !== el) return; // shown again meanwhile
+      card._haloEl = null;
+      el.style.backgroundImage = '';
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, (PH ? PH.FADE_MS : 450) + 80);
+    return true;
   }
 
   function progressBar(pct) {
@@ -186,12 +243,17 @@
   function card(item, o) {
     o = o || {};
     var el = h('div', 'card ' + (o.wide ? 'card-wide' : 'card-poster') + (item.kind === 'live' ? ' card-live' : ''));
+    el.setAttribute('data-item-id', item.id); // the poster-door transition checks the focused card is this title
     // TMDB artwork is fetched at card size (w342 posters, w780 wide) instead of the full original.
     // Round 6: a wide card of a movie or episode shows its backdrop when there is one (a poster cropped to 16:9 is mostly blur).
     var src = o.wide && item.kind !== 'live' && item.backdrop ? item.backdrop : item.logo || item._fallbackLogo || item.backdrop;
     if (item.kind !== 'live') src = U.artUrl(src, src === item.backdrop || o.wide ? 'w780' : 'w342');
     var name = title(item);
     var a = art(src, name, item.kind === 'live' ? 'art-logo' : '', { priority: o.priority });
+    el._artBox = a;
+    // The halo reuses this exact URL (never a second size or download); live logos and
+    // chips get none (js/core/posterhalo.js eligibleKind).
+    el._haloArt = PH && PH.eligibleKind(item.kind) ? (U.safeUrl(src) || '') : '';
     // Wide channel tiles without a logo show the channel's name (the number already has its badge).
     if (item.kind === 'live' && o.wide && a.firstChild) { a.firstChild.textContent = item.title; a.firstChild.className += ' art-ph-name'; dirAuto(a.firstChild); }
     el.appendChild(a);
@@ -241,5 +303,5 @@
     return hints(list.map(function (x) { return [x[0], x[1] ? ITV.i18n.t(x[1]) : '']; }));
   }
 
-  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, metaLine: metaLine, hints: hints, hintsFor: hintsFor, initials: initials, release: release, loadImage: loadImage, setArtPriority: setArtPriority, imgQueue: imgQ };
+  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, metaLine: metaLine, hints: hints, hintsFor: hintsFor, initials: initials, release: release, haloReady: haloReady, showHalo: showHalo, hideHalo: hideHalo, loadImage: loadImage, setArtPriority: setArtPriority, imgQueue: imgQ };
 })(this);
