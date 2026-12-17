@@ -103,6 +103,7 @@
         var ch = pending || { name: '', logo: '', group: '', tvgId: '', tvgName: '', chno: 0, catchup: '', catchupDays: 0, catchupSource: '', timeshift: 0, catchupCorrection: 0 };
         ch.url = line;
         if (!ch.name) ch.name = line.split('?')[0].split('/').pop();
+        if (!ch.name) ch.name = '#' + (out.channels.length + 1); // L1: an address ending in a slash left the name empty
         if (!ch.group) ch.group = 'Uncategorized';
         ch.kind = kindOf(line.split('?')[0]);
         ch.num = out.channels.length + 1;

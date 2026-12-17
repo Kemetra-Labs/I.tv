@@ -251,7 +251,7 @@
   function emptyCatalog() {
     var cat = Object.create(Catalog.prototype);
     cat.items = [];
-    cat.byId = {};
+    cat.byId = Object.create(null); // L1: get('constructor') / get('toString') must not answer with Object.prototype's members
     cat.kinds = { live: [], movie: [], series: [], episode: [] };
     cat.groups = { live: [], movie: [], series: [] };
     cat.topics = {};

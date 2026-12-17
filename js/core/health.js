@@ -78,7 +78,10 @@
     if (isArr(v)) { var a = []; for (var i = 0; i < v.length && i < 100; i++) a.push(sanitizeDeep(v[i], depth + 1)); return a; }
     if (typeof v === 'object') {
       var o = {}, n = 0;
-      for (var k in v) if (has(v, k) && n++ < 100) o[sanitize(k, 40)] = sanitizeDeep(v[k], depth + 1);
+      for (var k in v) if (has(v, k) && n++ < 100) {
+        var sk = sanitize(k, 40);
+        if (sk !== '__proto__') o[sk] = sanitizeDeep(v[k], depth + 1); // L1: '__proto__' would replace the copy's prototype, not make a key
+      }
       return o;
     }
     return null;

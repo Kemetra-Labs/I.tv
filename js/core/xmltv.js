@@ -41,6 +41,12 @@
     return t;
   }
 
+  // L1: a channel id that names a property every object has ("constructor", "toString", "__proto__", "hasOwnProperty") cannot
+  // live on the plain maps below: it made parse() throw (list.push on Object.prototype's own member) or replaced the
+  // map's prototype. Such guide channels are skipped; the channel still matches by name.
+  var OBJ = Object.prototype;
+  function has(map, k) { return OBJ.hasOwnProperty.call(map, k) && !!map[k]; }
+
   function firstTag(body, name) {
     var m = body.match(new RegExp('<' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + name + '>'));
     return m ? decode(m[1]) : '';
@@ -59,23 +65,28 @@
     text = String(text || '');
     var out = { channels: {}, programmes: {}, count: 0 };
 
-    var chRe = /<channel\s([^>]*)>([\s\S]*?)<\/channel>/g, m;
-    while ((m = chRe.exec(text))) {
+    // L1: an opening tag without its closing tag made every later opening tag rescan the rest of the text (a 200 KB
+    // run of "<programme " took seconds, 800 KB a minute). Scanning stops at the last closing tag, and an opening tag
+    // is at most 1024 characters, so each failed start costs a bounded amount: linear in the text.
+    var chText = text.slice(0, text.lastIndexOf('</channel>') + 10);
+    var chRe = /<channel\s([^>]{0,1024})>([\s\S]*?)<\/channel>/g, m;
+    while ((m = chRe.exec(chText))) {
       var id = attr(' ' + m[1], 'id');
-      if (!id) continue;
+      if (!id || id in OBJ) continue;
       var icon = m[2].match(/<icon\s[^>]*src\s*=\s*"([^"]*)"/);
       out.channels[id] = { name: firstTag(m[2], 'display-name'), icon: icon ? U.safeUrl(decode(icon[1])) : '' };
     }
 
     if (opts.select) wanted = opts.select(out.channels);
-    var pRe = /<programme\s([^>]*)>([\s\S]*?)<\/programme>/g;
-    while ((m = pRe.exec(text))) {
+    var pText = text.slice(0, text.lastIndexOf('</programme>') + 12);
+    var pRe = /<programme\s([^>]{0,1024})>([\s\S]*?)<\/programme>/g;
+    while ((m = pRe.exec(pText))) {
       var a = ' ' + m[1];
       var cid = attr(a, 'channel');
-      if (!cid || (wanted && !wanted[cid])) continue;
+      if (!cid || cid in OBJ || (wanted && !wanted[cid])) continue;
       var start = parseTime(attr(a, 'start')), stop = parseTime(attr(a, 'stop'));
       if (!start) continue;
-      if (!stop) stop = start + 3600000;
+      if (!stop || stop < start) stop = start + 3600000; // L1: a stop before the start (a typo or a missing offset) is no length; same default as no stop
       if (stop < from || start > to) continue;
       var list = out.programmes[cid] || (out.programmes[cid] = []);
       list.push({ start: start, stop: stop, title: firstTag(m[2], 'title'), desc: firstTag(m[2], 'desc'), category: firstTag(m[2], 'category') });
@@ -149,7 +160,7 @@
     for (id in this.channels) if (this.channels.hasOwnProperty(id)) ids.push(id);
     for (var pass = 0; pass < 2; pass++) for (var i = 0; i < ids.length; i++) {
       id = ids[i];
-      if (!!this.programmes[id] !== !pass) continue;
+      if (has(this.programmes, id) !== !pass) continue;
       var ks = nameKeys(this.channels[id].name);
       // Every guide channel of a name is kept (channels with programmes first), so a channel of another
       // country never hides the right one.
@@ -167,7 +178,7 @@
       try { o = this._ov(item, this); } catch (e) { o = ''; } // a faulty hook never breaks the automatic match
       if (o && Object.prototype.hasOwnProperty.call(this.programmes, o) && this.programmes[o] && this.programmes[o].length) return o;
     }
-    if (item.epgId && this.programmes[item.epgId]) return item.epgId;
+    if (item.epgId && has(this.programmes, item.epgId)) return item.epgId;
     this._index();
     if (item.epgId) { var li = this.lowerIds[String(item.epgId).trim().toLowerCase()]; if (li) return li; }
     var keys = itemKeys(item), cc = null;
@@ -176,7 +187,7 @@
       if (!ids) continue;
       for (var j = 0; j < ids.length; j++) {
         var hit = ids[j];
-        if (!this.programmes[hit]) continue;
+        if (!has(this.programmes, hit)) continue;
         // A name match never crosses countries: "DE: Sky Sports News" is not SkySportsNews.uk.
         if (cc === null) cc = CH ? CH.country(item) : '';
         if (cc && CH && !CH.sameAudience(cc, this._gcc(hit))) continue;

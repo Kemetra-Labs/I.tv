@@ -7,18 +7,19 @@
   'use strict';
   var U = (typeof module !== 'undefined' && module.exports) ? require('./util.js') : root.ITV.util;
 
+  var OWN = Object.prototype.hasOwnProperty;
   function base(src) { return U.trimSlash(src.server); }
   function cred(src) { return 'username=' + encodeURIComponent(src.user) + '&password=' + encodeURIComponent(src.pass); }
 
   function apiUrl(src, action, params) {
     var url = base(src) + '/player_api.php?' + cred(src);
     if (action) url += '&action=' + action;
-    if (params) for (var k in params) if (params.hasOwnProperty(k)) url += '&' + k + '=' + encodeURIComponent(params[k]);
+    if (params) for (var k in params) if (OWN.call(params, k)) url += '&' + k + '=' + encodeURIComponent(params[k]);
     return url;
   }
 
   var EXT_OK = /^(ts|m3u8|mp4|mkv|avi|mov|webm|m4v|mpg|mpeg|flv|wmv|3gp)$/i;
-  function ext(e, fallback) { e = String(e || '').replace(/^\./, ''); return EXT_OK.test(e) ? e.toLowerCase() : fallback; }
+  function ext(e, fallback) { e = S(e || '').replace(/^\./, ''); return EXT_OK.test(e) ? e.toLowerCase() : fallback; }
 
   // Stream URLs contain credentials: never log or display them, never use them as ids.
   function streamUrl(src, kind, id, extension) {
@@ -50,14 +51,21 @@
     return new Date(ms);
   }
 
-  function num(v) { var n = parseFloat(v); return isFinite(n) ? n : 0; }
-  function str(v) { return v == null ? '' : String(v).trim(); }
-  function secs(v) { var n = parseInt(v, 10); return isFinite(n) && n > 0 ? n * 1000 : 0; } // unix seconds -> ms
+  // L1: provider JSON is hostile input. A parsed object may own a key named toString / valueOf / hasOwnProperty, which made
+  // String(v), `v == 1` and v.hasOwnProperty(k) throw and abort the whole list; these helpers never throw.
+  function S(v) { try { return String(v); } catch (e) { return ''; } }
+  function one(v) { try { return v == 1; } catch (e) { return false; } }
+  function num(v) { try { var n = parseFloat(v); return isFinite(n) ? n : 0; } catch (e) { return 0; } }
+  function nonNeg(v) { try { return parseFloat(v) >= 0; } catch (e) { return false; } }
+  function str(v) { return v == null ? '' : S(v).trim(); }
+  function secs(v) { try { var n = parseInt(v, 10); return isFinite(n) && n > 0 ? n * 1000 : 0; } catch (e) { return 0; } } // unix seconds -> ms
   function arr(v) {
     if (Object.prototype.toString.call(v) === '[object Array]') return v;
-    if (v && typeof v === 'object') { var out = []; for (var k in v) if (v.hasOwnProperty(k)) out.push(v[k]); return out; }
+    if (v && typeof v === 'object') { var out = []; for (var k in v) if (OWN.call(v, k)) out.push(v[k]); return out; }
     return [];
   }
+  // A saved category name, or 'Uncategorized': an own entry only ("__proto__", "constructor" are not categories).
+  function catName(cats, id) { var k = str(id); return OWN.call(cats, k) && typeof cats[k] === 'string' && cats[k] ? cats[k] : 'Uncategorized'; }
 
   function decodeB64(s) {
     s = str(s);
@@ -70,7 +78,7 @@
 
   /* ---------- auth ---------- */
 
-  function sent(v) { return v != null && String(v).trim() !== ''; }
+  function sent(v) { return v != null && S(v).trim() !== ''; }
 
   function normalizeAuth(json) {
     if (!json || typeof json !== 'object') return { ok: false, error: 'bad_response' };
@@ -89,10 +97,12 @@
       // Which account fields the panel actually sent (a missing field and a sent 0 look alike above, and a missing
       // status reads as Active once auth succeeded).
       // Subscription Center (js/core/subscription.js) uses this to say "not provided" instead of guessing.
-      has: { exp: sent(u.exp_date), max: sent(u.max_connections), active: sent(u.active_cons) && parseFloat(u.active_cons) >= 0, status: sent(u.status) }
+      has: { exp: sent(u.exp_date), max: sent(u.max_connections), active: sent(u.active_cons) && nonNeg(u.active_cons), status: sent(u.status) }
     };
     if (!auth) return { ok: false, error: 'auth_failed', info: info };
-    if (status && !/^active$/i.test(status)) return { ok: false, error: 'account_' + status.toLowerCase(), info: info };
+    // The status text is the provider's: the error code is kept to a short word (letters, digits, underscores) so that a
+    // long or address-like status never becomes a stored error string. 'Expired' / 'Banned' / 'Disabled' read as before.
+    if (status && !/^active$/i.test(status)) return { ok: false, error: 'account_' + (status.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24) || 'other'), info: info };
     if (info.expDate && info.expDate < Date.now()) return { ok: false, error: 'account_expired', info: info };
     return { ok: true, info: info };
   }
@@ -101,44 +111,44 @@
 
   function catMap(list) {
     var m = {};
-    arr(list).forEach(function (c) { if (c && c.category_id != null) m[String(c.category_id)] = str(c.category_name) || String(c.category_id); });
+    arr(list).forEach(function (c) { if (c && c.category_id != null) m[str(c.category_id)] = str(c.category_name) || str(c.category_id); });
     return m;
   }
 
   function idFor(sourceId, kind, pid) { return sourceId + ':' + kind.charAt(0) + ':' + pid; }
 
   function normalizeLive(src, s, cats, idx) {
-    if (!s || s.stream_id == null) return null;
-    var pid = String(s.stream_id);
+    if (!s || s.stream_id == null || typeof s.stream_id === 'object') return null; // an id is a scalar
+    var pid = S(s.stream_id);
     return {
       id: idFor(src.id, 'live', pid), sourceId: src.id, pid: pid, kind: 'live',
-      title: str(s.name) || ('#' + pid), group: cats[String(s.category_id)] || 'Uncategorized', groupId: str(s.category_id),
+      title: str(s.name) || ('#' + pid), group: catName(cats, s.category_id), groupId: str(s.category_id),
       logo: U.safeUrl(s.stream_icon), epgId: str(s.epg_channel_id), num: num(s.num) || idx + 1,
-      added: secs(s.added), catchupDays: (s.tv_archive == 1 || s.tv_archive === '1') ? num(s.tv_archive_duration) : 0,
-      adult: s.is_adult == 1 || s.is_adult === '1',
+      added: secs(s.added), catchupDays: one(s.tv_archive) ? num(s.tv_archive_duration) : 0,
+      adult: one(s.is_adult),
       url: streamUrl(src, 'live', pid)
     };
   }
 
   function normalizeVod(src, s, cats) {
-    if (!s || s.stream_id == null) return null;
-    var pid = String(s.stream_id);
+    if (!s || s.stream_id == null || typeof s.stream_id === 'object') return null; // an id is a scalar
+    var pid = S(s.stream_id);
     return {
       id: idFor(src.id, 'movie', pid), sourceId: src.id, pid: pid, kind: 'movie',
-      title: str(s.name) || ('#' + pid), group: cats[String(s.category_id)] || 'Uncategorized', groupId: str(s.category_id),
+      title: str(s.name) || ('#' + pid), group: catName(cats, s.category_id), groupId: str(s.category_id),
       logo: U.safeUrl(s.stream_icon), added: secs(s.added), rating: num(s.rating_5based) ? num(s.rating_5based) * 2 : num(s.rating),
       ext: ext(s.container_extension, 'mp4'), year: yearOf(s.year || s.releaseDate || s.name),
-      adult: s.is_adult == 1 || s.is_adult === '1', tmdb: tmdbId(s),
+      adult: one(s.is_adult), tmdb: tmdbId(s),
       url: streamUrl(src, 'movie', pid, s.container_extension)
     };
   }
 
   function normalizeSeries(src, s, cats) {
-    if (!s || s.series_id == null) return null;
-    var pid = String(s.series_id);
+    if (!s || s.series_id == null || typeof s.series_id === 'object') return null;
+    var pid = S(s.series_id);
     return {
       id: idFor(src.id, 'series', pid), sourceId: src.id, pid: pid, kind: 'series',
-      title: str(s.name) || ('#' + pid), group: cats[String(s.category_id)] || 'Uncategorized', groupId: str(s.category_id),
+      title: str(s.name) || ('#' + pid), group: catName(cats, s.category_id), groupId: str(s.category_id),
       logo: U.safeUrl(s.cover), backdrop: U.safeUrl(arr(s.backdrop_path)[0]), plot: str(s.plot), genre: str(s.genre),
       cast: str(s.cast), director: str(s.director), rating: num(s.rating_5based) ? num(s.rating_5based) * 2 : num(s.rating),
       year: yearOf(s.releaseDate || s.release_date || s.year), added: secs(s.last_modified), tmdb: tmdbId(s)
@@ -148,7 +158,7 @@
   // Provider TMDB id (some panels send tmdb or tmdb_id): digits only, else ''.
   function tmdbId(s) { var v = str(s.tmdb != null && s.tmdb !== '' ? s.tmdb : s.tmdb_id); return /^\d{1,9}$/.test(v) && v !== '0' ? v : ''; }
 
-  function yearOf(v) { var m = String(v || '').match(/\b(19|20)\d{2}\b/); return m ? parseInt(m[0], 10) : 0; }
+  function yearOf(v) { var m = S(v || '').match(/\b(19|20)\d{2}\b/); return m ? parseInt(m[0], 10) : 0; }
 
   // get_vod_info -> extra details for a movie (never invents fields).
   function normalizeVodInfo(json) {
@@ -165,25 +175,25 @@
   function normalizeSeriesInfo(src, seriesId, json) {
     json = json || {};
     var eps = json.episodes || {};
-    var seasonMeta = {};
+    var seasonMeta = Object.create(null);
     arr(json.seasons).forEach(function (s) {
-      if (s && s.season_number != null) seasonMeta[String(s.season_number)] = { name: str(s.name), cover: U.safeUrl(s.cover) };
+      if (s && s.season_number != null) seasonMeta[str(s.season_number)] = { name: str(s.name), cover: U.safeUrl(s.cover) };
     });
     var seasons = [];
     var keys = [];
-    for (var k in eps) if (eps.hasOwnProperty(k)) keys.push(k);
+    for (var k in eps) if (OWN.call(eps, k)) keys.push(k);
     keys.sort(function (a, b) { return num(a) - num(b); });
     keys.forEach(function (k) {
       var list = arr(eps[k]).map(function (e) {
-        if (!e || e.id == null) return null;
+        if (!e || e.id == null || typeof e.id === 'object') return null;
         var info = e.info || {};
         var sn = e.season != null ? num(e.season) : num(k);
         return {
-          id: idFor(src.id, 'episode', String(e.id)), sourceId: src.id, pid: String(e.id), kind: 'episode',
-          seriesId: idFor(src.id, 'series', String(seriesId)), season: sn, episode: num(e.episode_num),
+          id: idFor(src.id, 'episode', S(e.id)), sourceId: src.id, pid: S(e.id), kind: 'episode',
+          seriesId: idFor(src.id, 'series', S(seriesId)), season: sn, episode: num(e.episode_num),
           title: str(e.title), plot: str(info.plot), duration: num(info.duration_secs) || 0,
           logo: U.safeUrl(info.movie_image), added: secs(e.added), ext: ext(e.container_extension, 'mp4'),
-          url: streamUrl(src, 'episode', String(e.id), e.container_extension)
+          url: streamUrl(src, 'episode', S(e.id), e.container_extension)
         };
       }).filter(Boolean);
       list.sort(function (a, b) { return (a.episode || 0) - (b.episode || 0); });
@@ -201,9 +211,10 @@
   // get_short_epg / get_simple_data_table -> programmes (titles are base64 on most panels).
   function normalizeShortEpg(json) {
     return arr(json && json.epg_listings).map(function (p) {
+      if (!p || typeof p !== 'object') return null;
       var start = secs(p.start_timestamp), stop = secs(p.stop_timestamp);
       if (!start || !stop) return null;
-      return { start: start, stop: stop, title: decodeB64(p.title), desc: decodeB64(p.description), hasArchive: p.has_archive == 1 };
+      return { start: start, stop: stop, title: decodeB64(p.title), desc: decodeB64(p.description), hasArchive: one(p.has_archive) };
     }).filter(Boolean).sort(function (a, b) { return a.start - b.start; });
   }
 

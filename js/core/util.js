@@ -42,7 +42,7 @@
 
   // Accept only http(s) URLs (or data:image for logos). Anything else becomes ''.
   function safeUrl(s, allowRelative) {
-    s = String(s || '').trim();
+    try { s = String(s || '').trim(); } catch (e) { return ''; } // an object whose own toString is not a function (hostile JSON)
     if (!s) return '';
     if (isHttpUrl(s)) return s;
     if (/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(s)) return s;
@@ -74,7 +74,7 @@
   function extend(target) {
     for (var i = 1; i < arguments.length; i++) {
       var src = arguments[i];
-      if (src) for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k)) target[k] = src[k];
+      if (src) for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k) && k !== '__proto__') target[k] = src[k]; // '__proto__' would replace target's prototype
     }
     return target;
   }

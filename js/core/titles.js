@@ -152,6 +152,7 @@
     if (w === 'SUBBED') return 'SUB';
     return LANG_CODES[w] ? w : '';
   }
+  var MAX_PARSE = 600; // characters of a title that parse() will read
   var NO_LANGS = [];
   function pushTag(r, tag) { if (!tag) return; if (r.langs === NO_LANGS) r.langs = []; if (r.langs.indexOf(tag) < 0) r.langs.push(tag); }
 
@@ -178,6 +179,9 @@
     // langs: one shared empty list until a tag is found (no garbage per title); callers only read it.
     var r = { base: '', year: 0, yearBare: false, quality: 0, codec: '', hdr: false, langs: NO_LANGS, clean: orig };
     if (!s) return r;
+    // L1: a title the tail rules (trailing year, separators) scan once per position took tens of seconds at 100 KB. No real
+    // title is this long; one that is gets no tags stripped and no base (it stays as written), at a fixed small cost.
+    if (s.length > MAX_PARSE) return r;
     var dirty = false;
     // Prefix tags, up to three ("|AR| [MULTI] Title"). Most titles start with none of | [ or a capital.
     for (var n = 0; n < 3 && PREFIX_START.test(s); n++) {
