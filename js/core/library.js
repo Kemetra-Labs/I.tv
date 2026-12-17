@@ -309,6 +309,8 @@
     if (this.privateSession) return; // private session: no progress, and nothing marked watched by playing
     if (!item || (item.kind !== 'movie' && item.kind !== 'episode')) return;
     if (!(durSec > 0) || !isFinite(durSec)) return; // non-seekable / unknown length
+    posSec = Number(posSec);
+    if (!isFinite(posSec)) return; // NaN would be stored as a position, Infinity would mark the title watched
     if (isDone(posSec, durSec)) { this.markWatched(item, true); return; }
     if (posSec < MIN_RESUME_SEC) return;
     this.data.progress[item.id] = {

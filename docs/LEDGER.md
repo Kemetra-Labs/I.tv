@@ -26,6 +26,8 @@ Also 2026-12-17: Smart EPG repair (lane C3). The automatic guide matching (`js/c
 
 Also 2026-12-17: context-aware viewing preferences (lane H1). The viewer can remember the audio language, the subtitle language (or Off) and the picture aspect for one series (all its episodes) or one live channel, from the player's Audio / Subtitles / Picture menus, and reset them to the profile defaults. Tracks are matched by language, role and codec, never by number; a stream without a fitting track keeps the profile defaults; a manual choice in the current play always wins; nothing is stored in a private session; per profile, 200 entries, hashed ids only (`js/core/trackprefs.js`, Library `tprefs`). Not migrated by the G1 id re-linking (a changed series or channel id loses its remembered choice). AVPlay reports no track role, so audio description is only distinguished on HTML5. IMPLEMENTED AND VERIFIED (unit, `test/trackprefs.test.js`, including the real player screen against a stubbed engine); native AVPlay / HTML5 track behaviour DEVICE VALIDATION REQUIRED (TEST-MATRIX TP-1). Intro / recap skip stays NOT SUPPORTED / DEFERRED (no reliable markers).
 
+Also 2026-12-17: playback seek ergonomics and recovery (lane H2). Audit first (docs/EVOLUTION.md H2 lists what already existed and what was fixed); the ledger section below has the details. Real defects fixed: a held skip key showed "+0 s", a forward skip near the end jumped backwards, the engine accepted NaN / out-of-range / not-loaded seeks, a skip pending across a source switch or an error fired on the next load, the last progress was lost when the TV was waiting for the network or after a failure and when the app exited, switched profile or slept out (flush before stop), and error messages could not name an ended subscription or an unknown class. New pure `js/core/playerr.js` and two messages (EN + AR). IMPLEMENTED AND VERIFIED (unit, `test/playback-h2.test.js`, `test/playerr.test.js`); native behaviour DEVICE VALIDATION REQUIRED (TEST-MATRIX PB-1). Known limits: a skip or Go to time requested while the stream is still loading, retrying or offline is dropped (a pending skip is also dropped by an automatic quality step); an error on a play with an ended account report shows the ended-subscription message instead of the attempts cap. Intro / recap / credits skip stays NOT SUPPORTED / DEFERRED.
+
 Also 2026-12-17: quality lab, fault injection and fuzzing (lane L1). `test/fuzz-l1.test.js` (29 Node tests, about 2 s, seeded and bounded, no random CI run) feeds hostile input to M3U, XMLTV, the Xtream normalizers and `loadCatalog` (scripted faulty provider), title parsing and `titleKey`, transfer codes, the companion wire protocol (JS side) and Library load, and checks: no throw, a time budget per input, no prototype pollution, no login in redacted text, typed and finite output. Defects it found and the smallest fixes (valid input behaves as before): XMLTV quadratic scan on an opening tag without its closing tag (bounded tag length: an opening tag longer than 1024 characters is dropped, which no real guide produces; scan stops at the last closing tag); XMLTV ids that are Object.prototype member names (skipped; guide lookups use own-property checks); a negative-length programme (default length); Xtream hostile JSON (`hasOwnProperty` / `toString` keys, null EPG rows, reserved category ids, unbounded status error code); `Health.sanitizeDeep` and `U.extend` `__proto__` keys; quadratic `titles.parse` on huge titles (over 600 characters is left as written; the titles cache version is unchanged, so already-cached parses stay until the next refresh); Library load of wrong-typed or bad saved data (each container keeps its valid entries, wrong-typed settings fall back to their default) and a refused (quota) write now stays dirty for the next flush; `Catalog.get` of Object.prototype member names; an empty M3U channel name; and a wall-clock time bomb in `test/epgmap.test.js`. Full list and the open items (a half-written `pinHash` reads as no PIN; `info.status` unbounded) in [docs/EVOLUTION.md](EVOLUTION.md) (L row). No defect found in transfer codes, the companion wire protocol or redaction. IMPLEMENTED AND VERIFIED (unit); no device behaviour changed.
 
 Also 2026-12-17: source learning (lane C1). Live backups that worked on this TV are tried first; the chosen source never moves, nothing is probed, hashed keys only, per profile, off in private sessions, Settings toggle and reset. IMPLEMENTED AND VERIFIED (unit, `test/streamlearn.test.js`); DEVICE VALIDATION REQUIRED (TEST-MATRIX SL-1).
@@ -176,6 +178,8 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Library | Arabic synopses: in an Arabic UI, a TMDB overview that really is Arabic (language=ar) is shown instead of the provider's English plot for films and series (detail page and Home hero), and episode plots are fetched one season at a time (tv/{id}/season/{n}, 350 ms settle, one request per season viewed) into ep.plotAr; the provider plot is never overwritten and stays when TMDB has no Arabic overview (no machine translation invented), an English UI is unchanged, answers are cached per language (no-Arabic season answers only 7 days), private sessions use the cache only. Needs TMDB on with the user's own key (off by default); without a key nothing changes | IMPLEMENTED AND VERIFIED (unit, stubbed API); real Arabic overviews on a TV DEVICE VALIDATION REQUIRED | test/tmdb.test.js; TEST-MATRIX R5-7 |
 | Library (R5) | Intro / recap / credits skip | NOT SUPPORTED / DEFERRED (no source supplies reliable markers; lane H1 did not add one) | round 5 notes; docs/EVOLUTION.md H1 |
 | Player (H1) | Remembered audio language, subtitle language / Off and aspect per series and per live channel; Reset to profile defaults | IMPLEMENTED AND VERIFIED (unit, real player screen with a stubbed engine); native track behaviour on AVPlay / HTML5 DEVICE VALIDATION REQUIRED | test/trackprefs.test.js; TEST-MATRIX TP-1 |
+| Player (H2) | Seek and skip polish, Go to time, error classification with evidence, progress and resume robustness | IMPLEMENTED AND VERIFIED (unit, real engine and player screen on a fake clock); native AVPlay / HTML5 seek and error reporting DEVICE VALIDATION REQUIRED | test/playback-h2.test.js, test/playerr.test.js; TEST-MATRIX PB-1 |
+| Library (H2) | Intro / recap / credits skip | STILL NOT SUPPORTED / DEFERRED (no guessed offsets, no fingerprinting) | docs/EVOLUTION.md H2 |
 | Personal (R9) | Because you watched, More like this, recommended genres, Unfinished series, Up next | IMPLEMENTED AND VERIFIED (unit, desktop); Xtream lazy episode lists Node only | recommend-r9, r9.js |
 | Home | Honest Top 10 (council idea 7): huge outlined rank numerals + posters after Suggested for You, ranked by ONE named source. Candidates are cleaned provider ratings only (finite, in (0,10], known year, poster; one per version group and per provider TMDB id; adult-flagged, adult-named, hidden, Kids-blocked and unavailable titles never enter). With the user's TMDB key at most 30 candidates verify in the background (4 lookups in flight, cached answers free, private session cache-only); ten or more with vote_count >= 5 re-rank the row by TMDB alone and relabel it, otherwise the provider row stands unmixed and labelled provider. Fewer than ten eligible titles (M3U, a provider without ratings): no row, no invented stars. Hideable in Settings > Home rows like every row; the 200 px numeral is the one declared display exception in the css header | IMPLEMENTED AND VERIFIED (unit); look, numeral legibility and TMDB re-rank on a TV DEVICE VALIDATION REQUIRED | test/top10.test.js; TEST-MATRIX T10-1 |
 | Personal (R9) | Channel time by time of day, "Your channels now", Most watched | IMPLEMENTED AND VERIFIED (unit, desktop) | chanstats.test.js, r9.js |
@@ -2085,3 +2089,73 @@ Known limit: provider list payloads carry no film length, so on a fresh library 
 read "length unknown" until their details are opened or they are played; the time chooser is most
 useful on started films until then (see docs/EVOLUTION.md, Movie Night).
 
+## Playback seek and recovery (2026-12-17, lane H2)
+
+Scope: polish the existing skip / seek / Go to time, and make resume and error handling honest. No new player API is
+assumed: everything below uses the engine events and adapter interface that already existed (HTML5 `video`, Samsung
+AVPlay). Nothing here can prove native behaviour; the device gates are in TEST-MATRIX PB-1.
+
+Already existed and kept (pinned by the new tests, not rebuilt): the FF / RW ramp (10 s, 30 s, 1 min, 5 min paced by time,
+not by key repeats); Left / Right seek; Go to time (digits, range check, closes when another item starts, an episode ends or
+playback fails, and refuses to seek another item); the pause badge; no bar, no seek, no saved progress for an unknown length
+(`seekable()` needs a known length); stale callbacks dropped by session number; the offline wait (no attempt spent, one
+restart on the network, polled when the `online` event is missed, capped at two minutes); suspend / restore (one stream, a
+second restore does nothing, a stopped or failed play is not brought back); bounded retries (5 attempts per live source, 3 per film or
+episode source, 10 per play across every source, backoff 2 / 4 / 8 / 16 s; Try Again and a hand-picked source start a fresh budget; one adapter load at
+a time because `adapter.load` closes the previous source); manual track choices surviving a reload.
+
+Defects demonstrated by a failing test on the old code, and the smallest fix for each:
+
+1. Held skip key: the ramp returns 0 for a repeat closer than 200 ms and `skipKey` wrote "+0 s" and re-armed the timer.
+   Now an ignored repeat leaves the indicator and the pending target alone and only keeps the controls up.
+2. `SkipRamp.press` with a clock that went backwards returned 0 until the clock caught up; it now starts a new run.
+3. A skip clamped to `duration - 3` also moved backwards when the position was already inside those 3 seconds (or the clip
+   is shorter): `PC.seekTarget(base, dir, step, dur)` never moves against its direction, and an unknown length never moves
+   forward. Used by the FF / RW keys and by Left / Right.
+4. `Engine.seekTo` / `seekBy`: a non-finite target is refused (it became `lastPos` and then a saved NaN position), the target
+   is clamped inside the video (the same 2 s margin `seekBy` already had), and a seek is only sent while the stream is
+   playing, paused or buffering.
+5. The screen drops a pending skip on any engine `load` (source or quality switch, retry), on an error and on the end
+   (`cancelSeek`). The newest request wins; the old target belonged to a stream that is gone.
+6. Switching episode saved the pending skip target as progress; it saves where the video really is, like leaving does.
+7. Progress with an unknown length: adapters report no duration once stopped (waiting for the network, retrying, after a
+   failure), so `stop()` and `suspend()` reported `(pos, 0)` and the library refused it. The engine now keeps the last length it
+   was told (`lastDur`, cleared on a new play) and a failure reports the position reached.
+8. `app.lib.flush(); app.engine.stop()` in the exit confirmation, the profile switch and the sleep-timer end: `stop()` reports
+   the last progress after the flush, and the page then goes away. Order swapped (leaving the player and suspend already
+   had the right order).
+9. `Library.saveProgress` stored a NaN position and `Infinity` marked the title watched; non-finite positions are ignored.
+10. Errors: see below.
+
+Error classification (`js/core/playerr.js`, pure, ES5, no clock, no storage, no network, no randomness):
+
+| Evidence the code already had | Category | Message | Next actions offered |
+|---|---|---|---|
+| provider's last account report: status expired, or an end date in the past on a trusted clock, report not older than 7 days (Subscription Center data, no request) and the failure is one an account could cause (not a decode error, not `init`, not offline) | expired | `err.expired` (new; hedged: a report, "may be why") | Try Again, Back |
+| the engine stopped on the 10-attempt budget (`diag.capped`) | budget | `err.attempts` (plural, existing) | Try Again, Switch source (if other sources), Back |
+| platform offline or class `offline` | offline | `err.offline` | Try Again, Back |
+| class `unsupported` with decode evidence (HTML5 MediaError 3, or 4 after metadata; AVPlay NOT_SUPPORTED) | format | `err.unsupportedFmt` with the container guessed from the path, else `err.unsupported`; Xtream live also suggests the other live format | Try Again, Switch source, Back |
+| class `unsupported` without that evidence (HTML5 4 before any data: a dead or expired link looks the same) | unsure | `err.unsupported` (says both possibilities) | same |
+| `unavailable`, `timeout`, `network`, `init` | own category | existing `err.*` | Try Again (+ Switch source when there are other sources, not for `init` or offline), Back |
+| any other class | generic | `err.generic` (new: cause not known) | Try Again, Switch source if any, Back |
+
+Not distinguished because no adapter reports it, and not invented: the HTTP status (401 / 403 / 404 / 410 cannot be told from
+a refused connection), the provider's own words, a missing audio or subtitle track (the track menus already say "not
+available for this stream" and the H1 preferences fall back to the profile defaults). Switch source is the viewer's own pick
+(one connection at a time, a fresh budget, exactly as the existing control); nothing probes, nothing retries by itself
+beyond the existing budget. No address, login or raw platform text reaches a message (the classifier output is a key and a
+format name).
+
+Resume. Suspend releases the decoder and connection and reports progress; restore opens one stream at the saved position;
+repeated resume or online events open no second one; suspend while offline restores into the wait. Limits recorded, not
+changed: a film that was paused resumes playing (there is no paused load), the budget and the offline wait start fresh on
+a restore (the viewer's own action), `beforeunload` while playing relies on the earlier hide event for the last report.
+
+Not done, by decision: carrying a pending skip across a source switch (dropped instead: the newest request wins); intro /
+recap / credits skip (NOT SUPPORTED / DEFERRED: no source supplies markers, no guessed offsets, no fingerprinting);
+timeshift / archive boundary changes (the end handling of a catch-up item still returns to live).
+
+Tests: `test/playback-h2.test.js` (31: pure skip rules, engine and screen state machines on a fake clock with no wall-clock
+dependence, passes with the system clock shifted by plus or minus 400 days), `test/playerr.test.js` (7). DEVICE VALIDATION
+REQUIRED: TEST-MATRIX PB-1 (key-repeat rate, AVPlay seek-in-flight, HTML5 buffering after a seek, error codes per platform,
+paused-resume behaviour, one connection after a reconnect).
