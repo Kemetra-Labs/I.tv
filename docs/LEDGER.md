@@ -29,6 +29,14 @@ My List, and text into non-secret fields (search, names, the source name and ser
 code, the companion address). Full encryption is deferred until after the real-device gate, as a designed
 session-key scheme. DEVICE VALIDATION REQUIRED (TEST-MATRIX CP-10).
 
+Also 2026-12-17: one-decision hero (creative council idea 2; see "One-decision hero" at the end
+of this file). Home's spotlight proposes one title with a written reason, a big Play and two named
+"Or this?" alternatives when an honest signal exists (reminder or favorite-channel programme soon,
+almost finished, next/new episode, continue watching), graded by the pure `js/core/decision.js`
+with a declared priority; no signal keeps the plain spotlight, and nothing rotates while the hero
+has the focus. IMPLEMENTED AND VERIFIED (unit, `test/decision.test.js`); the card on a real panel
+and whether the decision is trusted are DEVICE VALIDATION REQUIRED (TEST-MATRIX DH-1).
+
 Also 2026-12-16: visual freeze and drift guards (UX/UI council recommendations 4-5; see "Visual
 freeze" below). The three 22 px texts are at the 24 px floor, amber #ffb347 means favorite or next
 episode only, the focus exceptions carry the one 4 px ring, Arabic letter-spacing is reset, safe
@@ -79,6 +87,7 @@ js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EP
            autoq     (auto quality) step-down / climb-back decisions over known-quality copies (pure logic)
            homebg    (live Home background) adopt / start / hand-over / stop decisions over the one engine
            homeart   (Home artwork background) which picture, settle-then-load timing, live suspension
+           decision  (one-decision hero) declared priority over honest signals only (pure logic)
            posterdoor ("the poster opens the door") shared-element card -> detail FLIP geometry + gates (pure logic)
 js/m3u.js       M3U parser (HLS-manifest detection, catch-up attributes behind one cheap test: final TV-3)
 js/storage.js   Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
@@ -1851,3 +1860,28 @@ panel). Search folding already treated ؤ / ئ as و / ي (`titles.searchKey`, n
 `U.normalize` is deliberately unchanged because content ids derive from it and must never move.
 IMPLEMENTED AND VERIFIED (unit, `test/arabic-daily.test.js`); reading the meta lines and the
 cross-language keyboard on a real TV is DEVICE VALIDATION REQUIRED (TEST-MATRIX AR-1 to AR-3).
+
+
+## One-decision hero (2026-12-17, creative council idea 2)
+
+Home's featured spotlight now proposes one decision when an honest signal exists: a huge card
+with the reason written under the title, a big Play/Resume (Watch channel for a programme), two
+named "Or this?" alternatives and More info. Choosing an alternative makes it the card; the
+previous title takes its place among the alternatives. Nothing rotates or changes while the hero
+has the focus (a rebuild keeps the shown title; past the last button the card stays put), a fresh
+visit to Home proposes the decision itself, and with no signal the plain five-title spotlight
+with dots stands unchanged.
+
+Priority is declared in `js/core/decision.js` (pure, unit-tested): reminder within the hour,
+favorite-channel programme within 30 minutes, almost finished (30 minutes or less left), next
+episode ready, new episode of a followed series (episode list loaded and the episode Play opens
+is the one that arrived within 14 days), continue watching, followed series updated within
+14 days (no new-episode claim when episodes are not loaded), favorite-channel programme
+31-60 minutes away, then spotlight picks as alternative filler only. Candidates whose facts do
+not support the claim are dropped (programme too far away, stale or future-dated episode, title
+never started, unavailable, hidden/adult/Kids-blocked via the same `recOk` gate as the
+spotlight). One entry per title/series/version group. The favorite-channel guide scan is capped
+at 80 live favorites; the reason's minutes are computed at build time and do not tick while the
+card is focused. No deferred council item rides along: no live preview, sharper backdrop, Ken
+Burns, glass, UHD canvas, WebGL, background video or wide blur. IMPLEMENTED AND VERIFIED (unit,
+`test/decision.test.js`); DEVICE VALIDATION REQUIRED (TEST-MATRIX DH-1).
