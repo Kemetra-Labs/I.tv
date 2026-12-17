@@ -8,7 +8,7 @@
   // Episodes panel closes after this long without a key; CH+/CH-/NEXT/PREV wait this long for more
   // presses before opening the chosen episode (one provider connection, not one per press).
   var EP_MS = 20000, EP_DELAY = 600, SKIP_SHOW = 1500;
-  var PC = ITV.playctl, CIN = ITV.cinema, TP = ITV.trackprefs;
+  var PC = ITV.playctl, CIN = ITV.cinema, TP = ITV.trackprefs, PE = ITV.playerr;
   var ASPECTS = ['contain', 'cover', 'fill'];
   // Container names for messages (technical names, the same in every language).
   var FMT = { hls: 'HLS', ts: 'MPEG-TS', mp4: 'MP4', mkv: 'MKV', webm: 'WebM' };
@@ -569,29 +569,38 @@
       errMsg.textContent = errorText(code);
       errBox.className = 'player-error';
       syncPaused();
+      cancelSeek();
       var list = [{ label: t('common.retry'), primary: true, action: function () { hideError(); E.retry(); } }];
+      // The cause is not always the source, but when the source has others the viewer may pick one (their own action:
+      // one connection at a time and a fresh budget, like the Switch source control).
+      if (E.item && E.urls.length > 1 && errNext.indexOf('switch-source') >= 0) list.push({ label: t('player.switchSource'), action: function () { hideError(); switchSource(); } });
       // The archive failed (or is not there yet): live is always one press away.
       if (item && item.liveOf) list.push({ label: '\u25CF ' + t('player.backToLive'), action: function () { hideError(); backToLive(); } });
       if (live && app.liveContext && app.liveContext.length > 1) list.push({ label: t('live.next') + ' ▼', action: function () { hideError(); zap(1, true); } });
       list.push({ label: t('common.back'), action: function () { hideError(); app.back(); } });
       errButtons.set(list); errButtons.setFocused(true);
     }
-    // A clearer message per failure class, using the engine's diagnostic (format guess, live or not).
+    // The provider's last account report says the subscription ended (Xtream status "expired", or an end date in the
+    // past on a TV clock that can be trusted, and the report is not stale). Read from data the Subscription Center
+    // already holds: nothing is requested.
+    function accountEnded() {
+      try {
+        var src = item && app.sourceOf(item), rec = src && src.type === 'xtream' ? app.subState().s[src.id] : null;
+        if (!rec) return false;
+        var d = ITV.subscription.describe(src, rec, { now: Date.now(), online: true });
+        if (d.check.kind !== 'done' || d.check.stale || d.clock !== 'ok') return false;
+        return d.status.kind === 'expired' || (d.expiry.kind === 'date' && d.expiry.state === 'ended');
+      } catch (e) { return false; }
+    }
+    // One message per cause the evidence supports (js/core/playerr.js); a failure it cannot place gets the generic one.
+    var errNext = [];
     function errorText(code) {
-      // The connection budget stopped this play: name the cap, not just the last failure.
-      var diag = E.lastDiag;
-      if (diag && diag.capped) return ITV.i18n.plural('err.attempts', diag.maxTotalAttempts);
-      if (code === 'offline' || !ITV.platform.online()) return t('err.offline');
-      if (code !== 'unsupported') return t('err.' + code);
-      // Name the format only when the platform really decoded and refused it: an HTML5 error 4 before
-      // any metadata may just as well be a dead or expired link (Chromium reports 403/404 that way).
-      var d = E.lastDiag, raw = (d && d.raw) || {}, f = d && FMT[d.format];
-      var sure = raw.mediaError === 3 || (raw.mediaError === 4 && raw.readyState > 0) || /NOT_SUPPORTED/.test(raw.avplayError || '');
-      var msg = f && sure ? t('err.unsupportedFmt', { f: f }) : t('err.unsupported');
-      var src = item && app.sourceOf(item);
-      // Xtream live streams come as MPEG-TS or HLS (a per-source setting): suggest the other one.
-      if (live && src && src.type === 'xtream') msg += ' ' + t('err.tryFormat', { f: src.liveFormat === 'm3u8' ? 'MPEG-TS' : 'HLS (m3u8)' });
-      return msg;
+      var src = item && app.sourceOf(item), diag = E.lastDiag;
+      var c = PE.classify(code, diag, { online: !!ITV.platform.online(), live: live, sources: E.urls.length, account: { ended: accountEnded() },
+        liveFormat: live && src && src.type === 'xtream' ? src.liveFormat || '' : '' });
+      errNext = c.next;
+      var msg = c.args && c.cat === 'budget' ? ITV.i18n.plural(c.key, c.args.n) : t(c.key, c.args || undefined);
+      return c.hint ? msg + ' ' + t(c.hint.key, c.hint.args) : msg;
     }
     function hideError() { errBox.className = 'player-error hidden'; mode = 'none'; osd.className = 'osd'; }
 
@@ -655,7 +664,9 @@
     function saveCurrent() {
       if (live || !item || !E.item || E.item.id !== item.id) return;
       var d = E.duration();
-      if (d) app.lib.saveProgress(item, seekTarget != null ? seekTarget : E.position(), d);
+      // Where the video really is: a skip that has not been applied yet is not progress (leaving the player saves the
+      // same position).
+      if (d) app.lib.saveProgress(item, E.position(), d);
     }
     // CH+/CH-, NEXT/PREV and the controls: one step per press from the episode already chosen; the
     // episode opens once the presses stop (immediate: at once, for the on-screen controls).
@@ -806,8 +817,11 @@
     function skipKey(dir) {
       if (live || !E.seekable()) return;
       var step = ramp.press(dir, Date.now()), sp = PC.skipParts(step);
+      // A key repeat the ramp ignores (closer than its minimum gap to the last counted press) adds no distance and
+      // leaves the indicator and the pending target as they are; it only keeps the controls up.
+      if (!step) { if (seekTarget != null) pokeOsd(); return; }
       var base = seekTarget != null ? seekTarget : E.position();
-      seekTarget = U.clamp(base + dir * step, 0, Math.max(0, E.duration() - 3));
+      seekTarget = PC.seekTarget(base, dir, step, E.duration());
       var amount = t(sp.unit === 'min' ? 'unit.min' : 'unit.s', { n: sp.n });
       skipEl.textContent = '\u202A' + (dir > 0 ? '\u00BB\u00BB +' : '\u00AB\u00AB \u2212') + amount + '\u202C';
       skipEl.className = 'osd-skip show';
@@ -819,6 +833,14 @@
     function applySeek() {
       if (seekTarget == null) return;
       E.seekTo(seekTarget); seekTarget = null; updateTime();
+    }
+    // A skip that has not been applied yet is dropped when what it was measured against goes away: another load of
+    // the stream (a source or quality switch, a retry), a failure or the end. The newest request wins; the old target
+    // belonged to a stream that is no longer there.
+    function cancelSeek() {
+      var had = seekTarget != null;
+      clearT('seek'); seekTarget = null; ramp.reset();
+      if (had && item && !live) updateTime();
     }
 
     /* ---------- Go to time ---------- */
@@ -860,7 +882,7 @@
       lastSeekKey = now;
       var step = big ? 60 : seekStreak > 8 ? 60 : seekStreak > 3 ? 30 : 10;
       var base = seekTarget != null ? seekTarget : E.position();
-      seekTarget = U.clamp(base + dir * step, 0, Math.max(0, E.duration() - 3));
+      seekTarget = PC.seekTarget(base, dir, step, E.duration());
       showOsd(false); updateTime();
       clearT('seek');
       timers.seek = setTimeout(function () { E.seekTo(seekTarget); seekTarget = null; updateTime(); }, SEEK_APPLY);
@@ -981,6 +1003,7 @@
     // Every load of the stream (also a retry, a Try again, another source) brings new tracks and engine defaults. The
     // engine's own automatic reconnects and backup failovers do not announce a load, but they pass through 'loading'.
     E.on('load', forgetApplied);
+    E.on('load', cancelSeek);
     E.on('tracks', function () {
       if (!active()) return;
       if (!langApplied) {
@@ -1011,6 +1034,7 @@
     E.on('error', function (code, it) { if (active() && it === item) showError(code); });
     E.on('ended', function (it) {
       if (!active() || it !== item) return;
+      cancelSeek();
       if (item.liveOf) { backToLive(); return; } // caught up with live
       // A film that ends with Go to time open leaves the player (app.back alone would only close the dialog).
       closeGoto();

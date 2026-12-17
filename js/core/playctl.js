@@ -31,6 +31,9 @@
   // the press is ignored (a key repeat closer than minGapMs to the last counted press).
   SkipRamp.prototype.press = function (dir, now) {
     dir = dir < 0 ? -1 : 1;
+    // The clock went backwards (a TV that corrects its time, a resumed app): the old run is meaningless, and
+    // "closer than minGapMs" would otherwise ignore every press until the clock caught up.
+    if (now < this.last) this.reset();
     var run = dir === this.dir && now - this.last <= this.windowMs;
     if (run && now - this.counted < this.minGapMs) { this.last = now; return 0; }
     if (!run) { this.level = 0; this.levelAt = now; }
@@ -91,6 +94,19 @@
     if (dur > 0 && sec > Math.max(0, dur - END_MARGIN)) return { error: 'range' };
     return { sec: Math.floor(sec) };
   }
+  // Where a skip of step seconds from base (the pending target, or the position) lands, in direction dir. The target
+  // stays inside the video (END_MARGIN before the end, like Go to time) and a skip never moves against its direction:
+  // a forward skip from inside the last END_MARGIN seconds (or in a clip shorter than the margin) stays where it is
+  // instead of jumping back, and an unknown length (dur 0) never moves forward at all (nothing to measure it against).
+  function seekTarget(base, dir, step, dur) {
+    base = +base; if (!isFinite(base) || base < 0) base = 0;
+    step = +step; if (!isFinite(step) || step < 0) step = 0;
+    dur = +dur;
+    if (dir < 0) return Math.max(0, base - step);
+    var max = dur > 0 && isFinite(dur) ? Math.max(0, dur - END_MARGIN) : base;
+    return Math.max(base, Math.min(base + step, max));
+  }
+
   // Typed text: "45" (minutes), "1:30" (minutes:seconds), "1:02:03" (hours:minutes:seconds).
   function parseClock(text, dur) {
     var parts = String(text == null ? '' : text).replace(/\s+/g, '').split(/[:.]/);
@@ -129,7 +145,7 @@
   }
 
   var api = { SKIP_STEPS: SKIP_STEPS, RAMP_WINDOW_MS: RAMP_WINDOW_MS, LEVEL_MS: LEVEL_MS, MIN_GAP_MS: MIN_GAP_MS, SkipRamp: SkipRamp, skipParts: skipParts,
-    clockFields: clockFields, typeDigit: typeDigit, typeInto: typeInto, fieldsToSec: fieldsToSec, checkTime: checkTime, parseClock: parseClock,
+    seekTarget: seekTarget, clockFields: clockFields, typeDigit: typeDigit, typeInto: typeInto, fieldsToSec: fieldsToSec, checkTime: checkTime, parseClock: parseClock,
     END_MARGIN: END_MARGIN, adjacentEpisode: adjacentEpisode, seasonIndexOf: seasonIndexOf };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.playctl = api; }

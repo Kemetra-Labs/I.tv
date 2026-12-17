@@ -279,7 +279,7 @@
     }
     if (cur && cur.name !== 'home' && app.catalog.count()) { app.go('home'); return; }
     if (app.zone !== 'rail' && cur && cur.root) { focusRail(); return; }
-    UI.confirm(t('exit.confirm'), function () { app.lib.flush(); app.engine.stop(); P.exit(); }, null, { safe: true });
+    UI.confirm(t('exit.confirm'), function () { app.engine.stop(); app.lib.flush(); P.exit(); }, null, { safe: true }); // stop first: it reports the last progress
   };
 
   function focusRail() {
@@ -874,7 +874,7 @@
     var go = function () {
       sessionFlag('1');
       if (app.profile && id === app.profile.id) { if (then) then(); return; }
-      app.lib.flush(); app.engine.stop();
+      app.engine.stop(); app.lib.flush(); // stop first: it reports the last progress, which the flush must then write
       app.store.set('profileId', id);
       root.location.reload();
     };
@@ -1616,7 +1616,7 @@
     sleepTimers.end = setTimeout(function () {
       app.sleepAt = 0;
       if (UI.modalOpen()) UI.closeModal();
-      app.lib.flush(); app.engine.stop(); P.exit();
+      app.engine.stop(); app.lib.flush(); P.exit();
     }, minutes * 60000);
   };
   app.sleepLeft = function () { return app.sleepAt ? Math.max(1, Math.round((app.sleepAt - Date.now()) / 60000)) : 0; };

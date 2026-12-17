@@ -145,6 +145,7 @@
     this.totalAttempts = 0;  // connection attempts spent by this play (the budget)
     this.live = false;
     this.lastPos = 0;
+    this.lastDur = 0;        // the last length the platform reported for this play (adapters report 0 once stopped)
     this.error = null;
     this.timers = {};
     this.listeners = {};
@@ -229,6 +230,7 @@
     this.attempt = 0;
     this.totalAttempts = 0; // a new play, a fresh connection budget
     this.lastPos = opts.startAt || 0;
+    this.lastDur = 0;
     this.error = null;
     this.suspended = null;     // a new play replaces anything kept from a suspension
     this.offlineSpent = 0;
@@ -394,6 +396,7 @@
     var self = this;
     switch (type) {
       case 'ready':
+        this._noteDur();
         this.emit('ready', this.duration());
         break;
       case 'playing':
@@ -427,6 +430,7 @@
       case 'time':
         var pos = this.a.position();
         if (pos > 0) this.lastPos = pos;
+        this._noteDur();
         if (this.state === 'buffering' && !this.a.paused()) { this._clear('stall'); this._set('playing'); this._armStableReset(); this._armQualityUp(); }
         var now = Date.now();
         if (!this.live && now - this.lastProgressAt >= this.o.progressEveryMs) { this.lastProgressAt = now; this.emit('progress', pos, this.duration()); }
@@ -560,6 +564,9 @@
   Engine.prototype._fail = function (code) {
     this._clear();
     this.session++;
+    // Where a film or episode had got to is real progress: a failure must not leave the resume point up to
+    // progressEveryMs behind (the adapter was stopped before this, so the length comes from lastDur).
+    if (this.item && !this.live && !this.preview && this.lastDur > 0 && this.position() > 0) this.emit('progress', this.position(), this.lastDur);
     this.switching = false;
     this.error = code;
     this._set('error');
@@ -580,7 +587,7 @@
   };
 
   Engine.prototype.stop = function () {
-    var pos = this.position(), dur = this.duration(), item = this.item;
+    var pos = this.position(), dur = this._knownDur(), item = this.item;
     this._clear();
     this.session++;
     try { this.a.stop(); } catch (e) { /* ignore */ }
@@ -605,18 +612,34 @@
   Engine.prototype.resume = function () { if (this.state === 'paused') this.a.play(); };
 
   Engine.prototype.seekable = function () { return !this.live && this.duration() > 0; };
+  // A seek is only sent to a stream that is loaded (playing, paused or buffering): while loading, retrying, waiting for
+  // the network, failed, ended or stopped there is nothing to seek in, and a late request (a timer set before a source
+  // switch or an error) must not reach the next load. The target is a finite time inside the video, END_MARGIN seconds
+  // before the end at most (a NaN or Infinity would otherwise become lastPos and then the saved resume point).
+  Engine.prototype._canSeekNow = function () {
+    return this.seekable() && (this.state === 'playing' || this.state === 'paused' || this.state === 'buffering');
+  };
   Engine.prototype.seekBy = function (deltaSec) {
-    if (!this.seekable()) return false;
-    var t = U.clamp(this.position() + deltaSec, 0, Math.max(0, this.duration() - 2));
+    deltaSec = Number(deltaSec);
+    if (!isFinite(deltaSec)) return false;
+    return this.seekTo(this.position() + deltaSec);
+  };
+  Engine.prototype.seekTo = function (sec) {
+    sec = Number(sec);
+    if (!isFinite(sec) || !this._canSeekNow()) return false;
+    var t = U.clamp(sec, 0, Math.max(0, this.duration() - 2));
     this.lastSeekAt = Date.now();
     this.a.seek(t);
     this.lastPos = t;
     return true;
   };
-  Engine.prototype.seekTo = function (sec) { if (!this.seekable()) return false; this.lastSeekAt = Date.now(); this.a.seek(sec); this.lastPos = sec; return true; };
 
   Engine.prototype.position = function () { try { var p = this.a.position(); return p > 0 ? p : this.lastPos; } catch (e) { return this.lastPos; } };
   Engine.prototype.duration = function () { try { var d = this.a.duration(); return isFinite(d) && d > 0 ? d : 0; } catch (e) { return 0; } };
+  Engine.prototype._noteDur = function () { var d = this.duration(); if (d > 0) this.lastDur = d; };
+  // The length for a progress report: what the platform says now, else the last one it reported (it reports none
+  // once the adapter has been stopped, e.g. while waiting for the network or after a failure).
+  Engine.prototype._knownDur = function () { return this.duration() || this.lastDur; };
 
   // App went to background: release the decoder and connection; remember where we were.
   // A failed or finished stream stays as it is (its error box or next-episode prompt is on screen).
@@ -624,7 +647,7 @@
     if (!this.item || this.state === 'idle' || this.state === 'error' || this.state === 'ended') return;
     this.suspended = { item: this.item, pos: this.position(), live: this.live, urls: this.urls, preview: this.preview,
       urlIdx: this.urlIdx, quality: this.quality ? this.quality.snapshot() : null };
-    if (!this.live) this.emit('progress', this.suspended.pos, this.duration());
+    if (!this.live) this.emit('progress', this.suspended.pos, this._knownDur());
     this._clear();
     this.session++;
     try { this.a.stop(); } catch (e) { /* ignore */ }
