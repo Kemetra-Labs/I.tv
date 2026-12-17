@@ -12,6 +12,7 @@
   var EM = isNode ? require('./epgmap.js') : root.ITV.epgmap;
   var ID = isNode ? require('./identity.js') : root.ITV.identity;
   var TP = isNode ? require('./trackprefs.js') : root.ITV.trackprefs;
+  var INS = isNode ? require('./insights.js') : root.ITV.insights;
 
   var FLUSH_MS = 10000;
   var MIN_RESUME_SEC = 15;       // below this we start from the beginning
@@ -187,6 +188,9 @@
       // Lane H1. Audio / subtitle / aspect remembered per series and per live channel (js/core/trackprefs.js).
       // Old saved data has no key: starts empty.
       tprefs: TP.clean(store.get(this.ns + 'tprefs', null)),
+      // Lane E2. Optional private viewing aggregates (js/core/insights.js): off by default, one object per profile, never in
+      // a transfer code, a backup or the companion. Old saved data has no key: counting is off and nothing is stored.
+      insights: INS.clean(store.get(this.ns + 'insights', null)),
       // Lane G1. What each saved id was (provider metadata only), so a saved entry can follow a title whose id changed
       // (js/core/identity.js). Old saved data has no key: starts empty and fills at the next whole refresh.
       ident: ID.clean(store.get(this.ns + 'ident', null)),
@@ -420,6 +424,7 @@
   Library.prototype.history = function () { return this.data.history.slice(); };
   Library.prototype.clearHistory = function () {
     this.data.history = []; this.data.recentLive = []; this.data.chstats = CS.empty();
+    this.resetInsights(Date.now()); // the viewing aggregates are viewing history too (counting stays on or off as it was)
     // The identity sidecar keeps normalized title text of what was saved or watched: it goes with the history and is
     // recorded again, for what is still saved, at the next whole refresh (js/core/identity.js).
     this.data.ident = {};
@@ -435,6 +440,32 @@
     return true;
   };
   Library.prototype.channelStats = function () { return this.data.chstats; };
+  // Lane E2: My Entertainment Insights. Off by default. Whole seconds of observed playback are added by the app's
+  // collector (never in a private session, never while off); the object lives only here, per profile.
+  Library.prototype.insightsOn = function () { return !!this.data.insights.on; };
+  Library.prototype.insights = function () { return this.data.insights; };
+  Library.prototype.setInsightsOn = function (on, now) {
+    if (!INS.setOn(this.data.insights, on, now == null ? Date.now() : now)) return false;
+    this.touch('insights', true);
+    return true;
+  };
+  Library.prototype.recordInsight = function (desc, seconds, now, kids) {
+    if (this.privateSession || !this.data.insights.on) return false;
+    if (!INS.add(this.data.insights, desc, seconds, now == null ? Date.now() : now, { kids: !!kids })) return false;
+    this.touch('insights');
+    return true;
+  };
+  Library.prototype.pruneInsights = function (now) {
+    if (INS.prune(this.data.insights, now == null ? Date.now() : now)) this.touch('insights');
+  };
+  // Delete what was counted for this profile (whether counting is on is not changed).
+  Library.prototype.resetInsights = function (now) {
+    var d = this.data.insights;
+    if (!INS.hasData(d) && !d.since && !d.gaps.length) return false;
+    INS.reset(d, now == null ? Date.now() : now);
+    this.touch('insights', true);
+    return true;
+  };
   // Lane C1: evidence about which source worked. Not kept in a private session; a Kids profile learns like any other.
   Library.prototype.recordSource = function (url, type, now) {
     if (this.privateSession || !this.data.prefs.smartSources) return false;
@@ -550,7 +581,7 @@
   /* ---------- profiles ---------- */
   // [{id, name, kids}] for the whole TV; each profile keeps its own library under 'p.<id>.'.
   var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum',
-    'collections', 'versions', 'chstats', 'sstats', 'epgmap', 'recs', 'chgroups', 'ident', 'tprefs'];
+    'collections', 'versions', 'chstats', 'sstats', 'epgmap', 'recs', 'chgroups', 'ident', 'tprefs', 'insights'];
   var profiles = {
     MAX: PROFILES_MAX,
     list: function (store) {

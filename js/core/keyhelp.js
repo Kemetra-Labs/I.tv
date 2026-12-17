@@ -172,6 +172,11 @@
       title: 'set.calibration', back: 'help.back.calibration', info: 'panel',
       bar: [['ok', 'common.back'], ['green', 'hint.search'], ['info', 'help.title']],
       panel: [['ok', 'common.back'], ['green', 'help.searchAnywhere'], ['info', 'help.title']]
+    },
+    insights: {
+      title: 'ins.title', back: 'help.back.insights', info: 'panel',
+      bar: [['ok', 'player.hintChoose'], ['green', 'hint.search'], ['back', '']],
+      panel: [['ud', 'help.move'], ['ok', 'player.hintChoose'], ['green', 'help.searchAnywhere'], ['info', 'help.title']]
     }
   };
 
