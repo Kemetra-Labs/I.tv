@@ -1562,3 +1562,9 @@ html .osd-pause-times[dir=auto] { text-align: center; }
 [dir=rtl] .theme-contrast .detail-ticket { border-right-color: #fff; }
 .theme-contrast .ticket-title, .theme-contrast .ticket-label, .theme-contrast .ticket-big,
 .theme-contrast .ticket-mid, .theme-contrast .ticket-value, .theme-contrast .ticket-sub { color: #fff; }
+/* Series Journey (F1): one quiet line under the meta; season pills carry watched state. */
+.detail-journey { margin-top: 12px; color: #aeb6c6; font-size: 24px; }
+.detail-journey.hidden { display: none; }
+.detail-seasons .btn.season-done { color: #5fd38d; }
+.theme-contrast .detail-journey { color: #fff; }
+.text-large .detail-journey { font-size: 28px; }
