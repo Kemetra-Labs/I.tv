@@ -676,7 +676,8 @@
   };
   Engine.prototype.setSubtitleStyle = function (st) { try { if (this.a.setSubtitleStyle) this.a.setSubtitleStyle(st); } catch (e) { /* ignore */ } };
 
-  // Pick tracks matching preferred languages (ISO codes or names), once per load.
+  // Pick tracks matching preferred languages (ISO codes or names), once per load. Returns what it really selected:
+  // {audio, sub} (sub is true for Off too), so the caller can tell whether the play now follows the profile.
   Engine.prototype.applyLanguagePrefs = function (audioLang, subLang) {
     function match(list, lang) {
       if (!lang) return -1;
@@ -688,9 +689,11 @@
       return -1;
     }
     var a = match(this.audioTracks(), audioLang);
-    if (a >= 0) this.selectAudio(a);
-    if (subLang === 'off') this.selectText(-1);
-    else { var t = match(this.textTracks(), subLang); if (t >= 0) this.selectText(t); }
+    var out = { audio: false, sub: false };
+    if (a >= 0) out.audio = this.selectAudio(a);
+    if (subLang === 'off') out.sub = this.selectText(-1);
+    else { var t = match(this.textTracks(), subLang); if (t >= 0) out.sub = this.selectText(t); }
+    return out;
   };
 
   var api = { Engine: Engine, ERR: ERR, DEFAULTS: DEFAULTS, LIMITS: LIMITS, validate: validate, formatOf: formatOf };

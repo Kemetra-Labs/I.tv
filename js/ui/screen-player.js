@@ -76,7 +76,14 @@
     var lastZap = 0, timers = {}, seekTarget = null, seekStreak = 0, lastSeekKey = 0, zapItem = null, langApplied = false, countdown = 0;
     // Lane H1: what the viewer remembered for this series / channel (null when nothing), what was already applied or
     // chosen by hand in this play (a manual choice always wins), and the aspect actually showing.
-    var remembered = null, remDone = { audio: false, sub: false }, manual = { audio: false, sub: false }, curAspect = 'contain';
+    var remembered = null, remDone = { audio: false, sub: false }, manual = { audio: false, sub: false, aspect: false }, curAspect = 'contain';
+    // The last explicit subtitle choice of this load: true = Off (picked, or applied from a remembered Off or the profile's
+    // Off), false = a track, null = not known (then the active flags say). AVPlay keeps reporting an active TEXT track
+    // after the silent-subtitle Off, so "no track active" cannot be used to tell Off there.
+    var subOff = null;
+    // What the viewer picked by hand in this play, as a track description (never a number), and whether a new load of the
+    // stream came after the pick (the engine's own defaults are back; the pick is then put back, not forgotten).
+    var manualPick = { audio: null, sub: null }, manualStale = { audio: false, sub: false };
     var ramp = new PC.SkipRamp(), previewTarget = null, epPending = null;
     // The controls row can be wider than the screen (live channels with catch-up, backups, ...):
     // UI.Buttons windows it so the focused control stays in view (js/core/focusview.js).
@@ -392,7 +399,7 @@
     function switchTo(idx) {
       if (!E.switchSource(idx)) return;
       subsText.textContent = '';
-      langApplied = false; remDone.audio = false; remDone.sub = false; // another stream: its tracks may differ
+      forgetApplied(); // another stream: its tracks may differ
       updateSource(); setStatus();
       if (mode === 'buttons') buildButtons();
     }
@@ -446,9 +453,25 @@
       if (!remembered || (remDone.audio || manual.audio) && (remDone.sub || manual.sub)) return;
       var r = TP.resolve(remembered, E.audioTracks(), E.textTracks(), { audio: remDone.audio || manual.audio, sub: remDone.sub || manual.sub });
       if (r.audio && E.selectAudio(r.audio.index)) remDone.audio = true;
-      if (r.sub === 'off') { if (E.selectText(-1)) { remDone.sub = true; subsText.textContent = ''; } }
-      else if (r.sub && E.selectText(r.sub.index)) remDone.sub = true;
+      if (r.sub === 'off') { if (E.selectText(-1)) { remDone.sub = true; subOff = true; subsText.textContent = ''; } }
+      else if (r.sub && E.selectText(r.sub.index)) { remDone.sub = true; subOff = false; }
     }
+    // A new load of the stream (first load, Try again, another source, a retry, a failover to a backup, the wait for the
+    // network ending, another quality copy): its tracks are new and the engine selects its own defaults again, so what
+    // was applied is applied again. What the viewer chose by hand (manual) is not forgotten: it still wins over the
+    // remembered choice.
+    function forgetApplied() { langApplied = false; remDone.audio = false; remDone.sub = false; subOff = null; manualStale.audio = true; manualStale.sub = true; }
+    // After a reload the viewer's own pick goes back on (by language, role and codec), over the profile defaults.
+    function reapplyManual() {
+      var m;
+      if (manual.audio && manualStale.audio && manualPick.audio && (m = TP.match(E.audioTracks(), manualPick.audio))) E.selectAudio(m.index);
+      if (manual.sub && manualStale.sub) {
+        if (manualPick.sub === 'off') { if (E.selectText(-1)) { subOff = true; subsText.textContent = ''; } }
+        else if (manualPick.sub && (m = TP.match(E.textTracks(), manualPick.sub)) && E.selectText(m.index)) subOff = false;
+      }
+    }
+    // Is the subtitle really Off now? The viewer's last explicit choice when there is one, else no active track.
+    function subIsOff(tracks) { return subOff === null ? !activeOf(tracks) : subOff; }
     // Rows added to the audio / subtitle / picture menus: nothing in a private session or for a film.
     function rememberRows(field, value) {
       var sc = app.lib.canRememberTracks(item) ? app.lib.trackScope(item) : '';
@@ -469,12 +492,19 @@
         return true;
       }
       if (it.value === 'forget') {
+        var was = remembered;
         if (app.lib.resetTrackPrefs(item)) {
           remembered = null;
-          // Back to what the profile says, in this play too (a profile default with no matching track changes nothing).
-          curAspect = app.lib.pref('aspect'); E.setAspect(curAspect);
-          E.applyLanguagePrefs(app.lib.pref('audioLang'), app.lib.pref('subLang'));
-          app.toast(t('player.rememberReset.done'));
+          // Back to what the profile says, in this play too. The profile's audio / subtitle language only takes over when
+          // the profile has one and the stream has a matching track; otherwise the play keeps what the remembered
+          // choice selected and the profile defaults only stand for the next play (the toast says which).
+          curAspect = app.lib.pref('aspect'); E.setAspect(curAspect); manual.aspect = false;
+          var subLang = app.lib.pref('subLang');
+          var ap = E.applyLanguagePrefs(app.lib.pref('audioLang'), subLang) || {};
+          if (ap.sub) { subOff = subLang === 'off'; manual.sub = false; }
+          if (ap.audio) manual.audio = false; // the profile's choice replaced the viewer's pick in this play
+          var stuck = (was && was.a && remDone.audio && !ap.audio) || (was && was.s && remDone.sub && !ap.sub);
+          app.toast(t(stuck ? 'player.rememberReset.next' : 'player.rememberReset.done'));
         }
         return true;
       }
@@ -482,29 +512,39 @@
     }
     function activeOf(tracks) { for (var i = 0; i < tracks.length; i++) if (tracks[i].active) return tracks[i]; return null; }
 
+    // A stream that reports no tracks still reaches "Reset to profile defaults" when something is remembered (the
+    // viewer would otherwise have no way back from a choice the stream cannot honour any more).
+    function noTracksMenu(title, field) {
+      var rows = rememberRows(field, null);
+      if (!rows.length) { app.toast(t('player.noTracks')); return; }
+      UI.menu({ title: title, text: t('player.noTracks'), items: rows, onPick: function (it) { rememberPick(it); } });
+    }
     function audioMenu() {
       var tracks = E.audioTracks();
-      if (!tracks.length) { app.toast(t('player.noTracks')); return; }
+      if (!tracks.length) { noTracksMenu(t('player.audio'), 'audio'); return; }
       var items = tracks.map(function (tr) { return { label: tr.label || tr.lang || '?', value: tr.index, active: tr.active }; });
       items = items.concat(rememberRows('audio', TP.describe(activeOf(tracks))));
       UI.menu({ title: t('player.audio'), items: items, onPick: function (it) {
         if (rememberPick(it)) return;
-        manual.audio = true;
+        manual.audio = true; manualStale.audio = false;
+        manualPick.audio = TP.describe(tracks.filter(function (x) { return x.index === it.value; })[0]);
         E.selectAudio(it.value);
       } });
     }
     function subsMenu() {
       var tracks = E.textTracks();
-      if (!tracks.length) { app.toast(t('player.noTracks')); return; }
-      var items = tracks.map(function (tr) { return { label: tr.label || tr.lang || '?', value: tr.index, active: tr.active }; });
-      items.unshift({ label: t('player.subsOff'), value: -1, active: !tracks.some(function (x) { return x.active; }) });
+      if (!tracks.length) { noTracksMenu(t('player.subtitles'), 'sub'); return; }
+      var off = subIsOff(tracks);
+      var items = tracks.map(function (tr) { return { label: tr.label || tr.lang || '?', value: tr.index, active: tr.active && !off }; });
+      items.unshift({ label: t('player.subsOff'), value: -1, active: off });
       if (E.canSubtitleDelay()) items.push({ label: t('player.subTiming') + (E.subDelay ? ' (' + (E.subDelay > 0 ? '+' : '') + E.subDelay.toFixed(1) + ')' : ''), value: 'timing' });
       var act = activeOf(tracks);
-      items = items.concat(rememberRows('sub', act ? TP.describe(act) : 'off'));
+      items = items.concat(rememberRows('sub', off ? 'off' : act ? TP.describe(act) : null));
       UI.menu({ title: t('player.subtitles'), items: items, onPick: function (it) {
         if (it.value === 'timing') { setTimeout(function () { timingMenu(0); }, 0); return; }
         if (rememberPick(it)) return;
-        manual.sub = true;
+        manual.sub = true; manualStale.sub = false; subOff = it.value < 0;
+        manualPick.sub = it.value < 0 ? 'off' : TP.describe(tracks.filter(function (x) { return x.index === it.value; })[0]);
         E.selectText(it.value); if (it.value < 0) subsText.textContent = '';
       } });
     }
@@ -514,7 +554,7 @@
       UI.menu({ title: t('player.aspect'), items: items,
         onPick: function (it) {
           if (rememberPick(it)) return;
-          curAspect = it.value; app.lib.setPref('aspect', it.value); E.setAspect(it.value);
+          manual.aspect = true; curAspect = it.value; app.lib.setPref('aspect', it.value); E.setAspect(it.value);
         } });
     }
 
@@ -864,13 +904,15 @@
       closeList(); closeEpisodes(); closeGoto();
       clearT('seek'); seekTarget = null; ramp.reset();
       pausedAt = 0;
+      // The same item again while the engine is still on it (back from a dialog or the guide, a second start of the same
+      // channel): the viewer's manual choices of this play stand. A new play, or one the engine stopped, starts clean.
+      var keep = !!(item && p.item && item.id === p.item.id && E.item && E.item.id === p.item.id && E.state !== 'idle' && E.state !== 'error');
       item = p.item;
       live = item.kind === 'live';
       syncCinema();
-      langApplied = false;
-      remDone.audio = false; remDone.sub = false; manual.audio = false; manual.sub = false;
+      if (!keep) { forgetApplied(); manual.audio = false; manual.sub = false; manual.aspect = false; manualPick.audio = null; manualPick.sub = null; }
       remembered = app.lib.trackPrefs(item);
-      curAspect = remembered && remembered.p ? remembered.p : app.lib.pref('aspect');
+      if (!(keep && manual.aspect)) curAspect = remembered && remembered.p ? remembered.p : app.lib.pref('aspect');
       E.setAspect(curAspect);
       subsText.textContent = ''; clearT('subs');
       hideError(); hideNext();
@@ -928,6 +970,7 @@
       // A paused live stream that reconnected by itself (the provider dropped the idle connection) is
       // live again: forget the pause so Play does not jump back into the archive.
       if (pausedAt && live && E.state === 'playing') { pausedAt = 0; showOsd(false); }
+      if (E.state === 'loading') forgetApplied(); // a retry, a failover or the end of a network wait: a fresh load
       setStatus();
       if (mode === 'buttons') buildButtons();
       else if (mode === 'osd' && !live) refreshRow(); // buffering / playing flips while seeking change nothing in it
@@ -935,11 +978,18 @@
     // The OSD is hidden under the episodes panel and the channel list: no redraw on every tick there
     // (closing them shows it again through showOsd, which redraws it).
     E.on('time', function () { if (active() && mode !== 'none' && mode !== 'episodes' && mode !== 'list') updateTime(); });
+    // Every load of the stream (also a retry, a Try again, another source) brings new tracks and engine defaults. The
+    // engine's own automatic reconnects and backup failovers do not announce a load, but they pass through 'loading'.
+    E.on('load', forgetApplied);
     E.on('tracks', function () {
       if (!active()) return;
       if (!langApplied) {
         langApplied = true;
-        E.applyLanguagePrefs(app.lib.pref('audioLang'), app.lib.pref('subLang'));
+        var subLang = app.lib.pref('subLang');
+        // A field the viewer chose by hand is not given to the profile defaults again after a reload.
+        var ap = E.applyLanguagePrefs(manual.audio ? '' : app.lib.pref('audioLang'), manual.sub ? '' : subLang) || {};
+        if (ap.sub) subOff = subLang === 'off';
+        reapplyManual();
       }
       applyRemembered();
     });
@@ -952,7 +1002,7 @@
     E.on('quality', function (d) {
       if (!active()) return;
       if (d && (d.action === 'down' || d.action === 'up' || d.action === 'manual')) {
-        subsText.textContent = ''; langApplied = false; remDone.audio = false; remDone.sub = false; // a different copy: tracks may differ
+        subsText.textContent = ''; forgetApplied(); // a different copy: tracks may differ
       }
       updateSource();
       if (mode === 'buttons') buildButtons();
@@ -977,6 +1027,7 @@
         // Back from the guide: the channel kept playing in its corner window; if it stopped, start it again.
         if ((E.state === 'idle' || E.state === 'error' || E.state === 'ended') && item) return start({ item: item, startAt: live ? 0 : app.lib.resumePosition(item.id) });
         syncCinema();
+        E.setAspect(curAspect); // leave() gave the engine back to the profile's picture; this play's own is back on
         E.setRect(null); showOsd(false);
       },
       leave: function (next) {
@@ -990,6 +1041,10 @@
         else if (next === 'live' && live && app.lib.pref('preview')) { /* keeps playing in the preview box */ }
         else if (next === 'home' && live && item && app.homeBgWanted() && !app.isBlocked(item)) { /* keeps playing behind Home */ }
         else E.stop();
+        // The player stops owning the engine here: whatever keeps (or later starts) on it - the Live TV preview, the
+        // guide's corner window, the Home background - shows the profile's picture, not this series' or channel's.
+        // (The viewer's own choice in this play is kept in curAspect for when the player is entered again.)
+        E.setAspect(app.lib.pref('aspect'));
         app.lib.flush();
         // A catalog or guide refresh held back during playback runs shortly after leaving.
         setTimeout(app.upkeep, 3000);

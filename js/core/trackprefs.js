@@ -142,25 +142,31 @@
   }
 
   function special(k) { return k === 'desc' || k === 'comm'; }
+  // A track whose adapter reports no role at all (AVPlay: its track info carries language and sometimes a codec, never
+  // a role) has kind null / undefined; HTML5 tracks always carry a kind string ('' for a plain one).
+  function roleUnknown(tr) { return !tr || tr.kind == null; }
   /*
    * Which track of a playing stream fits a remembered description. Same language is required. An audio description
    * or commentary track is only a match for a description of the same role (and a normal one never matches them);
    * among the rest the exact role scores higher, then the same codec (when both are known); ties go to the first in
-   * the list. Returns the engine's own track object (its current index is for applying it now, never for storing),
-   * or null when no track fits.
+   * the list, EXCEPT when the tied tracks cannot be told apart because the platform reports no role (AVPlay): then
+   * a first-in-list pick could be the audio description or the commentary, so nothing fits and the caller keeps the
+   * profile defaults. Returns the engine's own track object (its current index is for applying it now, never for
+   * storing), or null when no track fits.
    */
   function match(tracks, d) {
     d = cleanDesc(d);
     if (!d || !tracks || !tracks.length) return null;
-    var best = null, bestScore = -1;
+    var best = null, bestScore = -1, tied = 0, tiedBlind = false;
     for (var i = 0; i < tracks.length; i++) {
       var td = describe(tracks[i]);
       if (!td || td.l !== d.l) continue;
       if ((special(td.k) || special(d.k)) && td.k !== d.k) continue;
       var score = (td.k === d.k ? 2 : 0) + (td.c && d.c && td.c === d.c ? 1 : 0);
-      if (score > bestScore) { best = tracks[i]; bestScore = score; }
+      if (score > bestScore) { best = tracks[i]; bestScore = score; tied = 1; tiedBlind = roleUnknown(tracks[i]); }
+      else if (score === bestScore) { tied++; if (roleUnknown(tracks[i])) tiedBlind = true; }
     }
-    return best;
+    return tied > 1 && tiedBlind ? null : best;
   }
 
   /*
