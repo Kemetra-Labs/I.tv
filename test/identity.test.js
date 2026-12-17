@@ -696,3 +696,13 @@ test('carry-over needs the saved copy of the same server and account: an edited 
     assert.deepStrictEqual(SRC.carryKinds([], snap, ['series'], 'aaaa0000').carried, ['series']);
   })();
 });
+
+test('yearless title with a corrected TMDB id never moves onto another item that carries the old id', function () {
+  var l = lib(), a = movie('sA', 1, 'Inception', { tmdb: '27205' });
+  saveFilm(l, a, 5000);
+  var cat = new CAT.Catalog([movie('sA', 1, 'Inception', { tmdb: '99999' }), movie('sA', 2, 'Inception Behind The Scenes', { tmdb: '27205' })]);
+  var before = snapshot(l), r = l.reconcileIdentity(cat, opts());
+  assert.strictEqual(r.stats.moved, 0);
+  assert.strictEqual(snapshot(l).indexOf('sA:m:2'), before.indexOf('sA:m:2'), 'nothing was handed to the other item');
+  assert.ok(!l.data.favorites['sA:m:2']);
+});

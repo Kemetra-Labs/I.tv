@@ -1270,7 +1270,7 @@
     try {
       var h = app.hidden(), present = {};
       app.sources.forEach(function (s) { present[s.id] = 1; });
-      app.lib.reconcileIdentity(app.catalog, {
+      var r = app.lib.reconcileIdentity(app.catalog, {
         present: function (sid) { return !!present[sid]; },
         fresh: function (sid, kind) {
           var st = res.status[sid];
@@ -1280,6 +1280,8 @@
         },
         allowed: function (it) { return !app.isBlocked(it, h) && !(app.isKids() && it.adult); }
       });
+      // A moved own channel number applies to the catalog now, not at the next refresh.
+      if (r && r.changed && r.changed.indexOf('chnum') >= 0) app.catalog.renumber(app.lib.data.chnum);
     } catch (e) { /* identity repair never breaks a refresh */ }
   }
 

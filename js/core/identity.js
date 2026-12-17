@@ -207,6 +207,7 @@
       h = mix(h, it.id); h = mix(h, '\u0001'); h = mix(h, String(it.title || '')); h = mix(h, '\u0001');
       if (it.tmdb) h = mix(h, String(it.tmdb));
       if (it.epgId) h = mix(h, String(it.epgId));
+      if (it._y || it.year) h = mix(h, String(it._y || it.year));
       srcs[it.sourceId] = 1;
     }
     var ks = keysOf(srcs), scope = '';
@@ -236,6 +237,7 @@
       if (cur && f.m && cur.tmdb && String(cur.tmdb) !== f.m) {
         // Same normalized title with another TMDB id: the provider corrected it (the record is refreshed), not a reuse.
         if (f.tk && f.tk === CAT.titleKey(cur).title) continue;
+        if (!f.tk) continue; // a yearless record cannot tell a corrected TMDB id from a reused id: never move
         reuse = true;
       }
       if (cur && !reuse) continue;
@@ -484,7 +486,7 @@
       if (!sr || sr.kind !== 'series' || !sr.seasons || !(opts && opts.fresh && opts.fresh(sr.sourceId, 'series'))) continue;
       var pe2 = planEpisodes(d, sr, cat.episodesOf(sr));
       out.episodes += pe2.stats.moved;
-      ch = ch.concat(apply(d, pe2.moves));
+      try { ch = ch.concat(apply(d, pe2.moves)); } catch (e) { /* apply commits at the end: a throw leaves the data untouched; keep the main moves */ }
     }
     if (idChanged && ch.indexOf('ident') < 0) ch.push('ident');
     var seenKey = {};
