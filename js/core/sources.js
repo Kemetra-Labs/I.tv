@@ -153,6 +153,13 @@
   }
 
   function hostOf(url) { var m = String(url).match(/^https?:\/\/(?:[^\/@?#]*@)?([^\/:?#]+)/i); return m ? m[1] : 'Playlist'; }
+  // A short hash of WHICH account a saved copy came from: type + server host (with port) + user. Never the raw values.
+  // Editing a source keeps its id, so the id alone does not say whether a saved copy still belongs to the same server.
+  function fingerprint(s) {
+    if (!s) return '';
+    var raw = String(s.type === 'xtream' ? s.server || '' : s.url || '').toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/^[^\/@?#]*@/, '').replace(/[\/?#].*$/, '');
+    return U.hash([s.type || '', raw, String(s.user || '')].join('|'));
+  }
   function insecure(s) { return /^http:/i.test(s.type === 'xtream' ? s.server : s.url || ''); }
 
   // Old v1.0 single-source setting -> new list.
@@ -170,7 +177,7 @@
       XT.loadCatalog(s, getJson, function (err, res) {
         if (err) return cb(err);
         cb(null, { items: res.items, epgUrl: s.epgUrl || (U.trimSlash(s.server) + '/xmltv.php?username=' + encodeURIComponent(s.user) + '&password=' + encodeURIComponent(s.pass)),
-          info: res.info, unsupported: res.unsupported, skipped: 0 });
+          info: res.info, unsupported: res.unsupported, failed: res.failed || [], degraded: res.degraded || [], skipped: 0 });
       }, progress, partial);
       return;
     }
@@ -187,6 +194,33 @@
   }
 
   /*
+   * Partial refresh guard (identity audit). A provider answering a list request with an error, or answering a list
+   * but failing the category request, used to replace the saved copy: the kind vanished, or every title read
+   * "Uncategorized" (so category-name rules such as the adult filter stopped matching). Now the saved copy of such a
+   * kind is kept, for at most CARRY_MAX consecutive refreshes, and the next good answer replaces it. Nothing is
+   * carried when there is no saved copy of that kind (the new list is used as it is). A saved copy is carried only when
+   * its fingerprint (hash of type + server host + user) matches the source now: an edited source keeps its id, and the
+   * old server's titles must never show under the new one. A copy saved before fingerprints existed is not carried.
+   * Returns {items, carried, count}.
+   */
+  var CARRY_MAX = 3, KIND_ORDER = ['live', 'movie', 'series'];
+  function carryKinds(fresh, snap, bad, fp) {
+    var old = snap && fp && snap.fp === fp && isArr(snap.items) ? snap.items : [], prev = snap && snap.carry && typeof snap.carry === 'object' ? snap.carry : {};
+    var carried = [], count = {}, byKind = { live: [], movie: [], series: [], other: [] }, i, k;
+    for (i = 0; i < fresh.length; i++) (byKind[fresh[i].kind] || byKind.other).push(fresh[i]);
+    for (i = 0; i < bad.length; i++) {
+      k = bad[i];
+      if (!byKind.hasOwnProperty(k) || carried.indexOf(k) >= 0 || (+prev[k] || 0) >= CARRY_MAX) continue;
+      var kept = old.filter(function (it) { return it && it.kind === k; });
+      if (!kept.length) continue;
+      byKind[k] = kept; carried.push(k); count[k] = (+prev[k] || 0) + 1;
+    }
+    var items = [];
+    for (i = 0; i < KIND_ORDER.length; i++) items = items.concat(byKind[KIND_ORDER[i]]);
+    return { items: items.concat(byKind.other), carried: carried, count: count };
+  }
+
+  /*
    * loadAll(sources, cache, opts, cb): network first, cached copy if the network fails.
    * cb(null, {items, epgUrls, status: {sourceId: {ok, error, fromCache, count, info, snapTs}}})
    */
@@ -194,6 +228,22 @@
     opts = opts || {};
     var out = { items: [], epgUrls: [], status: {} };
     var i = 0;
+    // A loaded source: its items (serialized, possibly with carried kinds), status and saved copy.
+    function keep(s, key, res, items, carried, carryCount, next) {
+      var ts = Date.now();
+      out.items = out.items.concat(items);
+      if (res.epgUrl) out.epgUrls.push(res.epgUrl);
+      // snapTs: which saved copy the items are (final review TV-2: saved version groups are tied to it).
+      // failed / degraded / carried: kinds whose answer was not whole (identity audit): nothing is re-linked from them.
+      var st = { ok: true, count: items.length, info: res.info, unsupported: res.unsupported, skipped: res.skipped, snapTs: ts };
+      if (res.failed && res.failed.length) st.failed = res.failed;
+      if (res.degraded && res.degraded.length) st.degraded = res.degraded;
+      if (carried && carried.length) st.carried = carried;
+      out.status[s.id] = st;
+      var snap = { ts: ts, items: items, epgUrl: res.epgUrl, fp: fingerprint(s) };
+      if (carryCount && carried && carried.length) snap.carry = carryCount;
+      cache.set(key, snap, function () { next(); });
+    }
     (function next() {
       if (i >= sources.length) return cb(null, out);
       var s = sources[i++];
@@ -216,12 +266,13 @@
       if (opts.progress) opts.progress(s, 'start');
       loadSource(s, function (err, res) {
         if (err) return useCache(err);
-        var items = CAT.serialize(res.items), ts = Date.now();
-        out.items = out.items.concat(items);
-        if (res.epgUrl) out.epgUrls.push(res.epgUrl);
-        // snapTs: which saved copy the items are (final review TV-2: saved version groups are tied to it).
-        out.status[s.id] = { ok: true, count: items.length, info: res.info, unsupported: res.unsupported, skipped: res.skipped, snapTs: ts };
-        cache.set(key, { ts: ts, items: items, epgUrl: res.epgUrl }, function () { next(); });
+        var bad = (res.failed || []).concat(res.degraded || []);
+        // A list that failed (or came without its categories) must not replace a good saved one (identity audit).
+        if (!bad.length) return keep(s, key, res, CAT.serialize(res.items), null, null, next);
+        cache.get(key, function (e, snap) {
+          var fresh = CAT.serialize(res.items), merged = carryKinds(fresh, snap, bad, fingerprint(s));
+          keep(s, key, res, merged.items, merged.carried, merged.count, next);
+        });
       }, function (step) { if (opts.progress) opts.progress(s, step); },
       // A first load can show the channels, then the movies, while the rest still downloads.
       // items: everything completed so far (earlier sources whole, this one up to `kind`).
@@ -347,7 +398,7 @@
   }
 
   var api = { getText: getText, getJson: getJson, validate: validate, migrateLegacy: migrateLegacy, loadSource: loadSource,
-    loadAll: loadAll, test: test, loadEpg: loadEpg, insecure: insecure, hostOf: hostOf,
+    loadAll: loadAll, fingerprint: fingerprint, carryKinds: carryKinds, test: test, loadEpg: loadEpg, insecure: insecure, hostOf: hostOf,
     gzipSupport: gzipSupport, setGzipEnv: setGzipEnv, gunzipText: gunzipText, getGzText: getGzText };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.sources = api; }

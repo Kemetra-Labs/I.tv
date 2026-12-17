@@ -611,6 +611,11 @@
     var src = series && app.sourceOf(series);
     return !!(src && src.type === 'xtream' && series.pid && !(series.seasons && series._details));
   };
+  // The list was just answered by the provider: saved episode entries whose id is not in it move to the episode with the
+  // same season and episode number, only when that pair is unique (js/core/identity.js planEpisodes). Never breaks loading.
+  function relinkSeriesEpisodes(series) {
+    try { app.lib.relinkEpisodes(series, app.catalog.episodesOf(series)); } catch (e) { /* identity repair never breaks a series */ }
+  }
   app.loadSeriesInfo = function (series, cb) {
     if (!app.needsSeriesInfo(series)) { if (cb) cb(false); return; }
     var src = app.sourceOf(series), XT = ITV.xtream;
@@ -618,6 +623,7 @@
       if (err) { if (cb) cb(false); return; }
       var res = XT.normalizeSeriesInfo(src, series.pid, json);
       app.catalog.attachSeasons(series, res.seasons);
+      relinkSeriesEpisodes(series); // saved episode entries follow episodes the provider renumbered (identity audit)
       series._sig = app.sourceSig(src);
       ['plot', 'genre', 'cast', 'director', 'backdrop', 'year'].forEach(function (k) { if (res.info[k] && !series[k]) series[k] = res.info[k]; });
       series._details = true;
@@ -792,11 +798,13 @@
 
   app.toggleFavorite = function (item) {
     if (!item || item.unavailable) return;
+    app.lib.noteIdentity(item);
     app.toast(app.lib.toggleFavorite(item.id) ? t('toast.favAdded') : t('toast.favRemoved'));
   };
   app.toggleWatchlist = function (item) {
     if (!item || item.unavailable || item.kind === 'live') return app.toggleFavorite(item);
     var target = item.kind === 'episode' ? (app.catalog.get(item.seriesId) || item) : item;
+    app.lib.noteIdentity(target);
     app.toast(app.lib.toggleWatchlist(target.id) ? t('toast.listAdded') : t('toast.listRemoved'));
   };
 
@@ -1241,6 +1249,7 @@
           hz('timing', 'catalogBuild', app.perf.catalogMs);
           if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceResult', s, res.status[s.id]); });
           subTrack(res, !!opts.cacheOnly);
+          if (!opts.cacheOnly) reconcileIdentity(res);
           loadGuide(res.epgUrls, !!opts.cacheOnly, !!opts.forceGuide && !opts.cacheOnly);
           if (!opts.quiet && !opts.cacheOnly) app.toast(I18N.plural('toast.loaded', app.catalog.count()));
           app.subRemind();
@@ -1253,6 +1262,28 @@
       })(0);
     }
   };
+
+  // Identity repair (lane G1; js/core/identity.js), after a whole network refresh only: saved entries follow a title whose
+  // id changed when provider metadata proves it is the same one. Needs each source's whole answer, so nothing is moved
+  // from a source or kind that failed, came partial, or was read from the saved copy. Never deletes, never breaks a refresh.
+  function reconcileIdentity(res) {
+    try {
+      var h = app.hidden(), present = {};
+      app.sources.forEach(function (s) { present[s.id] = 1; });
+      var r = app.lib.reconcileIdentity(app.catalog, {
+        present: function (sid) { return !!present[sid]; },
+        fresh: function (sid, kind) {
+          var st = res.status[sid];
+          if (!st || !st.ok || st.fromCache) return false;
+          var bad = [].concat(st.unsupported || [], st.failed || [], st.degraded || [], st.carried || []);
+          return bad.indexOf(kind) < 0;
+        },
+        allowed: function (it) { return !app.isBlocked(it, h) && !(app.isKids() && it.adult); }
+      });
+      // A moved own channel number applies to the catalog now, not at the next refresh.
+      if (r && r.changed && r.changed.indexOf('chnum') >= 0) app.catalog.renumber(app.lib.data.chnum);
+    } catch (e) { /* identity repair never breaks a refresh */ }
+  }
 
   // After adding a source: Home, unless the viewer already moved on (a first load opens early).
   app.goHomeFromSetup = function () { var tp = app.top(); if (!tp || tp.name === 'welcome' || tp.name === 'source') app.go('home'); };
@@ -1807,6 +1838,7 @@
     var plist = PROF.list(app.store);
     app.profile = PROF.get(app.store, app.store.get('profileId', plist[0].id)) || plist[0];
     app.lib = new ITV.library.Library(app.store, app.profile.id);
+    app.lib.resolveSeries = function (id) { return app.catalog ? app.catalog.get(id) : null; };
     I18N.setLang(app.lib.pref('lang') || I18N.detect());
     D.cleanTitles = !!app.lib.pref('cleanTitles');
     document.body.className = 'platform-' + P.name;
