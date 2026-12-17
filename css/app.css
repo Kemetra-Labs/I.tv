@@ -648,6 +648,14 @@ html .prof-name[dir=auto] { text-align: center; }
 .player-subs.sub-raised { bottom: 260px; }
 .live-preview.active .live-preview-msg { color: #fff; text-shadow: 0 1px 3px #000; }
 
+/* ---------- My Entertainment Insights (Settings > Personal) ---------- */
+.scr-insights .set-rows { left: 180px; }
+.scr-insights .set-row.wide .set-label { max-width: 1300px; }
+.scr-insights .set-row.info.wide .set-label { white-space: normal; max-height: 68px; line-height: 34px; }
+.scr-insights .set-note { white-space: normal; max-height: 58px; line-height: 29px; }
+.scr-insights .set-row.head .set-label { font-weight: 700; }
+[dir=rtl] .scr-insights .set-rows { left: 100px; right: 180px; }
+
 /* ---------- Health Center (Settings > Health Center) ---------- */
 .health-actions { position: absolute; right: 100px; top: 44px; white-space: nowrap; }
 .health-badge { display: inline-block; min-width: 40px; height: 40px; line-height: 40px; margin-left: 14px; padding: 0 10px; border-radius: 20px;

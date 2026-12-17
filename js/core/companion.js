@@ -854,7 +854,7 @@
   var SCREEN_OF = { home: 'home', live: 'live', guide: 'guide', movies: 'movies', series: 'series', search: 'search', mylist: 'mylist',
     detail: 'detail', player: 'player', settings: 'settings', profiles: 'profiles', profileEdit: 'profiles' };
   function Ops(app, ui) { this.app = app; this.ui = ui; }
-  Ops.PROTECTED = { settings: 1, source: 1, transfer: 1, health: 1, profiles: 1, profileEdit: 1, welcome: 1 };
+  Ops.PROTECTED = { settings: 1, source: 1, transfer: 1, health: 1, profiles: 1, profileEdit: 1, welcome: 1, insights: 1 };
   Ops.prototype.topName = function () { var t = this.app.top(); return t ? t.name : ''; };
   // Runs fn as the phone: app.go refuses protected screens and app.requirePin refuses (no PIN dialog) while it runs.
   Ops.prototype.act = function (fn) {

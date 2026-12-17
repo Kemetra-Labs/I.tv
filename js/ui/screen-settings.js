@@ -406,6 +406,8 @@
         // Round 10 (last, so the rows above keep their places): transfer codes between the owner's TVs and profiles.
         out.push({ id: 'xferOut', label: t('set.xferOut'), note: t('set.xferOutHint'), action: function () { app.need('transfer', function (err) { if (!err) ITV.transferUI.exportMenu(app); }); } });
         out.push({ id: 'xferIn', label: t('set.xferIn'), note: t('set.xferInHint', { p: app.profileName(app.profile) }), action: function () { app.need('transfer', function (err) { if (!err) ITV.transferUI.importFlow(app, refill); }); } });
+        // Lane E2 (appended last, shown even when off so it can be turned on there): optional, private viewing insights.
+        out.push({ id: 'insights', label: t('ins.entry'), value: L.insightsOn() ? t('common.on') : t('common.off'), note: t('ins.entryNote'), action: function () { app.go('insights'); } });
       } else if (sec === 'health') {
         // The Health Center is its own screen; this row says whether anything needs a look.
         var probs = [];

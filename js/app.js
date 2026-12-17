@@ -181,7 +181,7 @@
   /* Rarely used modules load on first use (final review TV-6: less script to parse on every start, which
      is slow on Chromium 38/47). Each script is a plain <script> added in order; no build step. Health
      recording (js/core/health.js) stays in index.html: it runs from the start. */
-  var LAZY = { transfer: ['js/core/transfer.js', 'js/ui/screen-transfer.js'], health: ['js/ui/screen-health.js'] };
+  var LAZY = { transfer: ['js/core/transfer.js', 'js/ui/screen-transfer.js'], health: ['js/ui/screen-health.js'], insights: ['js/ui/screen-insights.js'] };
   var lazyState = {};
   // need(name, cb(err)): cb runs once the module's scripts ran (at once when they already have).
   app.need = function (name, cb) {
@@ -1408,6 +1408,7 @@
 
   function refreshScreens(guideOnly) {
     // Visibility rules (Hide adult, hidden categories) may have changed: manual guide matches are decided again.
+    if (!guideOnly && app.insightsGate) app.insightsGate();
     if (!guideOnly && app.guide && app.guide.clearMemo && app.lib && app.lib.epgMapCount()) app.guide.clearMemo();
     for (var k in app.screens) if (app.screens.hasOwnProperty(k) && app.screens[k].dataChanged) {
       if (!guideOnly || app.screens[k].guideAware) app.screens[k].dataChanged(guideOnly);
@@ -1839,6 +1840,7 @@
     app.profile = PROF.get(app.store, app.store.get('profileId', plist[0].id)) || plist[0];
     app.lib = new ITV.library.Library(app.store, app.profile.id);
     app.lib.resolveSeries = function (id) { return app.catalog ? app.catalog.get(id) : null; };
+    app.lib.pruneInsights(Date.now()); // retention bound for the optional viewing insights (a no-op while there are none)
     I18N.setLang(app.lib.pref('lang') || I18N.detect());
     D.cleanTitles = !!app.lib.pref('cleanTitles');
     document.body.className = 'platform-' + P.name;
@@ -1851,6 +1853,18 @@
     // Offline: the engine waits for the network instead of spending its retries.
     P.onNetwork(function (on) { app.engine.setOnline(on); });
     app.engine.on('progress', function (pos, dur) { if (app.engine.item) app.lib.saveProgress(app.engine.item, pos, dur); });
+    // Lane E2 (My Entertainment Insights, js/core/insights.js): optional and off by default. Counts only real playback seen
+    // in the engine's own time ticks while a title plays full screen (or in the guide's corner): never a preview, the Home
+    // background, a pause, buffering, an error, a private session, hidden or adult content. The description of the item
+    // is made once per item. Pending seconds are handed over when the play stops, pauses, stalls, suspends or the app exits
+    // (engine.stop() runs before lib.flush() there), so the last seconds reach storage.
+    var insights = new ITV.insights.Watcher({ lib: app.lib, engine: app.engine, top: function () { return app.top(); }, now: function () { return Date.now(); },
+      kids: function () { return app.isKids(); }, blocked: function (x) { return app.isBlocked(x); }, series: function (id) { return app.catalog.get(id); } });
+    app.engine.on('time', function (pos) { insights.time(pos); });
+    app.engine.on('state', function (s) { insights.state(s); });
+    app.engine.on('load', function () { insights.load(); });
+    app.insightsFlush = function () { insights.flush(); };
+    app.insightsGate = function () { insights.gateChanged(); }; // Hide adult / hidden categories changed: describe the playing item again
     // Health Center: failures, reconnects and network waits from the engine's 'diag' events; start
     // latency from a new load to the first picture (retries and network waits included); buffering.
     // Each play's clock starts at the engine's 'load' (ITV.health.StartTracker); Live TV previews give a
@@ -1921,7 +1935,7 @@
       else if (cur && cur.resumed) cur.resumed();
       setTimeout(function () { checkReminders(); upkeep(); }, 3000);
     });
-    root.addEventListener('beforeunload', function () { app.lib.flush(); hz('flush'); if (app.companion) app.companion.suspend(); });
+    root.addEventListener('beforeunload', function () { app.insightsFlush(); app.lib.flush(); hz('flush'); if (app.companion) app.companion.suspend(); });
     tickClock();
     setInterval(checkReminders, 20000);
     setInterval(checkIdle, 30000);
