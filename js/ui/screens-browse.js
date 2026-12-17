@@ -128,6 +128,11 @@
     var box = this.show(entry.item, entry.note);
     if (!box) return null;
     box.className += ' hero-feat';
+    // One-decision hero: the written reason is part of the card, above the actions.
+    if (entry.decision) {
+      box.className += ' hero-decision';
+      if (entry.decision.reason) box.appendChild(D.dirAuto(D.h('div', 'hero-reason', entry.decision.reason), entry.decision.reason));
+    }
     var actions = D.h('div', 'hero-actions');
     box.appendChild(actions);
     if (n > 1) {
@@ -146,23 +151,6 @@
     }
     return actions;
   };
-
-  // Poster halo guards (js/core/posterhalo.js), read fresh on every focus render so a
-  // Settings change (theme, cinema, Reduce motion, visual mode) applies on return with
-  // no rebuild: modern tier only, never High contrast / cinema / Reduce motion, and
-  // never over the live Home background (the screen element carries .live-bg then).
-  function haloState(app, el) {
-    return function () {
-      var body = (document.body && document.body.className) || '';
-      return {
-        tier: app.visualCap ? app.visualCap().tier : 'compat',
-        highContrast: /\btheme-contrast\b/.test(body),
-        cinema: !!(app.lib && app.lib.pref('cinemaMode')),
-        reducedMotion: /\breduce-motion\b/.test(body),
-        liveBg: !!(el && /\blive-bg\b/.test(el.className || ''))
-      };
-    };
-  }
 
   // Standard key actions on a focused card.
   function cardKey(app, k, item) {
@@ -208,23 +196,28 @@
       el.className = el.className.replace(/ ?\bambient-on\b/g, '') + (on ? ' ambient-on' : '');
     }
     // Round 6 spotlight (opts.featured, Home only): zone 'hero' while it has the focus.
-    var zone = 'rows', feat = [], fIdx = 0, heroBtns = null;
+    var zone = 'rows', feat = [], fIdx = 0, heroBtns = null, featFresh = false;
     var hintsHero = D.hintsFor(opts.help || 'home', 'hero');
     hintsHero.className += ' hidden';
     el.appendChild(hintsHero);
     // No idle rotation: while the spotlight has the focus its title and its chosen button stay
     // put (a surface must not move under the viewer's hand). The next title is one forward
     // press past the last action, by hand only.
+    var heroBtnReset = false;
     function featureActions(entry) {
       var it = entry.item, L = app.lib, list = [], exact = entry.why === 'continue';
+      var big = entry.decision ? 'btn-big' : null;
       var target = it.kind === 'movie' ? (exact ? it : app.versionFor(it)) : it;
-      if (it.kind === 'movie') {
+      if (it.kind === 'live') {
+        list.push({ label: t('decision.watchChannel'), primary: true, cls: big,
+          action: function () { app.play(it, { context: app.visibleLive() }); } });
+      } else if (it.kind === 'movie') {
         var pos = L.resumePosition(target.id);
-        list.push({ label: pos ? t('common.resume') + ' ' + U.formatDuration(pos) : t('common.play'), primary: true,
+        list.push({ label: pos ? t('common.resume') + ' ' + U.formatDuration(pos) : t('common.play'), primary: true, cls: big,
           action: function () { app.play(target, pos ? { askResume: true } : { restart: true }); } });
       } else if (it.kind === 'episode') {
         var ep = epLabel(it), epos = L.resumePosition(it.id);
-        list.push({ label: (epos ? t('common.resume') : t('common.play')) + (ep ? ' ' + ep : ''), primary: true, action: function () { app.openItem(it, { direct: true, askResume: true }); } });
+        list.push({ label: (epos ? t('common.resume') : t('common.play')) + (ep ? ' ' + ep : ''), primary: true, cls: big, action: function () { app.openItem(it, { direct: true, askResume: true }); } });
       } else {
         var eps = app.catalog.episodesOf(it), tg = eps.length ? L.seriesTarget(eps) : null;
         var lbl = t('common.play');
@@ -232,13 +225,22 @@
           var e = epLabel(tg.episode);
           lbl = tg.resume ? t('common.resume') + ' ' + e : !tg.restart && eps.indexOf(tg.episode) > 0 ? t('feat.nextEp', { e: e }) : t('common.play') + ' ' + e;
         }
-        list.push({ label: lbl, primary: true, action: function () {
+        list.push({ label: lbl, primary: true, cls: big, action: function () {
           if (tg && tg.episode.url) app.play(tg.episode, tg.resume ? { askResume: true } : { restart: true });
           else app.go('detail', { item: it, playNext: true });
         } });
       }
+      // The two alternatives, named: choosing one makes it the decision (the old one
+      // takes its place among the alternatives). Nothing moves by itself.
+      if (entry.decision) feat.forEach(function (other, oi) {
+        if (other === entry) return;
+        list.push({ label: t('decision.orThis') + ' ' + (other.altTitle || D.title(other.item)), cls: 'btn-alt',
+          action: function () { heroBtnReset = true; fIdx = oi; showFeature(true); } });
+      });
       list.push({ label: t('feat.info'), action: function () {
-        if (it.kind === 'episode' && it.seriesId && app.catalog.get(it.seriesId)) app.go('detail', { item: app.catalog.get(it.seriesId), episodeId: it.id });
+        if (it.kind === 'live' && entry.decision && entry.decision.prog && ITV.programmeCard) {
+          ITV.programmeCard(app, it, entry.decision.prog, { context: app.visibleLive(), onChange: function () { app.refreshScreens(); } });
+        } else if (it.kind === 'episode' && it.seriesId && app.catalog.get(it.seriesId)) app.go('detail', { item: app.catalog.get(it.seriesId), episodeId: it.id });
         else app.openItem(it, exact ? { exact: true } : null);
       } });
       return list;
@@ -247,8 +249,9 @@
       var entry = feat[fIdx];
       if (!entry) return;
       // Round 11: with Reduce motion the next title replaces the last one at once (no crossfade).
-      var actionsEl = hero.feature(entry, fIdx, feat.length, fade && !(app.reducedMotion && app.reducedMotion()));
-      var keep = heroBtns ? heroBtns.i : 0;
+      var actionsEl = hero.feature(entry, fIdx, entry.decision ? 1 : feat.length, fade && !(app.reducedMotion && app.reducedMotion()));
+      var keep = heroBtnReset ? 0 : heroBtns ? heroBtns.i : 0;
+      heroBtnReset = false;
       heroBtns = new UI.Buttons(actionsEl);
       heroBtns.set(featureActions(entry));
       heroBtns.i = Math.min(keep, heroBtns.list.length - 1); // never reset the chosen button under the focus
@@ -263,9 +266,23 @@
       if (zone === 'hero') { showFeature(false); }
       else { hero.show(rows.current(), rows.rows[rows.r] && rows.rows[rows.r].heroNote ? rows.rows[rows.r].heroNote(rows.current()) : null); syncHints(rows.rows[rows.r]); }
     }
+    // Remote rhythm (js/core/rhythm.js): on the fast belt the hero stops
+    // chasing passers-by -- no text rebuild, no backdrop settling per step.
+    // It is shown once, for the title stopped on, when the belt settles.
+    var heroDeferred = false;
+    function showHero() {
+      heroDeferred = false;
+      var row = rows.rows[rows.r];
+      hero.show(rows.current(), row && row.heroNote ? row.heroNote(rows.current()) : null);
+    }
     var rows = new UI.Rows(rowsEl, {
-      lib: app.lib, haloState: haloState(app, el),
-      onFocus: function (item, row) { hero.show(item, row && row.heroNote ? row.heroNote(item) : null); syncHints(row); },
+      lib: app.lib,
+      onFocus: function (item, row, meta) {
+        syncHints(row);
+        if (meta && meta.belt) { heroDeferred = true; return; }
+        showHero();
+      },
+      onSettle: function () { if (heroDeferred && zone === 'rows') showHero(); },
       // Rows kept by id (row.exact) hold the very version the viewer picked: no other version stands in.
       onSelect: function (item, row) { app.openItem(item, row && row.exact ? { exact: true } : null); }
     });
@@ -273,13 +290,16 @@
       el: el, guideAware: true, focusedIn: true,
       enter: function (params, isBack) {
         s.focusedIn = true;
+        if (!isBack) featFresh = true; // a new visit proposes the decision, not last time's alternative
         this.build(isBack);
         // A new visit starts on the rows; Back returns to where the viewer was.
         setZone(isBack ? zone : 'rows');
       },
-      leave: function () { hero.leave(); rows.haloOff(); },
+      leave: function () { hero.leave(); },
       // The spotlight's titles (read by the browser checks; ids only).
       featuredIds: function () { return feat.map(function (f) { return f.item.id; }); },
+      // The shown decision's signal, or null on the plain spotlight (browser checks).
+      decisionSignal: function () { return feat[fIdx] && feat[fIdx].decision ? feat[fIdx].decision.signal : null; },
       zone: function () { return zone; },
       helpVariant: function () { return zone === 'hero' ? 'hero' : 'rows'; },
       build: function (keep) {
@@ -289,7 +309,10 @@
           var was = feat[fIdx] && feat[fIdx].item;
           feat = opts.featured(app, list);
           fIdx = 0;
-          for (var fi = 0; fi < feat.length; fi++) if (feat[fi].item === was) fIdx = fi;
+          // While the hero has the focus a rebuild keeps the shown title (no rotation
+          // under the hand); a fresh visit starts on the decision itself.
+          if (!(featFresh && feat.length && feat[0].decision)) for (var fi = 0; fi < feat.length; fi++) if (feat[fi].item === was) fIdx = fi;
+          featFresh = false;
           if (!feat.length && zone === 'hero') zone = 'rows';
         }
         rows.setRows(list, keep);
@@ -312,7 +335,9 @@
           if (k === 'UP') return true;
           if ((k === 'YELLOW' || k === 'BLUE') && cur) { cardKey(app, k, cur); showFeature(false); return true; }
           if (heroBtns && heroBtns.key(k)) return true;
-          // Past the last action: the next featured title; before the first: on to the rail.
+          // Decision hero: the alternatives are named buttons; past the last one the
+          // card stays put. Plain spotlight: past the last action, the next title by hand.
+          if (feat[fIdx] && feat[fIdx].decision) return UI.hdir(k) > 0;
           if (UI.hdir(k) > 0 && feat.length > 1) { fIdx = (fIdx + 1) % feat.length; showFeature(true); return true; }
           return UI.hdir(k) > 0;
         }
@@ -342,7 +367,7 @@
         rows.click(tg);
       },
       // The live channel background wins over the artwork (Home wrapper, below).
-      setArtSuspended: function (on) { hero.setSuspended(on); if (on) rows.haloOff(); else rows.syncHalo(); },
+      setArtSuspended: function (on) { hero.setSuspended(on); },
       // The rows on screen, by id (read by the browser checks; never contains URLs).
       rowIds: function () { return rows.rows.map(function (r) { return r.id; }); }
     };
@@ -586,7 +611,7 @@
   // The spotlight: a few titles from the rows Home shows (hidden rows give none), artwork first.
   var FEATURE_ROWS = [['continue', 'continue'], ['upNext', 'upNext'], ['because-0', 'because'], ['because-1', 'because'], ['suggest', 'suggest'],
     ['newMovies', 'new'], ['newSeries', 'new'], ['movies', ''], ['series', '']];
-  function homeFeatured(app, rows) {
+  function homeSpotlight(app, rows) {
     var byId = {};
     rows.forEach(function (r) { byId[r.id] = r; });
     var srcs = [];
@@ -598,6 +623,95 @@
       if (!x.note) x.note = x.why === 'continue' ? t('row.continue') : x.why === 'upNext' ? t('row.upNext') : x.why === 'new' ? t('feat.new') : t('feat.label');
       return x;
     });
+  }
+  // The written reason for a graded decision entry (js/core/decision.js). Every number in
+  // it comes from the entry's facts; counted minutes go through the plural engine.
+  function decisionReason(e) {
+    var c = e.candidate, P = ITV.i18n.plural;
+    if (e.signal === 'almostDone') return P('common.minLeft', e.minutes) + '  \u00B7  ' + t('decision.almost');
+    if (e.signal === 'continue') return t('decision.continue') + (e.minutes ? '  \u00B7  ' + P('common.minLeft', e.minutes) : '');
+    if (e.signal === 'nextEpisode') {
+      var next = c.epLabel ? t('decision.nextEp', { e: c.epLabel }) : t('decision.nextEpPlain');
+      return c.lastLabel ? t('upnext.because', { e: c.lastLabel }) + '  \u00B7  ' + next : next;
+    }
+    if (e.signal === 'newEpisode') return c.epLabel ? t('decision.newEp', { e: c.epLabel }) : t('decision.newEpPlain');
+    if (e.signal === 'updatedFollowed') return t('decision.updated');
+    if (e.signal === 'reminder') return e.minutes ? P('decision.reminderStarts', e.minutes, { p: c.prog.title }) : t('decision.reminderNow', { p: c.prog.title });
+    if (e.signal === 'favSoon' || e.signal === 'favLater') return e.minutes ? P('decision.startsIn', e.minutes, { p: c.prog.title }) : t('decision.favNow', { p: c.prog.title });
+    return c.note || t('feat.label'); // a spotlight alternative keeps its own reason
+  }
+  /*
+   * One-decision hero: candidates from data Home already holds (progress, series
+   * activity, followed series, reminders, favorite channels' guide), graded by
+   * ITV.decision. No honest signal -> null, and the plain spotlight stands.
+   */
+  function homeDecision(app, spotlight) {
+    var L = app.lib, C = app.catalog, ok = app.recOk(), now = Date.now(), cands = [];
+    L.continueWatching().forEach(function (e) {
+      var it = C.get(e.id), series = e.seriesId ? C.get(e.seriesId) : null;
+      if (!it) it = series; // an episode not loaded yet: its series stands for it
+      if (!it || !ok(it)) return;
+      cands.push({ item: it, signal: 'continue', why: 'continue', posSec: e.pos,
+        remainingSec: e.dur > e.pos ? e.dur - e.pos : 0, ts: e.ts, altTitle: series ? D.title(series) : null });
+    });
+    app.personal().series.forEach(function (a) {
+      if (a.state !== 'done') return;
+      var it = a.next || a.series;
+      if (!ok(it)) return;
+      cands.push({ item: it, signal: 'nextEpisode', why: 'upNext', ts: a.ts,
+        epLabel: epLabel(a.next), lastLabel: epLabel(a.last), altTitle: D.title(a.series) });
+    });
+    // Followed series (favorites + watchlist): a new-episode claim only when the episode
+    // list is loaded and the episode Play would open is the one that just arrived;
+    // otherwise the honest claim is that the provider updated the series recently.
+    var followed = {}, fids = L.favoriteIds().concat(L.watchlistIds());
+    fids.forEach(function (id) {
+      if (followed[id]) return;
+      followed[id] = 1;
+      var it = C.get(id);
+      if (!it || it.kind !== 'series' || !ok(it) || !(it.added > 0)) return;
+      if (now - it.added < 0 || now - it.added > ITV.decision.NEW_EPISODE_MS) return;
+      var eps = C.episodesOf(it), tg = eps.length ? L.seriesTarget(eps) : null;
+      if (tg && tg.restart) return; // every episode watched: nothing to propose
+      if (tg && !tg.resume && tg.episode.added > 0 && now - tg.episode.added >= 0 &&
+          now - tg.episode.added <= ITV.decision.NEW_EPISODE_MS) {
+        cands.push({ item: it, signal: 'newEpisode', addedMs: tg.episode.added, epLabel: epLabel(tg.episode) });
+      } else if (!tg || !tg.resume) {
+        cands.push({ item: it, signal: 'updatedFollowed', addedMs: it.added });
+      }
+    });
+    var rems = L.data.reminders;
+    for (var k in rems) if (rems.hasOwnProperty(k)) {
+      var ch = C.get(rems[k].chId);
+      if (ch && ch.kind === 'live' && ok(ch) && rems[k].title) {
+        cands.push({ item: ch, signal: 'reminder', start: rems[k].start, stop: rems[k].stop,
+          prog: { start: rems[k].start, stop: rems[k].stop, title: rems[k].title } });
+      }
+    }
+    // Favorite channels: the next programme, when the guide knows one soon. The scan is
+    // capped; favorites are newest first, so the cap keeps the ones added last.
+    var scanned = 0, favIds = L.favoriteIds();
+    for (var i = 0; i < favIds.length && scanned < 80; i++) {
+      var fav = C.get(favIds[i]);
+      if (!fav || fav.kind !== 'live' || !ok(fav)) continue;
+      scanned++;
+      var nn = app.guide ? app.guide.nowNext(fav, now) : null;
+      if (nn && nn.next && nn.next.title) cands.push({ item: fav, signal: 'favSoon', start: nn.next.start, stop: nn.next.stop, prog: nn.next });
+    }
+    spotlight.forEach(function (x, i) {
+      cands.push({ item: x.item, signal: 'spotlight', rank: i, why: x.why, note: x.note });
+    });
+    var d = ITV.decision.decide(cands, { now: now, alternatives: 2 });
+    if (!d) return null;
+    return [d.main].concat(d.alternatives).map(function (e) {
+      return { item: e.item, why: e.candidate.why || e.signal, note: t('decision.label'),
+        altTitle: e.candidate.altTitle || null,
+        decision: { signal: e.signal, reason: decisionReason(e), prog: e.candidate.prog || null } };
+    });
+  }
+  function homeFeatured(app, rows) {
+    var spotlight = homeSpotlight(app, rows);
+    return homeDecision(app, spotlight) || spotlight;
   }
   ITV.screens.home = function (app) {
     var s = rowsScreen(app, 'scr-home', homeRows, { help: 'home', emptyAction: function () { app.go('settings'); }, featured: homeFeatured, ambient: true,
@@ -787,12 +901,23 @@
 
   /* ---------------- Movies / Series browse ---------------- */
   // Sort and filter choices come from ITV.catalog.facets: only what the current list has data for.
-  var FILTERS = ['genre', 'lang', 'res', 'decade'];
+  // The same facets drive the live lens bar above the grid (creative council idea 3): one chip per
+  // lens the current category has data for, OK cycles its value, lenses combine, the count beside
+  // the chips is the grid's live size, and Back removes the last lens before it leaves the screen.
+  var FILTERS = ITV.catalog.LENS_KEYS.slice();
   function filterValue(k, v) {
     if (k === 'lang') { var l = t('lang.' + v); return l === 'lang.' + v ? v : l; }
     if (k === 'res') return ITV.titles.qualityLabel(v);
     if (k === 'decade') return t('filter.decadeVal', { a: v, b: v + 9 });
+    if (k === 'rating') return t('filter.ratingVal', { n: v });
+    if (k === 'duration') return t('filter.duration.' + v);
+    if (k === 'fresh' || k === 'unwatched') return t('filter.' + k);
     return String(v);
+  }
+  // A toggle lens names itself (New / Unwatched); the rest read "Genre: Action" / "Genre: Any".
+  function lensLabel(k, v) {
+    if (k === 'fresh' || k === 'unwatched') return t('filter.' + k);
+    return t('filter.row', { k: t('filter.' + k), v: v ? filterValue(k, v) : t('filter.any') });
   }
   function browseScreen(app, kind) {
     var CAT = ITV.catalog;
@@ -807,14 +932,21 @@
     head.appendChild(title); head.appendChild(sub); head.appendChild(optBtn);
     var body = D.h('div', 'browse-body');
     var catEl = D.h('div', 'browse-cats');
+    var lensEl = D.h('div', 'lens-bar');
+    var lensTrack = D.h('div', 'lens-track');
+    var lensCount = D.h('div', 'lens-count');
+    lensEl.appendChild(lensTrack); lensEl.appendChild(lensCount);
     var gridWrap = D.h('div', 'browse-grid');
     var noneEl = D.h('div', 'browse-none hidden', t('filter.none'));
-    body.appendChild(catEl); body.appendChild(gridWrap); body.appendChild(noneEl);
+    body.appendChild(catEl); body.appendChild(lensEl); body.appendChild(gridWrap); body.appendChild(noneEl);
     el.appendChild(head); el.appendChild(body);
     el.appendChild(D.hintsFor(kind === 'movie' ? 'movies' : 'series'));
     // chipSaved: the viewer's own filters while a Home genre chip's filter is on (null otherwise). The chip's
     // filter is for that visit only: the next visit from the rail brings the viewer's filters back.
     var sort = 'default', filt = {}, zone = 'cats', prevZone = 'cats', groups = [], stale = false, chipSaved = null, query = '', queryGroup = null;
+    // Lens bar state: the offered lens keys, the focused chip, switch-on order (Back pops the last
+    // one), the viewer's saved order while a Home genre chip's filter is on, and the facets cache.
+    var lensList = [], lensI = 0, lensHistory = [], chipSavedHistory = null, lensCache = null, lensShift = 0;
     var cats = new UI.VList(catEl, {
       rowH: 76, height: 820,
       render: function (g) {
@@ -828,7 +960,7 @@
       empty: function () { return t('empty.noSource'); }
     });
     var grid = new UI.Grid(gridWrap, {
-      cols: 5, cellW: 254, cellH: 468, lib: app.lib, haloState: haloState(app, el),
+      cols: 5, cellW: 254, cellH: 468, lib: app.lib,
       // Filtered by resolution or language, each card is the version that matched: it opens as shown.
       onSelect: function (it) { app.openItem(it, filt.res || filt.lang ? { exact: true } : null); }
     });
@@ -837,11 +969,52 @@
     function scheduleFill() { clearTimeout(fillTimer); fillTimer = setTimeout(fill, 150); }
     function flushFill() { if (fillTimer) fill(); }
     function anyFilter() { for (var i = 0; i < FILTERS.length; i++) if (filt[FILTERS[i]]) return true; return false; }
+    // Titles the viewer has started or finished, by id: watched marks, resume progress and history,
+    // with an episode naming its series. Bounded maps (progress/history are capped), rebuilt per
+    // fill so returning from a film is always current. A version group counts as started when any
+    // of its versions was played: the card is that title, whichever copy stands for it.
+    function lensOpts() {
+      var set = Object.create(null), d = app.lib && app.lib.data, sig = '';
+      if (d) {
+        var id, it, wn = 0, wMax = 0, pn = 0, pMax = 0;
+        for (id in d.watched) if (d.watched.hasOwnProperty(id)) {
+          set[id] = 1; wn++; if (d.watched[id] > wMax) wMax = d.watched[id];
+          it = app.catalog.get(id); if (it && it.seriesId) set[it.seriesId] = 1;
+        }
+        for (id in d.progress) if (d.progress.hasOwnProperty(id)) {
+          set[id] = 1; pn++; if (d.progress[id].ts > pMax) pMax = d.progress[id].ts;
+          if (d.progress[id].seriesId) set[d.progress[id].seriesId] = 1;
+        }
+        (d.history || []).forEach(function (h) { set[h.id] = 1; if (h.seriesId) set[h.seriesId] = 1; });
+        // A cheap change signature for the caches (sizes + newest stamps), not the id list itself.
+        sig = wn + ':' + wMax + '|' + pn + ':' + pMax + '|' + (d.history || []).length + ':' + ((d.history || [])[0] || {}).ts;
+      }
+      return { now: Date.now(), sig: sig, started: function (item) {
+        if (set[item.id]) return true;
+        if (!item._g) return false;
+        var vs = app.catalog.variantsOf(item);
+        for (var i = 0; i < vs.length; i++) if (set[vs[i].id]) return true;
+        return false;
+      } };
+    }
+    // One place switches a lens on/off, so the Back order (lensHistory) can never drift from filt.
+    function noteLens(k, was) {
+      var at = lensHistory.indexOf(k);
+      if (!was && filt[k] && at < 0) lensHistory.push(k);
+      if (was && !filt[k] && at >= 0) lensHistory.splice(at, 1);
+    }
+    function setFilter(k, v) {
+      var was = !!filt[k];
+      if (v === '' || v == null) delete filt[k]; else filt[k] = v;
+      noteLens(k, was);
+    }
+    function clearFilters() { filt = {}; lensHistory = []; chipSaved = null; chipSavedHistory = null; }
     // The category's visible titles (provider order), before sorting and filtering.
     function baseList(g) { return !g ? [] : g.all ? visibleAll() : app.catalog.inGroup(kind, g.name, app.hidden()); }
     function shownList(g) {
       if (!g) return [];
-      var f = function (list) { return app.collapse(CAT.filter(CAT.sort(list, sort), filt), sort === 'quality'); };
+      var o = lensOpts();
+      var f = function (list) { return app.collapse(CAT.filter(CAT.sort(list, sort), filt, o), sort === 'quality'); };
       var list;
       if (!g.all) list = f(baseList(g));
       else list = null;
@@ -852,7 +1025,9 @@
       }
       if (list) return list;
       // The whole "All" list is reused until the catalog, hidden set, sort or filters change.
-      var key = JSON.stringify(app.hidden()) + '|' + sort + '|' + JSON.stringify(filt);
+      // "New" moves with the day and "Unwatched" with the library: both belong in the cache key.
+      var key = JSON.stringify(app.hidden()) + '|' + sort + '|' + JSON.stringify(filt) +
+        (filt.fresh ? '|d' + Math.floor(o.now / 86400000) : '') + (filt.unwatched ? '|w' + o.sig : '');
       if (!allCache || allCache.catalog !== app.catalog || allCache.key !== key) allCache = { catalog: app.catalog, key: key, items: f(visibleAll()) };
       if (query && queryGroup === g.name) {
         var onlyAll = {}; allCache.items.forEach(function (it) { onlyAll[it.id] = 1; });
@@ -880,15 +1055,81 @@
       D.dirAuto(sub, sub.textContent);
       noneEl.textContent = query ? t('search.categoryNone', { q: query }) : t('filter.none');
       noneEl.className = 'browse-none' + (g && !items.length && (anyFilter() || query) ? '' : ' hidden');
-      // Nothing left in the grid (a filter with no match): focus never stays on an empty grid. With a
-      // filter on it goes to Sort & filter, where OK offers Clear filters; otherwise to the categories.
-      if (zone === 'grid' && !items.length) setZone(anyFilter() || query ? 'opts' : 'cats');
+      renderLens(items.length);
+      // Nothing left in the grid (a lens combination with no match): focus never stays on an empty
+      // grid. It goes to the lens bar, where OK cycles a lens onward and Back removes the last one;
+      // with no lens bar, to Sort & filter (Clear filters); otherwise to the categories.
+      if (zone === 'grid' && !items.length) setZone(lensList.length ? 'lens' : anyFilter() || query ? 'opts' : 'cats');
+      if (zone === 'lens' && !lensList.length) setZone(items.length ? 'grid' : 'cats');
+    }
+    // The facets of the current category, cached: the bar is rebuilt on every fill, and a pass over
+    // a 50k "All" list per keypress is exactly what an old TV must not do. The cache key carries
+    // everything the facets read (catalog, category, hidden set, started set, day); entering the
+    // screen drops it, so detail-page enrichment (genre/duration/rating) is picked up on return.
+    function lensFacets(g, o) {
+      var key = (g.all ? '*' : g.name) + '|' + JSON.stringify(app.hidden()) + '|' + o.sig + '|' + Math.floor(o.now / 86400000);
+      if (!lensCache || lensCache.catalog !== app.catalog || lensCache.key !== key) {
+        lensCache = { catalog: app.catalog, key: key, fc: CAT.facets(baseList(g), o) };
+      }
+      return lensCache.fc;
+    }
+    // Rebuild the chips for the current category: a lens the data supports, plus any lens already
+    // on (its chip is the way to cycle it off even where this category has no data for it). With
+    // no chips the bar hides and the grid takes its height back (css .lens-off).
+    function renderLens(count) {
+      var g = cats.current(), wasKey = lensList[lensI];
+      var fc = g ? lensFacets(g, lensOpts()) : { filters: {} };
+      lensList = FILTERS.filter(function (k) { return fc.filters[k] || filt[k]; });
+      lensI = wasKey && lensList.indexOf(wasKey) >= 0 ? lensList.indexOf(wasKey) : Math.min(lensI, Math.max(0, lensList.length - 1));
+      el.className = el.className.replace(/ ?\blens-off\b/g, '') + (lensList.length ? '' : ' lens-off');
+      D.clear(lensTrack);
+      lensList.forEach(function (k, i) {
+        var chip = D.h('div', 'lens-chip' + (filt[k] ? ' lens-on' : '') + (zone === 'lens' && i === lensI ? ' focused' : ''));
+        chip.appendChild(D.dirAuto(D.h('span', 'lens-chip-label', lensLabel(k, filt[k])), lensLabel(k, filt[k])));
+        chip.setAttribute('data-lens', k);
+        chip.setAttribute('aria-label', t('lens.aria', { k: t('filter.' + k), v: filt[k] ? filterValue(k, filt[k]) : t('filter.any') }));
+        chip.setAttribute('aria-pressed', filt[k] ? 'true' : 'false');
+        chip.setAttribute('aria-posinset', i + 1);
+        chip.setAttribute('aria-setsize', lensList.length);
+        lensTrack.appendChild(chip);
+      });
+      lensCount.textContent = ITV.i18n.plural('common.items', count);
+      // Keep the focused chip in view when the chips overflow the bar (transform only).
+      var chip = lensTrack.childNodes[lensI];
+      if (chip && lensEl.clientWidth) {
+        var room = lensEl.clientWidth - 210, x = chip.offsetLeft, w = chip.offsetWidth;
+        if (x + lensShift < 0) lensShift = -x;
+        if (x + w + lensShift > room) lensShift = room - (x + w);
+        var over = Math.max(0, lensTrack.scrollWidth - room);
+        lensShift = ITV.i18n.rtl() ? Math.max(0, Math.min(over, lensShift)) : Math.min(0, Math.max(-over, lensShift));
+        lensTrack.style.transform = 'translate(' + lensShift + 'px,0)';
+        lensTrack.style.webkitTransform = lensTrack.style.transform;
+      }
+    }
+    // OK on a chip cycles that lens through the values this category offers (Any at both ends of
+    // the cycle) and the grid follows at once; the focus stays on the chip.
+    function cycleChip() {
+      var k = lensList[lensI];
+      if (!k) return;
+      var g = cats.current(), fc = g ? lensFacets(g, lensOpts()) : { filters: {} };
+      var vals = (fc.filters[k] || []).map(function (v) { return v.value; });
+      if (!vals.length && filt[k]) vals = [filt[k]]; // no data here: OK still switches it off
+      var was = !!filt[k];
+      CAT.cycleLens(filt, k, vals);
+      noteLens(k, was);
+      chipSaved = null; chipSavedHistory = null; // the viewer chose these lenses: they stay
+      fill(true);
     }
     function visibleAll(h) { h = h || app.hidden(); return app.catalog.kinds[kind].filter(function (it) { return !CAT.isHidden(it, h); }); }
     function setZone(z) {
       if (z === 'opts' && zone !== 'opts') prevZone = zone;
       zone = z; cats.setFocused(z === 'cats'); grid.setFocused(z === 'grid');
       optBtn.className = 'btn browse-opts' + (z === 'opts' ? ' focused' : '');
+      // The chips carry the focus ring only in their zone (one .focused on screen, for the reader).
+      for (var i = 0; i < lensTrack.childNodes.length; i++) {
+        var chip = lensTrack.childNodes[i];
+        chip.className = chip.className.replace(/ focused/g, '') + (z === 'lens' && i === lensI ? ' focused' : '');
+      }
     }
     // Category counts as the grid shows them: one per group of versions (counted in one pass, only
     // when the catalog has versions).
@@ -919,7 +1160,7 @@
     // Options: Sort, then each filter the current category has enough data for, then Clear.
     function options() {
       flushFill();
-      var fc = CAT.facets(baseList(cats.current()));
+      var fc = lensFacets(cats.current() || { name: '' }, lensOpts());
       var g = cats.current();
       var items = [{ label: t('search.inCategory', { c: g ? g.name : '' }), value: 'search' }];
       if (query) items.push({ label: t('search.clearCategory'), value: 'clearsearch' });
@@ -931,7 +1172,7 @@
       UI.menu({ title: t('browse.options'), items: items, onPick: function (it) {
         if (it.value === 'search') { setTimeout(askSearch, 0); return; }
         if (it.value === 'clearsearch') { query = ''; queryGroup = null; fill(); return; }
-        if (it.value === 'clear') { filt = {}; chipSaved = null; fill(); return; }
+        if (it.value === 'clear') { clearFilters(); fill(); return; }
         setTimeout(function () { it.value === 'sort' ? sortMenu(fc) : filterMenu(it.value, fc); }, 0);
       } });
     }
@@ -954,49 +1195,73 @@
       if (filt[k] && !vals.some(function (v) { return v.active; })) vals.unshift({ label: filterValue(k, filt[k]), value: filt[k], active: true });
       UI.menu({ title: t('filter.' + k), items: [{ label: t('filter.any'), value: '', active: !filt[k] }].concat(vals),
         onPick: function (it) {
-          if (it.value === '' || it.value == null) delete filt[k]; else filt[k] = it.value;
-          chipSaved = null; // the viewer chose these filters: they stay
+          setFilter(k, it.value);
+          chipSaved = null; chipSavedHistory = null; // the viewer chose these filters: they stay
           fill();
         } });
     }
     return {
       el: el,
       enter: function (p, isBack) {
+        lensCache = null; // enrichment / watched state may have moved while this screen was away
         // A genre chip on Home (round 9) opens All with only that genre filter, for this visit: the viewer's
         // own filters are put aside and come back on the next visit without a chip.
         if (!isBack) { query = ''; queryGroup = null; }
         if (!isBack && p && p.genre) {
-          if (!chipSaved) chipSaved = filt;
-          filt = { genre: p.genre }; delete p.genre; build(false); setZone(grid.items.length ? 'grid' : 'cats'); stale = false; return;
+          if (!chipSaved) { chipSaved = filt; chipSavedHistory = lensHistory; }
+          filt = { genre: p.genre }; lensHistory = ['genre']; delete p.genre; build(false); setZone(grid.items.length ? 'grid' : 'cats'); stale = false; return;
         }
-        if (!isBack && chipSaved) { filt = chipSaved; chipSaved = null; }
+        if (!isBack && chipSaved) { filt = chipSaved; lensHistory = chipSavedHistory || []; chipSaved = null; chipSavedHistory = null; }
         if (!isBack) { build(false); setZone('cats'); }
         else if (stale) { build(true); setZone(zone); }
-        else { grid.render(); setZone(zone); }
+        else { fill(true); setZone(zone); }
         stale = false;
       },
-      leave: function () { grid.haloOff(); },
       // A hidden screen rebuilds when it is next entered; sorting 50k titles while invisible is wasted work.
-      dataChanged: function () { if (!el.className.match(/hidden/)) build(true); else stale = true; },
-      focus: function () { setZone(zone); }, blur: function () { cats.setFocused(false); grid.setFocused(false); optBtn.className = 'btn browse-opts'; },
+      dataChanged: function () { lensCache = null; if (!el.className.match(/hidden/)) build(true); else stale = true; },
+      focus: function () { setZone(zone); },
+      blur: function () {
+        cats.setFocused(false); grid.setFocused(false); optBtn.className = 'btn browse-opts';
+        for (var i = 0; i < lensTrack.childNodes.length; i++) {
+          lensTrack.childNodes[i].className = lensTrack.childNodes[i].className.replace(/ focused/g, '');
+        }
+      },
       key: function (k) {
         if (k === 'GREEN') { askSearch(); return true; }
         if (k === 'BACK' && query && zone !== 'opts') { query = ''; queryGroup = null; fill(); return true; }
+        // Back removes the last lens before it leaves the screen (one step out at a time, like a
+        // layer). From Sort & filter it first returns to where the viewer was, as before.
+        if (k === 'BACK' && zone !== 'opts' && CAT.popLens(filt, lensHistory)) { chipSaved = null; chipSavedHistory = null; fill(true); return true; }
         if (k === 'RED') { options(); return true; }
         if (zone === 'opts') {
           if (k === 'OK') { options(); return true; }
-          if (k === 'DOWN' || k === 'BACK') { setZone(prevZone === 'grid' && grid.items.length ? 'grid' : 'cats'); return true; }
+          if (k === 'DOWN' || k === 'BACK') { setZone(prevZone === 'grid' && grid.items.length ? 'grid' : prevZone === 'lens' && lensList.length ? 'lens' : 'cats'); return true; }
           if (UI.hdir(k) < 0) { setZone('cats'); return false; } // on to the rail, like the list
           return true;
         }
+        if (zone === 'lens') {
+          var d = UI.hdir(k);
+          if (d) {
+            var next = lensI + d;
+            if (next < 0) { setZone('cats'); return true; } // before the first chip: the categories
+            if (next < lensList.length) { lensI = next; renderLens(grid.items.length); setZone('lens'); }
+            return true;
+          }
+          if (k === 'OK') { cycleChip(); return true; }
+          if (k === 'DOWN') { if (grid.items.length) setZone('grid'); return true; }
+          if (k === 'UP') { setZone('opts'); return true; }
+          if (k === 'BACK') { setZone(grid.items.length ? 'grid' : 'cats'); return true; }
+          return false;
+        }
         if (zone === 'cats') {
-          if (UI.hdir(k) > 0) { flushFill(); if (grid.items.length) setZone('grid'); return true; }
+          if (UI.hdir(k) > 0) { flushFill(); if (grid.items.length) setZone('grid'); else if (lensList.length) setZone('lens'); return true; }
           if (k === 'UP' && cats.i === 0) { setZone('opts'); return true; }
           return cats.key(k);
         }
         var it = grid.current();
         if (cardKey(app, k, it)) { grid.setItems(grid.items, true); return true; }
-        if (k === 'UP' && grid.i < grid.cols) { setZone('opts'); return true; }
+        // Up from the first row reaches the lens bar (Sort & filter when no lens has data).
+        if (k === 'UP' && grid.i < grid.cols) { setZone(lensList.length ? 'lens' : 'opts'); return true; }
         if (grid.key(k)) return true;
         if (UI.hdir(k) < 0 || k === 'BACK') { setZone('cats'); return true; }
         return k === 'UP';
@@ -1004,6 +1269,11 @@
       click: function (tg) {
         var n = tg; while (n && n !== el) {
           if (n === optBtn) { if (UI.pointer.hovering) { setZone('opts'); return true; } setZone('opts'); options(); return true; }
+          if (n.getAttribute && n.getAttribute('data-lens')) {
+            lensI = lensList.indexOf(n.getAttribute('data-lens'));
+            if (UI.pointer.hovering) { setZone('lens'); return true; }
+            setZone('lens'); cycleChip(); return true;
+          }
           if (n === catEl) { setZone('cats'); return cats.click(tg); } if (n === gridWrap) { setZone('grid'); return grid.click(tg); } n = n.parentNode;
         }
       }
@@ -1058,7 +1328,7 @@
     el.appendChild(left); el.appendChild(right);
     el.appendChild(D.hintsFor('search'));
     var zone = 'kb', stale = false;
-    var rows = new UI.Rows(rowsEl, { lib: app.lib, haloState: haloState(app, el), onSelect: function (it) { app.openItem(it); } });
+    var rows = new UI.Rows(rowsEl, { lib: app.lib, onSelect: function (it) { app.openItem(it); } });
     var run = U.debounce(function (q) {
       // Typo tolerance is always on (ranked after exact matches); Arabic <-> Latin spelling is a setting.
       var res = app.collapse(app.catalog.search(q, { limit: 300, hidden: app.hidden(), translit: !!app.lib.pref('searchTranslit') }));
@@ -1112,7 +1382,6 @@
         if ((!isBack || stale) && kb.text) run(kb.text); stale = false; setZone(isBack && !rows.isEmpty() ? 'rows' : 'kb');
       },
       focus: function () { setZone(zone); },
-      leave: function () { rows.haloOff(); },
       blur: function () { if (voice) voice.stop(); kb.setFocused(false); rows.setFocused(false); },
       dataChanged: function () { if (!el.className.match(/hidden/)) run(kb.text); else stale = true; },
       // Phone companion: the search field is this screen's text field; text from the phone replaces it (submit

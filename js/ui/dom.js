@@ -243,6 +243,7 @@
   function card(item, o) {
     o = o || {};
     var el = h('div', 'card ' + (o.wide ? 'card-wide' : 'card-poster') + (item.kind === 'live' ? ' card-live' : ''));
+    el.setAttribute('data-item-id', item.id); // the poster-door transition checks the focused card is this title
     // TMDB artwork is fetched at card size (w342 posters, w780 wide) instead of the full original.
     // Round 6: a wide card of a movie or episode shows its backdrop when there is one (a poster cropped to 16:9 is mostly blur).
     var src = o.wide && item.kind !== 'live' && item.backdrop ? item.backdrop : item.logo || item._fallbackLogo || item.backdrop;

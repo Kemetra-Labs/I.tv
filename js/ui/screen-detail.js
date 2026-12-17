@@ -1,7 +1,7 @@
 /* Movie and series detail pages: artwork, information, play/resume, My List, seasons and episodes. */
 (function (root) {
   'use strict';
-  var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t, CIN = ITV.cinema;
+  var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t, CIN = ITV.cinema, TKT = ITV.ticket;
 
   ITV.screens.detail = function (app) {
     var el = D.h('div', 'scr scr-detail');
@@ -17,11 +17,16 @@
     var poster = D.h('div', 'detail-poster');
     var info = D.h('div', 'detail-info');
     head.appendChild(poster); head.appendChild(info);
+    // Tonight's ticket: a cinema stub on the end side, perforated on its reading-start edge.
+    // Static and never focusable: it answers, the buttons below act. Hidden until the pure
+    // formatter (js/core/ticket.js) has a commitment row with a real source behind it.
+    var ticketEl = D.h('div', 'detail-ticket hidden');
+    ticketEl.setAttribute('role', 'group');
     var btnEl = D.h('div', 'detail-buttons');
     var seasonEl = D.h('div', 'detail-seasons');
     var synEl = D.h('div', 'detail-synopsis hidden');
     var epEl = D.h('div', 'detail-episodes');
-    el.appendChild(bg); el.appendChild(shade); el.appendChild(head); el.appendChild(btnEl); el.appendChild(seasonEl); el.appendChild(synEl); el.appendChild(epEl);
+    el.appendChild(bg); el.appendChild(shade); el.appendChild(head); el.appendChild(ticketEl); el.appendChild(btnEl); el.appendChild(seasonEl); el.appendChild(synEl); el.appendChild(epEl);
     // Cinema mode badge: the visible state, with the way out in its text. Shown only while on.
     var cinemaBadge = D.h('div', 'cinema-badge hidden');
     cinemaBadge.appendChild(D.h('i', 'key key-red'));
@@ -123,6 +128,60 @@
       onCommit: swapBg
     });
 
+    // Gather only what is already on the TV (provider duration / episode list, local progress
+    // and watched flags, quality and language parsed from the title) and let the formatter
+    // decide what may be shown. No request is made for the ticket; when details or episodes
+    // arrive through the normal load, renderInfo / renderButtons call this again.
+    function renderTicket() {
+      if (!item || !TKT) return;
+      var L = app.lib, langs = (item._lang || []).map(function (l) {
+        var x = t('lang.' + l); return x === 'lang.' + l ? l : x;
+      });
+      var o = { kind: item.kind, now: Date.now(), clock24: L.pref('clock24') !== false,
+        i18n: ITV.i18n, quality: item._q ? ITV.titles.qualityLabel(item._q) : '', languages: langs };
+      if (item.kind === 'movie') {
+        o.durationSec = item.duration || 0;
+        o.progress = L.progressOf(item.id);
+      } else if (item.kind === 'series') {
+        var all = allEpisodes();
+        o.episodes = all.map(function (ep) {
+          return { duration: ep.duration || 0, watched: L.isWatched(ep.id), progress: L.progressOf(ep.id) };
+        });
+        var tg = all.length ? L.seriesTarget(all) : null;
+        if (tg && !tg.restart) {
+          o.target = { label: t('detail.epShort', { s: tg.episode.season, e: tg.episode.episode }),
+            resume: !!tg.resume, pos: tg.resume ? L.resumePosition(tg.episode.id) : 0,
+            started: !!tg.resume || all.indexOf(tg.episode) > 0 };
+        }
+      }
+      var built = TKT.build(o);
+      D.clear(ticketEl);
+      el.className = el.className.replace(/ ?has-ticket/g, '') + (built ? ' has-ticket' : '');
+      ticketEl.className = 'detail-ticket' + (built ? '' : ' hidden');
+      if (!built) return;
+      ticketEl.setAttribute('aria-label', t('ticket.title'));
+      ticketEl.appendChild(D.h('div', 'ticket-title', t('ticket.title')));
+      built.rows.forEach(function (r) {
+        var row = D.h('div', 'ticket-row ticket-' + r.key);
+        if (r.label) row.appendChild(D.h('div', 'ticket-label', r.label));
+        var val = D.h('div', r.big ? 'ticket-big' : r.key === 'remaining' ? 'ticket-mid' : 'ticket-value', r.value);
+        if (r.key === 'finish' || (r.key === 'resume' && item.kind === 'movie')) val.setAttribute('dir', 'ltr');
+        row.appendChild(val);
+        if (r.sub) row.appendChild(D.h('div', 'ticket-sub', r.sub));
+        ticketEl.appendChild(row);
+      });
+    }
+    // The finish time is a wall clock: refresh it while the page is open so it never goes
+    // stale under a viewer who sits deciding. One cheap re-render, no network, stopped on leave.
+    var ticketTimer = null;
+    function startTicketTimer() {
+      stopTicketTimer();
+      ticketTimer = setInterval(renderTicket, 30000);
+    }
+    function stopTicketTimer() {
+      if (ticketTimer) { clearInterval(ticketTimer); ticketTimer = null; }
+    }
+
     function renderInfo() {
       D.clear(info); D.release(poster); D.clear(poster);
       var name = D.title(item);
@@ -154,6 +213,7 @@
       if (item.director) info.appendChild(D.dirAuto(D.h('div', 'detail-credits', item.director), item.director));
       var pct = item.kind === 'movie' ? app.lib.percent(item.id) : 0;
       if (pct > 0 && pct < 1) info.appendChild(D.progressBar(pct));
+      renderTicket();
     }
 
     function allEpisodes() { return app.catalog.episodesOf(item); }
@@ -216,6 +276,7 @@
       if (similarCount() > 0) list.push({ label: t('detail.moreLike'), action: function () { app.go('similar', { item: item }); } });
       buttons.set(list, keep);
       buttons.setFocused(zone === 'buttons');
+      renderTicket(); // watched / progress changes move the remaining count with the buttons
     }
 
     // Similar titles are scored once per title and metadata (details and TMDB can add genres later).
@@ -397,6 +458,7 @@
     return {
       el: el,
       enter: function (params, isBack) {
+        startTicketTimer();
         if (isBack) {
           syncCinema();
           renderInfo(); renderButtons(true);
@@ -409,7 +471,7 @@
         }
         open(params);
       },
-      leave: function (next) { reqId++; leftTo = next; bgArt.stop(); clearTimeout(bgClearTimer); },
+      leave: function (next) { reqId++; leftTo = next; bgArt.stop(); clearTimeout(bgClearTimer); stopTicketTimer(); },
       helpVariant: function () { return zone === 'eps' ? 'eps' : 'fav'; },
       focus: function () { setZone(zone); },
       key: function (k) {
