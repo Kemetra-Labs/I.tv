@@ -2326,11 +2326,16 @@ and Settings > Personal (after My Entertainment Insights). Nothing opens by itse
   text is folded by `U.normalize` (case, Latin accents, Arabic diacritics and letter variants) and, in Arabic, the leading article
   "al-" and "wal-" is dropped from each word; a name matches only as whole words in order. Labels: **exact** (the viewer's own text,
   whole words, in the title), **alias** (another spelling of a name in a bounded curated table of about 30 unambiguous clubs and
-  competitions, EN and AR, not a data feed), **unknown**. Always unknown: a name under 3 characters or digits only; only general words
-  ("news", "league", "أخبار"); a bare name that several clubs share (Al Ahly / Al Ahli, Al Hilal, Al Nassr, United, City, Real, Inter ...);
-  a match found only in the description; a curated name whose programme is not shown as that sport (`sports.classify`: "Real Madrid"
-  basketball, a "Barcelona" city documentary, "Formula 1 Fantasy Show" in Gaming); a competition name whose title carries another
-  country or confederation (Russian Premier League, Brazilian Serie A, Austrian Bundesliga, CAF Champions League). The channel's own
+  competitions, EN and AR, not a data feed), **unknown**. Always unknown: a typed name of 3 characters or fewer that is not in the table
+  ("Man", "Ali") or digits only; only general words ("news", "league", "أخبار"); a bare name that several clubs share (Al Ahly / Al Ahli,
+  Al Hilal, Al Nassr, United, City, Real, Inter, Milan ...); a match found only in the description; a curated club whose programme is
+  not classified as that club's sport by `sports.classify` ("Real Madrid" basketball, a "Barcelona" city documentary, and, since the
+  review of this lane, an unnamed sport on a sports channel: "Chelsea Flower Show" on a sports channel is unknown, "Barcelona v Sevilla"
+  with no category and no football word is unknown; a competition name such as "Formula 1" or "NBA" keeps the looser rule because its own
+  words name the sport); a curated ONE-WORD club name next to a word that names another club of that name ("Barcelona SC", "Barcelona
+  Ecuador", "Arsenal Tula", "Barcelona v Sporting", and the Arabic bare "ميلان" with "انتر" / "إنتر" in the title, so "Inter Milan" is not AC
+  Milan; a group's own words never count against it, and a viewer who types the qualified name gets it); a competition name whose title
+  carries another country or confederation (Russian Premier League, Brazilian Serie A, Austrian Bundesliga, CAF Champions League). The channel's own
   language or country is deliberately not used, because Arabic channels carry foreign leagues. A qualified name ("الأهلي المصري",
   "Al Ahly Egypt") matches only titles that carry the qualification: an unqualified title is not guessed to be the qualified club.
 - One day at a time (today or tomorrow) by local calendar day computed from y / m / d (a day is 23 or 25 hours where the clock changes,
@@ -2340,12 +2345,24 @@ and Settings > Personal (after My Entertainment Insights). Nothing opens by itse
   order (the channel playing, then the source in use or last watched, then a favorite, then a numbered one by number, then id);
   at most four are named and the rest counted. No empty rows: finished, zero-length, reversed and malformed programmes are skipped.
   A TV clock before 2020 says so instead of guessing a day.
+- Bounded work (added after the independent review: a 3000-channel x 48-programme guide with 20 generic names made 1.44 M hits, about
+  490 MB and one `step(40)` of 274 ms against an 8 ms slice): a (name, programme) pair is judged once; a programme row (start plus folded
+  title) is one record however many names, channels or feeds hit it (best level kept, name keys merged, every channel counted); a name
+  keeps at most `NAME_ROWS` (400) rows and is then closed; at most `HITS_MAX` (2000: 1500 sure + 500 unsure, the earliest by start) rows
+  survive and the working set never passes `HITS_PEAK` (4000); the result says `capped` when anything was dropped. The folded text is
+  computed while a programme is matched and kept nowhere (no `_sg` on the guide's programmes), the description is folded only when a
+  name was not in the title, a long feed is read over several slices (about `WORK_UNIT` = 48 programmes per channel of the slice), and a
+  build with no names, an unset clock or no guide reads no feed at all. Tested by counts (programmes and feeds read per step, rows
+  kept, pairs judged), not by wall-clock thresholds; the 8 ms slice on a real TV is still SP-2.
+- The guide end ("Guide data ends HH:MM", stale, partial) is the latest programme end over the feeds of the channels playable now (not
+  the whole guide's `endsAt`, which a hidden or revoked channel could extend). "Hidden" counts programme rows (one per start and
+  title), not name or feed hits, and not a row another name still lists.
 - Truthful states: no names (how to start), no guide loaded, guide ended before the day (the end time is shown), guide ending partway
   (the end time is shown and the rows that exist are kept), nothing found, no channel playable, clock not set. No future availability is
   promised and no fixture or score is made up.
 - Playable means: in `visibleLive` (so not hidden, not adult-gated, not Kids-blocked), with an address, not marked unavailable, from a
-  source that is still in the list, and not an Xtream account whose last report says it ended (read from the Subscription Center's
-  stored answer, nothing is requested). Adult-named programmes are skipped while adult is hidden or in a Kids profile.
+  source that is still in the list, and not an Xtream account whose last report says it ended, is banned or is disabled (read from the
+  Subscription Center's stored answer, nothing is requested; any doubt or error counts as playable). Adult-named programmes are skipped while adult is hidden or in a Kids profile.
 - Reminders: one per programme whichever duplicate carries it (read by start and title across the row's channels), cancelled for every
   duplicate, never for an unsure match or a programme that has started, refused (with a message) at the library's 100 reminders rather
   than dropping another. The existing "programme starts" prompt is unchanged.
@@ -2379,7 +2396,7 @@ and Settings > Personal (after My Entertainment Insights). Nothing opens by itse
 ### Decisions taken where the brief was open
 
 - Unsure matches are shown (apart, explained, correctable) rather than hidden: the viewer can see what the app declined to claim.
-- A bare ambiguous name is accepted (with a note) but only ever produces unsure matches; a name under 3 characters is accepted the same way.
+- A bare ambiguous name is accepted (with a note) but only ever produces unsure matches; a name of 3 characters or fewer is accepted the same way.
 - Today and tomorrow only: the guide rarely holds more and "later" is the Sports Center's job.
 - Names live in the profile (a setting), not in the insights-style hashed sidecar: a team name the viewer typed is shown back to them,
   and the corrections are hashes only. The names are on the TV in clear text, like favorite groups' names.
@@ -2396,15 +2413,20 @@ and Settings > Personal (after My Entertainment Insights). Nothing opens by itse
   matching only if the curated group allows that word; a competition the table does not know is judged by country words alone.
 - The day, rows and reminders are computed when the screen opens or changes; the list does not tick while it is open (a "now" row may be a
   few minutes old; Watch now and Remind me check the clock again when pressed).
-- Reading a very large guide in slices was verified with a fake clock, not timed on a TV (DEVICE VALIDATION REQUIRED, TEST-MATRIX SP-2).
+- Reading a very large guide in slices was verified by counting work per step and rows kept (and with a fake clock in the screen test),
+  not timed on a TV (DEVICE VALIDATION REQUIRED, TEST-MATRIX SP-2). Beyond the row caps only the earliest rows are kept, so a name that
+  matches hundreds of different programmes shows its earliest ones and `capped` is set; a row dropped and met again on a later feed may
+  list fewer channels. Layout, focus feel and long-title clipping are device checks (SP-2 steps 5, 9 and 10).
+- Unsure by design after the review: "Barcelona v Sporting" (a friendly) and club matches on programmes with only a generic "Sports"
+  category and no football word in the title; the viewer can confirm them.
 - Nothing was observed on a television: DEVICE VALIDATION REQUIRED, TEST-MATRIX SP-2.
 
-Tests: `test/sports-guide.test.js` (26: classification, whole-word, Arabic folding and the article, confidence, ambiguous names, same
+Tests: `test/sports-guide.test.js` (34: classification, whole-word, Arabic folding and the article, confidence, ambiguous names, same
 name in two sports and two countries, description-only, corrections and bounds, names, DST and half-hour zones in child processes,
 the Sports Center day fix, now / next / later, stale / partial / missing guide, duplicates and preference order, sliced builds,
 reminders, hostile saved data and hostile feeds, Library persistence / private session / quota / profile removal, privacy walls,
-no-network and ES5 source scan, wiring, the group / favorite / numbering audit, docs) and `test/sports-guide-screen.test.js` (16: the
+no-network and ES5 source scan, wiring, the group / favorite / numbering audit, docs; the review fixes: bounded builds of a 3000-channel guide, per-name cap and merged rows, nothing read without names, Inter / AC Milan, sport evidence and other-club neighbours, short names, guide end over the playable feeds, hidden per row) and `test/sports-guide-screen.test.js` (17: the
 real screen on a fake DOM with the real `VList` and dialogs: states, adding and removing names through the keyboard dialog, today /
-tomorrow, gates for revoked, hidden, adult, Kids, unavailable and ended sources, Watch now with no engine call, reminders, corrections,
+tomorrow, gates for revoked, hidden, adult, Kids, unavailable, ended / banned / disabled sources and a failing subscription store, the guide end of the playable channels, Watch now with no engine call, reminders, corrections,
 private session, delete, focus / day / scroll on return, sliced builds, Arabic, hostile text, wiring). Both use only injected clocks and
 pass with the system clock shifted by plus or minus 400 days.

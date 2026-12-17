@@ -8,7 +8,7 @@
  *   - optional and quiet: nothing opens by itself, nothing is fetched or scheduled here, no preview stream; Watch now
  *     opens the channel through app.play (the ordinary live path, one stream);
  *   - only programmes that are really in the loaded guide, on channels this profile can play now (visible, not hidden /
- *     adult-gated / Kids-blocked, source still present, account not reported ended); an empty day, a guide that has ended
+ *     adult-gated / Kids-blocked, source still present, account not reported ended, banned or disabled); an empty day, a guide that has ended
  *     and a guide that is not loaded each say so; nothing says a programme will be available later;
  *   - a reminder is the existing reminder (app.lib), set once per programme whichever duplicate channel carries it,
  *     never over the library's own limit; "Not what I follow" and "Yes, this is it" are the viewer's corrections;
@@ -31,7 +31,8 @@
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function later(fn) { setTimeout(fn, 0); }
 
-  // The Xtream account of a source reported as ended (the last answer the Subscription Center already holds; nothing is requested).
+  // The Xtream account of a source reported as ended, banned or disabled (the last answer the Subscription Center already holds;
+  // nothing is requested). Any doubt (no answer, an old one, an unset clock, an error) counts as playable.
   function accountEnded(app, src) {
     try {
       if (!src || src.type !== 'xtream' || !app.subState) return false;
@@ -39,7 +40,7 @@
       if (!rec) return false;
       var d = ITV.subscription.describe(src, rec, { now: Date.now(), online: true });
       if (d.check.kind !== 'done' || d.check.stale || d.clock !== 'ok') return false;
-      return d.status.kind === 'expired' || (d.expiry.kind === 'date' && d.expiry.state === 'ended');
+      return d.status.kind === 'expired' || d.status.kind === 'banned' || d.status.kind === 'disabled' || (d.expiry.kind === 'date' && d.expiry.state === 'ended');
     } catch (e) { return false; }
   }
   // Channels this profile can play now: visible (hidden, adult-gated and Kids-blocked ones are not in visibleLive), with an
@@ -65,7 +66,7 @@
     var cur = current(app), g = app.guide, hideAdult = app.isKids() || !!app.lib.pref('hideAdult');
     return new SG.Builder({
       entries: app.lib.sgData(), channels: g ? playable(app) : [], now: now, day: day,
-      guideEmpty: !g || g.isEmpty(), guideEnd: g && g.endsAt ? g.endsAt() : 0,
+      guideEmpty: !g || g.isEmpty(),
       listOf: function (ch) { var k = g.resolve(ch); return k && own(g.programmes, k) ? { key: k, list: g.programmes[k] } : null; },
       currentChannelId: cur.channelId, currentSourceId: cur.sourceId, favorite: function (c) { return app.lib.isFavorite(c.id); },
       skip: hideAdult ? function (p) { return SG.isAdultName(p.title) || SG.isAdultName(p.category); } : null

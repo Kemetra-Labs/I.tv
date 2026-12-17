@@ -23,7 +23,7 @@ function prog(title, start, stop, extra) { var p = { title: title, start: start,
 // feeds: {feedKey: [programmes]}; channels: [{id, feed, sports, num, sourceId}] -> builder options.
 function world(feeds, chans, o) {
   var byId = {}, list = chans.map(function (c) { var ch = { id: c.id, title: c.title || c.id, num: c.num || 0, sourceId: c.sourceId || 's1', kind: 'live' }; byId[c.id] = c; return { ch: ch, sports: !!c.sports }; });
-  var opts = { channels: list, listOf: function (ch) { var f = byId[ch.id].feed; return f ? { key: f, list: feeds[f] || [] } : null; }, now: NOW, day: 0, guideEnd: NOW + 48 * H };
+  var opts = { channels: list, listOf: function (ch) { var f = byId[ch.id].feed; return f ? { key: f, list: feeds[f] || [] } : null; }, now: NOW, day: 0 };
   for (var k in (o || {})) opts[k] = o[k];
   return opts;
 }
@@ -51,7 +51,8 @@ test('classify: short, general and ambiguous names are weak; curated names are k
 });
 
 test('whole words only: a name is never found inside another word, in English or Arabic', function () {
-  assert.strictEqual(one('Ali', 'Ali Baba and the Forty Thieves').level, 'exact');
+  assert.strictEqual(one('Alibaba', 'Alibaba and the Forty Thieves').level, 'exact');
+  assert.strictEqual(one('Alibaba', 'Alibabas Resurrection'), null, 'a name is not inside a longer word');
   assert.strictEqual(one('Ali', 'Alien Resurrection'), null, '"ali" is not inside "Alien"');
   assert.strictEqual(one('Friends', 'Friendship Day'), null);
   assert.strictEqual(one('Friends', 'Friends: The Reunion').level, 'exact');
@@ -100,7 +101,7 @@ test('same name in two sports, and a name with no sports evidence, is unknown', 
   assert.deepStrictEqual(one('Real Madrid', 'Real Madrid v Barcelona', { category: 'Basketball' }), { level: 'unknown', why: 'sport', where: 'maybe' }, 'the basketball club of the same name');
   assert.deepStrictEqual(one('Barcelona', 'Barcelona: A City Guide', { category: 'Travel' }), { level: 'unknown', why: 'nosport', where: 'maybe' }, 'a city documentary');
   assert.deepStrictEqual(one('Barcelona', 'Barcelona v Sevilla', { category: 'Documentary' }), { level: 'unknown', why: 'nosport', where: 'maybe' });
-  assert.deepStrictEqual(one('Barcelona', 'Barcelona v Sevilla', {}, true), { level: 'exact', why: '', where: 'rows' }, 'a sports channel is evidence of sport');
+  assert.deepStrictEqual(one('Barcelona', 'Barcelona v Sevilla', {}, true), { level: 'unknown', why: 'nosport', where: 'maybe' }, 'a sports channel alone is not evidence that a club name is the club');
   assert.deepStrictEqual(one('Barcelona', 'Barcelona v Sevilla'), { level: 'unknown', why: 'nosport', where: 'maybe' }, 'no category, no sports channel');
   assert.deepStrictEqual(one('Formula 1', 'Formula 1 Fantasy Show', { category: 'Gaming' }), { level: 'unknown', why: 'nosport', where: 'maybe' }, 'a gaming show that names the sport');
   assert.strictEqual(one('World Cup', 'Rugby World Cup Final').level, 'unknown', 'a rugby World Cup is not the football one');
@@ -218,11 +219,11 @@ test('today and tomorrow: programmes belong to the day they START in; one runnin
   assert.deepStrictEqual(tom.rows.map(function (r) { return r.title + '|' + r.state; }), ['Dune: midnight|later', 'Dune: tomorrow|later']);
   // DST: on the day clocks go forward, "tonight" and "tomorrow" still split at local midnight.
   var sn = at(2026, 3, 8, 20, 0), sf = { f: [prog('Dune: a', at(2026, 3, 8, 23, 30), at(2026, 3, 9, 0, 30)), prog('Dune: b', at(2026, 3, 9, 0, 10), at(2026, 3, 9, 1)), prog('Dune: c', at(2026, 3, 9, 23, 59), at(2026, 3, 10, 1))] };
-  assert.deepStrictEqual(run(['Dune'], sf, ch, { now: sn, day: 0, guideEnd: sn + 72 * H }).rows.map(function (r) { return r.title; }), ['Dune: a']);
-  assert.deepStrictEqual(run(['Dune'], sf, ch, { now: sn, day: 1, guideEnd: sn + 72 * H }).rows.map(function (r) { return r.title; }), ['Dune: b', 'Dune: c']);
+  assert.deepStrictEqual(run(['Dune'], sf, ch, { now: sn, day: 0 }).rows.map(function (r) { return r.title; }), ['Dune: a']);
+  assert.deepStrictEqual(run(['Dune'], sf, ch, { now: sn, day: 1 }).rows.map(function (r) { return r.title; }), ['Dune: b', 'Dune: c']);
   var fn = at(2026, 11, 1, 20, 0), ff = { f: [prog('Dune: a', at(2026, 11, 1, 23, 30), at(2026, 11, 2, 0, 30)), prog('Dune: b', at(2026, 11, 2, 0, 10), at(2026, 11, 2, 1))] };
-  assert.deepStrictEqual(run(['Dune'], ff, ch, { now: fn, day: 0, guideEnd: fn + 72 * H }).rows.map(function (r) { return r.title; }), ['Dune: a']);
-  assert.deepStrictEqual(run(['Dune'], ff, ch, { now: fn, day: 1, guideEnd: fn + 72 * H }).rows.map(function (r) { return r.title; }), ['Dune: b']);
+  assert.deepStrictEqual(run(['Dune'], ff, ch, { now: fn, day: 0 }).rows.map(function (r) { return r.title; }), ['Dune: a']);
+  assert.deepStrictEqual(run(['Dune'], ff, ch, { now: fn, day: 1 }).rows.map(function (r) { return r.title; }), ['Dune: b']);
 });
 
 test('now / next / later and no empty rows: finished programmes, zero-length and malformed programmes are never listed', function () {
@@ -235,7 +236,8 @@ test('now / next / later and no empty rows: finished programmes, zero-length and
   assert.strictEqual(res.state, 'ok');
   res.rows.forEach(function (r) { assert.ok(r.title && r.ch && r.chans.length >= 1 && r.stop > r.start); });
   // Nothing on any more today: the state says so, there is no empty row and no "next".
-  assert.strictEqual(run(['Dune'], { f: [prog('Dune: 1', NOW - 3 * H, NOW - 2 * H)] }, [{ id: 'c1', feed: 'f' }]).state, 'empty');
+  assert.strictEqual(run(['Dune'], { f: [prog('Dune: 1', NOW - 3 * H, NOW - 2 * H), prog('Other', NOW + H, NOW + 2 * H)] }, [{ id: 'c1', feed: 'f' }]).state, 'empty');
+  assert.strictEqual(run(['Dune'], { f: [prog('Dune: 1', NOW - 3 * H, NOW - 2 * H)] }, [{ id: 'c1', feed: 'f' }]).state, 'stale', 'a guide with nothing left says so');
 });
 
 test('missing, stale and partial guides, no names, no channels, unset clock: each says what is true', function () {
@@ -244,14 +246,15 @@ test('missing, stale and partial guides, no names, no channels, unset clock: eac
   assert.strictEqual(run(['Dune'], feeds, ch, { guideEmpty: true }).state, 'noguide');
   assert.strictEqual(run(['Dune'], feeds, []).state, 'nochannels');
   assert.strictEqual(run(['Dune'], feeds, ch, { now: 0 }).state, 'noclock'); assert.strictEqual(run(['Dune'], feeds, ch, { now: NaN }).state, 'noclock'); assert.strictEqual(run(['Dune'], feeds, ch, { now: '5' }).state, 'noclock');
-  var stale = run(['Dune'], feeds, ch, { guideEnd: NOW - H });
+  // The end of the guide is the latest programme end over the feeds read.
+  var stale = run(['Dune'], { f: [prog('Dune', NOW - 3 * H, NOW - H)] }, ch);
   assert.strictEqual(stale.state, 'stale'); assert.strictEqual(stale.guideEnd, NOW - H); assert.strictEqual(stale.rows.length, 0);
-  var tomStale = run(['Dune'], feeds, ch, { day: 1, guideEnd: at(2026, 6, 10, 23, 0) });
+  var tomStale = run(['Dune'], { f: [prog('Dune', NOW + H, at(2026, 6, 10, 23, 0))] }, ch, { day: 1 });
   assert.strictEqual(tomStale.state, 'stale', 'the guide ends tonight: nothing can be said about tomorrow');
-  var partial = run(['Dune'], feeds, ch, { guideEnd: at(2026, 6, 10, 22, 0) });
-  assert.strictEqual(partial.state, 'ok'); assert.strictEqual(partial.partial, true); assert.strictEqual(partial.rows.length, 1);
-  assert.strictEqual(run(['Dune'], feeds, ch, { guideEnd: at(2026, 6, 11, 0) }).partial, false, 'a guide that covers the whole day is not partial');
-  assert.strictEqual(run(['Dune'], feeds, ch, { guideEnd: undefined }).state, 'stale', 'no end known: the guide is treated as having no future data');
+  var partial = run(['Dune'], { f: [prog('Dune', NOW + H, at(2026, 6, 10, 22, 0))] }, ch);
+  assert.strictEqual(partial.state, 'ok'); assert.strictEqual(partial.partial, true); assert.strictEqual(partial.rows.length, 1); assert.strictEqual(partial.guideEnd, at(2026, 6, 10, 22, 0));
+  assert.strictEqual(run(['Dune'], { f: [prog('Dune', NOW + H, at(2026, 6, 11, 0))] }, ch).partial, false, 'a guide that covers the whole day is not partial');
+  assert.strictEqual(run(['Dune'], { f: [] }, ch).state, 'stale', 'no end known: the guide is treated as having no future data');
   var none = run(['Nothing here'], feeds, ch); assert.strictEqual(none.state, 'empty');
 });
 
@@ -366,13 +369,12 @@ test('hostile saved data: wrong types, __proto__, NaN, huge lists and strings ar
   var good = { v: 1, e: [{ n: 'Arsenal' }, { n: 'الأهلي المصري' }], x: [U.hash('a')], c: [U.hash('b')] };
   assert.deepStrictEqual(SG.clean(JSON.parse(JSON.stringify(good))), good);
   // Hostile builder inputs: odd feeds, keys, lists, entries, programme fields.
-  var weird = { channels: [{ ch: { id: 'a' } }, { ch: null }, null, { ch: { id: 'b' } }, { ch: { id: 'c' } }, { ch: { id: 'd' } }, { ch: { id: 'e' } }], now: NOW, day: 7, guideEnd: 'x',
+  var weird = { channels: [{ ch: { id: 'a' } }, { ch: null }, null, { ch: { id: 'b' } }, { ch: { id: 'c' } }, { ch: { id: 'd' } }, { ch: { id: 'e' } }], now: NOW, day: 7,
     entries: [{ n: 'Dune', phrase: 'dune', weak: '', group: null, comp: false }, null].filter(Boolean),
     listOf: function (ch) { return { a: { key: '__proto__', list: [prog('Dune', NOW + H, NOW + 2 * H)] }, b: { key: 'constructor', list: 'nope' }, c: { key: '', list: [] }, d: null, e: { key: 'toString', list: [{ title: 'Dune', start: NOW + H, stop: NOW + 2 * H, desc: { x: 1 }, category: [] }] } }[ch.id]; } };
   var out;
   assert.doesNotThrow(function () { out = SG.build(weird); });
-  assert.strictEqual(out.state, 'stale', 'an unreadable guide end is "no future data", never an invented one');
-  weird.guideEnd = NOW + 5 * H; out = SG.build(weird);
+  assert.strictEqual(out.guideEnd, NOW + 2 * H, 'the end is read from the programmes that have usable times, never invented');
   assert.deepStrictEqual(out.rows.map(function (r) { return r.title; }), ['Dune'], 'the __proto__ feed reads as an ordinary feed; the rest is skipped');
   assert.strictEqual(({}).constructor, Object); assert.strictEqual(Object.prototype.toString.call({}), '[object Object]');
 });
@@ -496,6 +498,172 @@ test('audit (lane I1 item 4): a refresh keeps custom numbers and group order; me
   var c = new CAT.Catalog(mk([['sA:l:1', 'A', 1], ['sA:l:2', 'B', 2], ['sA:l:3', 'C', 3]])), lib2 = new L.Library(S.makeStore(S.memoryLs()), 'p2'); clearTimeout(lib2.timer);
   c.renumber(lib2.setChannelNumbers([c.get('sA:l:3'), c.get('sA:l:2')], c.kinds.live, 1));
   assert.strictEqual(lib2.data.chnum.hasOwnProperty('sA:l:2'), false, 'channel B was numbered 2, which was already its own number');
+});
+
+/* ---------------- bounded work, review fixes ---------------- */
+
+test('a big guide with generic names stays bounded: rows deduped and capped, work per step counted, nothing kept on the guide', function () {
+  var GEN = ['news', 'sport', 'live', 'match', 'game', 'show', 'today', 'movie', 'film', 'final', 'league', 'sports', 'football', 'highlights', 'goals', 'report', 'daily', 'series', 'episode', 'channel'];
+  assert.strictEqual(GEN.length, SG.MAX_ENTRIES);
+  GEN.forEach(function (n) { assert.strictEqual(SG.classify(n).weak, 'generic', n); });
+  var feeds = {}, chans = [], i, j, words = GEN.map(function (n) { return n.charAt(0).toUpperCase() + n.slice(1); }).join(' ');
+  for (i = 0; i < 3000; i++) {
+    var l = [];
+    for (j = 0; j < 48; j++) l.push({ title: words + ' ' + i + '-' + j, start: NOW - 6 * H + j * H / 2, stop: NOW - 6 * H + (j + 1) * H / 2, category: '', desc: 'The news report and the game of the day' });
+    feeds['f' + i] = l; chans.push({ id: 'c' + i, feed: 'f' + i, num: i + 1 });
+  }
+  var counts = { listOf: 0, skip: 0 };
+  function mkb() {
+    var o = world(feeds, chans);
+    var inner = o.listOf; o.listOf = function (ch) { counts.listOf++; return inner(ch); };
+    o.skip = function () { counts.skip++; return false; };
+    o.entries = SG.entries({ e: GEN.map(function (n) { return { n: n }; }) });
+    return new SG.Builder(o);
+  }
+  var b = mkb(), steps = 0, maxList = 0, maxSkip = 0, maxSize = 0, last = { listOf: 0, skip: 0 };
+  while (!b.step(40)) {
+    steps++; assert.ok(steps < 2000, 'the build finishes');
+    maxList = Math.max(maxList, counts.listOf - last.listOf); maxSkip = Math.max(maxSkip, counts.skip - last.skip); maxSize = Math.max(maxSize, b.size());
+    last.listOf = counts.listOf; last.skip = counts.skip;
+  }
+  assert.ok(maxList <= 40, 'a step reads at most n channels: ' + maxList);
+  assert.ok(maxSkip <= 40 * SG.WORK_UNIT, 'a step examines a bounded number of programmes: ' + maxSkip);
+  assert.ok(steps > 75, 'the work really was sliced: ' + steps);
+  assert.ok(maxSize <= SG.HITS_PEAK, 'the working set never passes the peak: ' + maxSize);
+  assert.ok(Object.keys(b.pairs).length <= GEN.length * SG.NAME_ROWS, 'a name is judged for at most NAME_ROWS programme rows');
+  var res = b.result();
+  assert.ok(b.size() <= SG.HITS_MAX, 'rows kept after the build: ' + b.size());
+  assert.strictEqual(res.state, 'ok'); assert.strictEqual(res.capped, true, 'the cap is reported');
+  assert.ok(res.rows.length === 0 && res.maybe.length === SG.MAYBE_MAX, 'generic names are all unsure: ' + res.rows.length + '/' + res.maybe.length);
+  res.maybe.forEach(function (r) { assert.strictEqual(r.level, 'unknown'); assert.ok(r.by.length <= 3 && r.keys.length <= GEN.length); });
+  for (i = 1; i < res.maybe.length; i++) assert.ok(res.maybe[i - 1].start <= res.maybe[i].start, 'the earliest rows are kept, in time order');
+  // Nothing is kept on the guide's programmes for the guide's life.
+  assert.strictEqual(feeds.f0[0]._sg, undefined); assert.strictEqual(feeds.f2999[47]._sg, undefined);
+  assert.ok(Object.keys(feeds.f0[0]).every(function (k) { return k !== '_sg'; }));
+  // The sliced build and the one-pass build agree.
+  var once = mkb(); once.step(); var r1 = once.result();
+  assert.deepStrictEqual(res.maybe.map(function (r) { return r.id; }), r1.maybe.map(function (r) { return r.id; }));
+  assert.strictEqual(r1.hidden, res.hidden);
+});
+
+test('per-name bound: a name that matches everything stops at NAME_ROWS but never crowds out another name', function () {
+  var l = [], i;
+  for (i = 0; i < 1000; i++) l.push(prog('Show ' + i, NOW + 0.1 * H + i * 20000, NOW + 0.1 * H + i * 20000 + 10000));
+  l.push(prog('Arsenal v Chelsea', NOW + 5.9 * H, NOW + 5.95 * H, { category: 'Football' }));
+  var res = run(['Show', 'Arsenal'], { f: l }, [{ id: 'c1', feed: 'f' }]);
+  assert.strictEqual(res.capped, true);
+  assert.deepStrictEqual(res.rows.map(function (r) { return r.title; }), ['Arsenal v Chelsea'], 'the specific name still finds its programme');
+  var b = new SG.Builder(world({ f: l }, [{ id: 'c1', feed: 'f' }], { entries: SG.entries({ e: [{ n: 'Show' }] }) }));
+  b.step(); assert.strictEqual(b.size(), SG.NAME_ROWS);
+  // One programme row seen on many feeds and by many names is one record; the best level wins and every channel is kept.
+  var chans = [], feeds = {}, k;
+  for (k = 0; k < 30; k++) { feeds['g' + k] = [prog('Barcelona v Sevilla', NOW + H, NOW + 2 * H, k === 17 ? { category: 'Football' } : {})]; chans.push({ id: 'x' + k, feed: 'g' + k, sports: true, num: k + 1 }); }
+  var many = run(['Barcelona', 'Sevilla'], feeds, chans);
+  assert.strictEqual(many.rows.length, 1); assert.strictEqual(many.maybe.length, 0, 'the exact sighting wins over the sixty unsure ones');
+  assert.strictEqual(many.rows[0].level, 'exact'); assert.strictEqual(many.rows[0].more + many.rows[0].chans.length, 30, 'every channel is counted');
+  assert.strictEqual(many.rows[0].keys.length, 2); assert.deepStrictEqual(many.rows[0].by, ['Barcelona', 'Sevilla']);
+});
+
+test('nothing is read when there is nothing to find: no names, an unset clock, no guide, no channels', function () {
+  var reads = 0, feeds = { f: [prog('Dune', NOW + H, NOW + 2 * H)] }, ch = [{ id: 'c1', feed: 'f' }, { id: 'c2', feed: 'f' }];
+  function opts(o) { var w = world(feeds, ch, o), inner = w.listOf; w.listOf = function (c) { reads++; return inner(c); }; return w; }
+  [[{ entries: SG.entries(SG.empty()) }, 'noprefs'], [{ entries: SG.entries({ e: [{ n: 'Dune' }] }), now: 0 }, 'noclock'], [{ entries: SG.entries({ e: [{ n: 'Dune' }] }), guideEmpty: true }, 'noguide']].forEach(function (c) {
+    var b = new SG.Builder(opts(c[0]));
+    assert.strictEqual(b.step(1), true, c[1] + ': done at once'); assert.strictEqual(reads, 0, c[1] + ': no feed was asked for');
+    assert.strictEqual(b.result().state, c[1]);
+  });
+  assert.strictEqual(SG.build(opts({ entries: SG.entries({ e: [{ n: 'Dune' }] }) })).rows.length, 1); assert.ok(reads > 0, 'and with names it does read');
+});
+
+test('M2: Arabic bare "ميلان" is AC Milan only when the title does not carry Inter; Inter Milan is never AC Milan', function () {
+  var AR = { category: 'كرة القدم' };
+  assert.strictEqual(SG.classify('ميلان').group.id, 'acmilan');
+  assert.deepStrictEqual(one('ميلان', 'انتر ميلان ضد يوفنتوس', AR), { level: 'unknown', why: 'ambiguous', where: 'maybe' });
+  assert.deepStrictEqual(one('ميلان', 'إنتر ميلان × روما', AR), { level: 'unknown', why: 'ambiguous', where: 'maybe' }, 'the hamza spelling of Inter');
+  assert.deepStrictEqual(one('AC Milan', 'انتر ميلان ضد يوفنتوس', AR), { level: 'unknown', why: 'ambiguous', where: 'maybe' }, 'the alias route is vetoed the same way');
+  assert.deepStrictEqual(one('ميلان', 'ميلان ضد روما', AR), { level: 'exact', why: '', where: 'rows' });
+  assert.deepStrictEqual(one('AC Milan', 'ميلان ضد روما', AR), { level: 'alias', why: '', where: 'rows' });
+  assert.strictEqual(one('ميلان', 'Inter Milan v Juventus', { category: 'Football' }), null, 'the Arabic spelling is not in an English title');
+  assert.deepStrictEqual(one('ميلان', 'AC Milan v Juventus', { category: 'Football' }), { level: 'alias', why: '', where: 'rows' }, 'a title that says AC Milan is AC Milan');
+  assert.strictEqual(one('AC Milan', 'Inter Milan v Juventus', { category: 'Football' }), null, 'AC Milan is not found in an Inter Milan title');
+  assert.deepStrictEqual(one('Inter Milan', 'انتر ميلان ضد يوفنتوس', AR), { level: 'alias', why: '', where: 'rows' });
+  assert.deepStrictEqual(one('Inter Milan', 'Inter Milan v Juventus', { category: 'Football' }), { level: 'exact', why: '', where: 'rows' });
+  assert.strictEqual(SG.classify('Milan').weak, 'ambiguous', 'a typed bare "Milan" belongs to two clubs');
+  assert.strictEqual(one('Milan', 'Inter Milan v Juventus', { category: 'Football' }).level, 'unknown');
+});
+
+test('M3: a curated club needs real sport evidence and no neighbour word of another club of that name', function () {
+  var FB = { category: 'Football' };
+  // Genuine matches stay exact.
+  assert.deepStrictEqual(one('Barcelona', 'Barcelona v Real Madrid', FB), { level: 'exact', why: '', where: 'rows' });
+  assert.deepStrictEqual(one('Chelsea', 'Chelsea v Arsenal', FB), { level: 'exact', why: '', where: 'rows' });
+  assert.deepStrictEqual(one('Chelsea', 'Chelsea v Arsenal: Premier League'), { level: 'exact', why: '', where: 'rows' }, 'the title itself names the sport');
+  assert.deepStrictEqual(one('Barcelona', 'FC Barcelona v Sevilla', FB), { level: 'exact', why: '', where: 'rows' });
+  assert.deepStrictEqual(one('برشلونة', 'برشلونة ضد ريال مدريد', { category: 'كرة القدم' }), { level: 'exact', why: '', where: 'rows' });
+  assert.deepStrictEqual(one('Zamalek', 'Zamalek SC v Ahly', FB), { level: 'exact', why: '', where: 'rows' }, 'a group\'s own words never count against it');
+  // Another club of the same name.
+  assert.deepStrictEqual(one('Barcelona', 'Barcelona SC v Emelec', FB), { level: 'unknown', why: 'ambiguous', where: 'maybe' });
+  assert.deepStrictEqual(one('Barcelona', 'Barcelona SC v Emelec', FB, true), { level: 'unknown', why: 'ambiguous', where: 'maybe' }, 'on a sports channel too');
+  assert.deepStrictEqual(one('Barcelona', 'Barcelona Ecuador v Emelec', FB), { level: 'unknown', why: 'ambiguous', where: 'maybe' });
+  assert.deepStrictEqual(one('Barcelona', 'Barcelona v Sporting', FB), { level: 'unknown', why: 'ambiguous', where: 'maybe' });
+  assert.deepStrictEqual(one('Barcelona', 'Barcelona EC v Guayaquil', FB), { level: 'unknown', why: 'ambiguous', where: 'maybe' });
+  assert.deepStrictEqual(one('Arsenal', 'Arsenal Tula v Zenit', FB), { level: 'unknown', why: 'ambiguous', where: 'maybe' });
+  assert.deepStrictEqual(one('Chelsea', 'Chelsea v Arsenal', FB), { level: 'exact', why: '', where: 'rows' });
+  assert.strictEqual(one('Barcelona SC', 'Barcelona SC v Emelec', FB).level, 'exact', 'the viewer who types the qualified name gets it');
+  // A name that is not a sport programme: an unnamed sport on a sports channel is not evidence.
+  assert.deepStrictEqual(one('Chelsea', 'Chelsea Flower Show', {}, true), { level: 'unknown', why: 'nosport', where: 'maybe' });
+  assert.deepStrictEqual(one('Chelsea', 'Chelsea Flower Show', { category: 'Sports' }, true), { level: 'unknown', why: 'nosport', where: 'maybe' }, 'a generic sports category names no sport');
+  assert.deepStrictEqual(one('Chelsea', 'Chelsea Flower Show'), { level: 'unknown', why: 'nosport', where: 'maybe' });
+  assert.deepStrictEqual(one('Chelsea', 'Chelsea Flower Show', { category: 'Lifestyle' }, true), { level: 'unknown', why: 'nosport', where: 'maybe' });
+  // Competitions keep their rule (their own words are the sport): a generic sports category is still enough there.
+  assert.deepStrictEqual(one('NBA', 'NBA Finals Game 4', {}, true), { level: 'exact', why: '', where: 'rows' });
+  assert.deepStrictEqual(one('Champions League', 'Champions League Live', { category: 'Sports' }), { level: 'exact', why: '', where: 'rows' });
+});
+
+test('short names: a typed name of three characters or fewer that is not in the table is unknown; curated short names stay sure', function () {
+  assert.strictEqual(SG.classify('Man').weak, 'short'); assert.strictEqual(SG.classify('Ali').weak, 'short'); assert.strictEqual(SG.classify('Dune').weak, '');
+  assert.strictEqual(SG.classify('علي').weak, 'short'); assert.strictEqual(SG.classify('a b c').weak, 'short');
+  assert.deepStrictEqual(one('Man', 'Man vs Wild'), { level: 'unknown', why: 'short', where: 'maybe' });
+  assert.deepStrictEqual(one('Ali', 'Ali Baba'), { level: 'unknown', why: 'short', where: 'maybe' });
+  assert.deepStrictEqual(one('Dune', 'Dune (2021)'), { level: 'exact', why: '', where: 'rows' }, 'four characters is enough');
+  assert.strictEqual(SG.add(SG.empty(), 'Man').weak, 'short');
+  ['NBA', 'UFC', 'F1', 'EPL', 'UCL', 'PSG'].forEach(function (n) { assert.strictEqual(SG.classify(n).weak, '', n + ' is a curated name'); });
+  assert.strictEqual(one('NBA', 'NBA Finals Game 4').level, 'exact'); assert.strictEqual(one('UFC', 'UFC 300: Main Card').level, 'exact');
+  assert.strictEqual(one('PSG', 'PSG v Lyon', { category: 'Football' }).level, 'exact');
+});
+
+test('the end of the guide is read from the feeds of the channels given, not from the whole guide', function () {
+  var feeds = { mine: [prog('Dune', NOW + H, at(2026, 6, 10, 22, 0))], other: [prog('Far away', NOW + 50 * H, NOW + 51 * H)] };
+  var res = run(['Dune'], feeds, [{ id: 'c1', feed: 'mine' }]);
+  assert.strictEqual(res.guideEnd, at(2026, 6, 10, 22, 0)); assert.strictEqual(res.partial, true, 'the channel the viewer can play has data to 22:00 only');
+  // The longest end over the feeds read, whatever the order in the list.
+  var ordered = run(['Dune'], { a: [prog('Dune', NOW + H, NOW + 30 * H), prog('Dune: 2', NOW + 2 * H, NOW + 3 * H)] }, [{ id: 'c1', feed: 'a' }]);
+  assert.strictEqual(ordered.guideEnd, NOW + 30 * H);
+  var two = run(['Dune'], feeds, [{ id: 'c1', feed: 'mine' }, { id: 'c2', feed: 'other' }]);
+  assert.strictEqual(two.guideEnd, NOW + 51 * H); assert.strictEqual(two.partial, false);
+  // Bad times never count.
+  assert.strictEqual(run(['Dune'], { f: [prog('Dune', NOW + H, NOW + 2 * H), { title: 'x', start: NOW, stop: NaN }, { title: 'y', start: NOW + H, stop: NOW }] }, [{ id: 'c1', feed: 'f' }]).guideEnd, NOW + 2 * H);
+});
+
+test('hidden is counted once per programme row, however many names, feeds or channels carried it; a row another name still shows is not "hidden"', function () {
+  var mkp = function () { return prog('Arsenal v Chelsea', NOW + H, NOW + 2 * H, { category: 'Football' }); };
+  var feeds = { fa: [mkp()], fb: [mkp()], fc: [mkp(), prog('Arsenal v Spurs', NOW + 3 * H, NOW + 4 * H, { category: 'Football' })] };
+  var ch = [{ id: 'a1', feed: 'fa' }, { id: 'a2', feed: 'fa' }, { id: 'b1', feed: 'fb' }, { id: 'c1', feed: 'fc' }];
+  var d = SG.empty(); SG.add(d, 'Arsenal'); SG.add(d, 'Chelsea');
+  var ent = SG.entries(d), title = SG.canon('Arsenal v Chelsea');
+  SG.dismiss(d, SG.correctionKey(ent[0], title)); SG.dismiss(d, SG.correctionKey(ent[1], title));
+  var res = SG.build(world(feeds, ch, { entries: d }));
+  assert.deepStrictEqual(res.rows.map(function (r) { return r.title; }), ['Arsenal v Spurs']);
+  assert.strictEqual(res.hidden, 1, 'two names, three feeds, four channels: one programme');
+  // Only one of the two names hidden: the other still brings the row back, so nothing is hidden.
+  var e = SG.empty(); SG.add(e, 'Arsenal'); SG.add(e, 'Chelsea'); SG.dismiss(e, SG.correctionKey(SG.entries(e)[0], title));
+  var half = SG.build(world(feeds, ch, { entries: e }));
+  assert.deepStrictEqual(half.rows.map(function (r) { return r.title; }), ['Arsenal v Chelsea', 'Arsenal v Spurs']); assert.strictEqual(half.hidden, 0);
+  assert.deepStrictEqual(half.rows[0].by, ['Chelsea'], 'the hidden name is not listed as the reason');
+  // Two different programmes are two.
+  var f = SG.empty(); SG.add(f, 'Arsenal');
+  SG.dismiss(f, SG.correctionKey(SG.entries(f)[0], title)); SG.dismiss(f, SG.correctionKey(SG.entries(f)[0], SG.canon('Arsenal v Spurs')));
+  assert.strictEqual(SG.build(world(feeds, ch, { entries: f })).hidden, 2);
 });
 
 /* ---------------- docs ---------------- */

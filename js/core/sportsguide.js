@@ -14,11 +14,17 @@
  *  - Confidence: exact (your own text, whole words, in the title), alias (a different spelling of a curated name
  *    in the bounded table below, in the title), unknown (anything less sure). Unknown matches are listed apart
  *    ("not sure") and are never reminded, played or counted until the viewer confirms them.
- *  - Always unknown: a name shorter than 3 characters, a name made only of general words ("news", "league"), a bare
- *    name that belongs to several clubs ("Al Ahly" / "Al Ahli", "Al Hilal", "United", "City"), a match found only
- *    in the description, a curated name whose programme is not shown as that sport (the same name in two sports)
- *    or whose title carries another country / confederation ("Russian Premier League" is not "Premier League").
- *    The channel's own language or country is NOT used: Arabic channels carry foreign leagues.
+ *  - Always unknown: a typed name of 3 characters or fewer that is not in the curated table ("Man", "Ali"), a name
+ *    made only of general words ("news", "league"), a bare name that belongs to several clubs ("Al Ahly" / "Al Ahli",
+ *    "Al Hilal", "United", "City", "Milan"), a match found only in the description, a curated club whose programme is
+ *    not classified as that club's sport (an unnamed sport on a sports channel is not enough: "Chelsea Flower Show"),
+ *    a curated one-word club name next to a word that names another club ("Barcelona SC", "Barcelona Ecuador", Arabic
+ *    bare "Milan" in "Inter Milan"), or a competition whose title carries another country / confederation
+ *    ("Russian Premier League" is not "Premier League"). The channel's own language or country is NOT used: Arabic
+ *    channels carry foreign leagues.
+ *  - Bounded work: each name keeps at most NAME_ROWS distinct programme rows, the build keeps at most HITS_MAX rows (the
+ *    earliest ones; sure rows and unsure rows have their own share), no per-programme text is stored on the guide, and a
+ *    build with no names, an unset clock or no guide reads nothing.
  *  - Corrections are the viewer's: "not this" hides a match, "yes, this" confirms an unknown one. Both are stored
  *    as short hashes of (name, programme title), bounded.
  *  - Nothing is invented: no fixtures, no scores, no team data beyond the spelling table. A guide that has ended
@@ -84,7 +90,7 @@
     { id: 'bayern', sport: 'football', names: ['bayern munich', 'bayern', 'fc bayern', 'بايرن ميونخ', 'بايرن ميونيخ', 'بايرن'] },
     { id: 'dortmund', sport: 'football', names: ['borussia dortmund', 'dortmund', 'بوروسيا دورتموند', 'دورتموند'] },
     { id: 'juventus', sport: 'football', names: ['juventus', 'juve', 'يوفنتوس'] },
-    { id: 'acmilan', sport: 'football', names: ['ac milan', 'ميلان', 'ايه سي ميلان'] },
+    { id: 'acmilan', sport: 'football', veto: ['inter', 'internazionale', 'انتر', 'إنتر'], names: ['ac milan', 'ميلان', 'ايه سي ميلان'] },
     { id: 'intermilan', sport: 'football', names: ['inter milan', 'internazionale', 'انتر ميلان'] },
     { id: 'psg', sport: 'football', names: ['paris saint germain', 'paris saint-germain', 'psg', 'باريس سان جيرمان'] },
     { id: 'zamalek', sport: 'football', names: ['zamalek', 'zamalek sc', 'الزمالك'] },
@@ -117,6 +123,8 @@
         for (var k = 0; k < ws.length; k++) toks[ws[k]] = 1;
       }
       g.canons = canons; TOKENS_OF[g.id] = toks;
+      g.vetoSet = Object.create(null);
+      for (j = 0; g.veto && j < g.veto.length; j++) { var vc = canon(g.veto[j]); if (vc) g.vetoSet[vc] = 1; }
     }
   })();
 
@@ -132,13 +140,17 @@
   // Particles dropped before judging whether a bare name belongs to several clubs.
   var PARTICLE = { al: 1, el: 1, fc: 1, sc: 1, cf: 1, ac: 1, club: 1, nadi: 1, '\u0646\u0627\u062f\u064a': 1 };
   // Bare names shared by several clubs in several countries (or common words): never matched for sure.
-  var AMBIGUOUS = wordSet('ahly ahli hilal nasr nassr ittihad itthad ittehad wahda wehda shabab wasl jazira united city real inter sporting athletic olympic racing dynamo union rovers wanderers town rangers national central ' +
+  var AMBIGUOUS = wordSet('ahly ahli hilal nasr nassr ittihad itthad ittehad wahda wehda shabab wasl jazira united city real inter milan sporting athletic olympic racing dynamo union rovers wanderers town rangers national central ' +
    '\u0627\u0647\u0644\u064a \u0647\u0644\u0627\u0644 \u0646\u0635\u0631 \u0627\u062a\u062d\u0627\u062f \u0648\u062d\u062f\u0647 \u0634\u0628\u0627\u0628 \u0648\u0635\u0644 \u062c\u0632\u064a\u0631\u0647 \u0648\u0637\u0646\u064a');
   // Words that put a competition in another country or confederation: "Russian Premier League" is not "Premier League".
   var QUALIFIER = wordSet('russian ukrainian scottish welsh irish spanish italian german french dutch belgian turkish greek portuguese saudi egyptian emirati qatari kuwaiti jordanian moroccan algerian tunisian libyan sudanese iraqi syrian ' +
    'brazilian argentine mexican chinese japanese korean indian australian american english african asian arab arabian gulf caf afc concacaf conmebol ofc austrian swiss czech polish romanian bulgarian serbian croatian israeli ' +
    '\u0631\u0648\u0633\u064a \u0627\u0648\u0643\u0631\u0627\u0646\u064a \u0627\u0633\u0643\u062a\u0644\u0646\u062f\u064a \u062a\u0631\u0643\u064a \u064a\u0648\u0646\u0627\u0646\u064a \u0633\u0639\u0648\u062f\u064a \u0645\u0635\u0631\u064a \u0627\u0645\u0627\u0631\u0627\u062a\u064a \u0642\u0637\u0631\u064a \u0643\u0648\u064a\u062a\u064a \u0627\u0631\u062f\u0646\u064a \u0645\u063a\u0631\u0628\u064a \u062c\u0632\u0627\u0626\u0631\u064a \u062a\u0648\u0646\u0633\u064a \u0644\u064a\u0628\u064a \u0633\u0648\u062f\u0627\u0646\u064a \u0639\u0631\u0627\u0642\u064a \u0633\u0648\u0631\u064a ' +
    '\u0628\u0631\u0627\u0632\u064a\u0644\u064a \u0627\u0631\u062c\u0646\u062a\u064a\u0646\u064a \u0645\u0643\u0633\u064a\u0643\u064a \u0635\u064a\u0646\u064a \u064a\u0627\u0628\u0627\u0646\u064a \u0647\u0646\u062f\u064a \u0627\u0645\u0631\u064a\u0643\u064a \u0627\u0641\u0631\u064a\u0642\u064a \u0627\u0633\u064a\u0648\u064a \u0639\u0631\u0628\u064a \u062e\u0644\u064a\u062c\u064a \u0627\u0641\u0631\u064a\u0642\u064a\u0627 \u0627\u0633\u064a\u0627');
+  // Words that, next to a curated ONE-WORD club name ("Barcelona", "Arsenal"), say it is another club of that name
+  // ("Barcelona SC" of Ecuador, "Arsenal de Sarandi", "Sporting"...). A group's own words never count against it.
+  var NEIGHBOUR = wordSet('sc ec cd ca ssc sporting sportivo deportivo ecuador ecuadorian guayaquil peru peruvian venezuela venezuelan colombia colombian uruguay uruguayan montevideo bolivia chilean ' +
+   'tula sarandi argentina \u0627\u0643\u0648\u0627\u062f\u0648\u0631 \u0627\u0643\u0648\u0627\u062f\u0648\u0631\u064a \u0633\u0628\u0648\u0631\u062a\u0646\u062c \u0633\u0628\u0648\u0631\u062a\u064a\u0646\u063a');
   // A name that is a competition (the qualifier rule applies to it).
   var COMP_WORD = wordSet('league liga serie bundesliga ligue cup championship division \u062f\u0648\u0631\u064a \u0643\u0627\u0633 \u0628\u0637\u0648\u0644\u0647');
 
@@ -150,7 +162,7 @@
     var g = own(BY_NAME, phrase) ? BY_NAME[phrase] : null, ws = words(phrase), weak = '', i;
     if (!g) {
       var flat = phrase.replace(/ /g, '');
-      if (flat.length < 3 || /^[0-9]+$/.test(flat)) weak = 'short';
+      if (flat.length <= 3 || /^[0-9]+$/.test(flat)) weak = 'short';
       else {
         var core = [], all = true;
         for (i = 0; i < ws.length; i++) if (!own(PARTICLE, ws[i])) core.push(ws[i]);
@@ -243,18 +255,44 @@
   }
 
   /* ---------------- matching one programme ---------------- */
-  // Folded title and description, once per programme (kept on it, like sports.js keeps its answer).
+  // Folded title (and, on demand, description) of one programme. Nothing is kept on the programme: the guide holds
+  // thousands of them for as long as the app runs, and the folded text is only needed while one is being matched.
   function folded(p) {
-    var f = p._sg;
-    if (!f) {
-      var t = typeof p.title === 'string' ? p.title : '', d = typeof p.desc === 'string' ? p.desc.slice(0, DESC_MAX) : '';
-      var ct = canon(t), cd = d ? canon(d) : '';
-      f = p._sg = { t: ' ' + ct + ' ', d: cd ? ' ' + cd + ' ' : '', title: ct };
+    var ct = canon(typeof p.title === 'string' ? p.title : '');
+    return { t: ' ' + ct + ' ', title: ct, p: p, d: null };
+  }
+  function descOf(f) {
+    if (f.d === null) {
+      var d = typeof f.p.desc === 'string' ? f.p.desc.slice(0, DESC_MAX) : '', cd = d ? canon(d) : '';
+      f.d = cd ? ' ' + cd + ' ' : '';
     }
-    return f;
+    return f.d;
   }
   function correctionKey(entry, titleCanon) { return U.hash(entry.phrase + '|' + titleCanon); }
   function anyName(hay, g) { for (var i = 0; i < g.canons.length; i++) if (hasPhrase(hay, g.canons[i])) return g.canons[i]; return ''; }
+  /*
+   * A curated ONE-WORD club name ("barcelona", Arabic "milan") next to a word that names another club of that name
+   * ("Barcelona SC", "Barcelona Ecuador", "Inter Milan"). Its own words never count; a competition is not a club.
+   */
+  function clash(f, g, found) {
+    if (!g || g.comp || words(found).length !== 1) return false;
+    var ws = words(f.title), mine = TOKENS_OF[g.id];
+    for (var i = 0; i < ws.length; i++) {
+      if (own(mine, ws[i])) continue;
+      if (own(NEIGHBOUR, ws[i]) || own(g.vetoSet, ws[i])) return true;
+    }
+    return false;
+  }
+  // The first curated spelling of the group found in the title that is not a clash ({name: '', clash: true} when only clashes were found).
+  function aliasIn(f, g) {
+    var out = { name: '', clash: false };
+    for (var i = 0; i < g.canons.length; i++) {
+      if (!hasPhrase(f.t, g.canons[i])) continue;
+      if (clash(f, g, g.canons[i])) { out.clash = true; continue; }
+      out.name = g.canons[i]; return out;
+    }
+    return out;
+  }
   function otherCountry(f, entry) {
     var ws = words(f.title), allowed = entry.group ? TOKENS_OF[entry.group.id] : null, mine = words(entry.phrase), i;
     for (i = 0; i < ws.length; i++) {
@@ -268,20 +306,30 @@
   /*
    * -> null (no match) or {level: 'exact' | 'alias' | 'unknown', why}. why is '' except for unknown: ambiguous / short /
    * generic (the name), desc (named only in the description), sport / nosport (the programme is not shown as the name's
-   * sport), country (the title names another country or confederation).
+   * sport; for a curated CLUB only a programme classified as its sport counts, an unnamed sport on a sports channel does
+   * not), country (the title names another country or confederation). f: the programme's folded text, when the caller
+   * already has it.
    */
-  function matchOne(entry, p, onSportsChannel) {
-    var f = folded(p), g = entry.group, level = '';
-    if (hasPhrase(f.t, entry.phrase)) level = 'exact';
-    else if (g && anyName(f.t, g)) level = 'alias';
+  function matchOne(entry, p, onSportsChannel, f) {
+    f = f || folded(p);
+    var g = entry.group, level = '', clashed = false;
+    if (hasPhrase(f.t, entry.phrase)) {
+      if (clash(f, g, entry.phrase)) clashed = true; else level = 'exact';
+    }
+    if (!level && g) {
+      var a = aliasIn(f, g);
+      if (a.name) level = 'alias'; else if (a.clash) clashed = true;
+    }
     if (!level) {
-      if (f.d && (hasPhrase(f.d, entry.phrase) || (g && anyName(f.d, g)))) return { level: 'unknown', why: entry.weak || 'desc' };
+      if (clashed) return { level: 'unknown', why: 'ambiguous' };
+      var d = descOf(f);
+      if (d && (hasPhrase(d, entry.phrase) || (g && anyName(d, g)))) return { level: 'unknown', why: entry.weak || 'desc' };
       return null;
     }
     if (entry.weak) return { level: 'unknown', why: entry.weak };
     if (g) {
       var s = SP.classify(p, onSportsChannel);
-      if (s !== g.sport && s !== 'other') return { level: 'unknown', why: s ? 'sport' : 'nosport' };
+      if (g.comp ? (s !== g.sport && s !== 'other') : s !== g.sport) return { level: 'unknown', why: s && s !== 'other' ? 'sport' : 'nosport' };
     }
     if (entry.comp && otherCountry(f, entry)) return { level: 'unknown', why: 'country' };
     return { level: level, why: '' };
@@ -301,11 +349,19 @@
    *   o.prefs     {x, c} corrections (read from o.entries when it is the stored object)
    *   o.channels  [{ch, sports}]: ONLY channels the caller says can be played now (visible, entitled, source alive)
    *   o.listOf(ch) -> {key, list}: the guide feed of a channel (channels sharing one feed are read once)
-   *   o.now, o.day (0 today | 1 tomorrow), o.guideEnd (latest programme end in the guide, 0 = no programmes)
+   *   o.now, o.day (0 today | 1 tomorrow)
+   *   (when the guide runs out is the latest programme end over the feeds read, i.e. the channels playable now, not the whole guide)
    *   o.currentChannelId / o.currentSourceId / o.favorite(ch): which duplicate channel is listed first
    *   o.skip(p): true for a programme that must not be listed (adult-named while adult is hidden)
-   * step(n) reads up to n channels (true when done), so the app can slice the work; result() is the day.
+   * step(n) is one slice of work (about n channels, then n feeds' worth of programmes; a long feed is read over
+   * several slices) and returns true when done, so the app can slice the work; result() is the day.
+   *
+   * Bounded: a (name, programme) pair is judged once; a programme row (start + folded title) is one record however
+   * many names, channels or feeds hit it; a name keeps at most NAME_ROWS rows; at most HITS_MAX rows survive (the
+   * earliest; sure and unsure rows have their own share) and the working set never passes HITS_PEAK.
    */
+  var LEVEL_RANK = { exact: 3, confirmed: 3, alias: 2, unknown: 1 };
+  var NAME_ROWS = 400, SURE_KEEP = 1500, MAYBE_KEEP = 500, HITS_MAX = SURE_KEEP + MAYBE_KEEP, HITS_PEAK = 2 * HITS_MAX, HIDDEN_MAX = HITS_MAX, WORK_UNIT = 48;
   function Builder(o) {
     o = o || {};
     this.o = o;
@@ -320,45 +376,93 @@
     var ks = function (a) { var m = Object.create(null); for (var i = 0; isArr(a) && i < a.length; i++) if (hex8(a[i])) m[a[i]] = 1; return m; };
     this.x = ks(src ? src.x : o.prefs && o.prefs.x); this.c = ks(src ? src.c : o.prefs && o.prefs.c);
     this.channels = isArr(o.channels) ? o.channels : [];
-    this.i = 0; this.j = 0; this.feeds = Object.create(null); this.order = []; this.hits = [];
+    this.i = 0; this.j = 0; this.pj = 0; this.work = 0; this.feeds = Object.create(null); this.order = [];
+    this.byRow = Object.create(null); this.list = []; this.pairs = Object.create(null); this.hiddenRows = Object.create(null); this.hiddenN = 0;
+    this.np = []; this.full = []; this.end = 0; this.capped = false;
   }
+  // Rows kept so far (never more than HITS_PEAK; HITS_MAX once result() has run).
+  Builder.prototype.size = function () { return this.list.length; };
+  function rowOrder(a, b) { return a.start - b.start || cmp(a.dk, b.dk); }
+  // Keeps the earliest SURE_KEEP sure rows and MAYBE_KEEP unsure rows.
+  Builder.prototype.compact = function () {
+    var sure = [], maybe = [], i, r;
+    for (i = 0; i < this.list.length; i++) (this.list[i].level === 'unknown' ? maybe : sure).push(this.list[i]);
+    sure.sort(rowOrder); maybe.sort(rowOrder);
+    for (i = SURE_KEEP; i < sure.length; i++) { delete this.byRow[sure[i].dk]; this.capped = true; }
+    for (i = MAYBE_KEEP; i < maybe.length; i++) { delete this.byRow[maybe[i].dk]; this.capped = true; }
+    this.list = sure.slice(0, SURE_KEEP).concat(maybe.slice(0, MAYBE_KEEP));
+  };
+  // Reads one feed from this.pj with this.work units left; true when the feed is finished (false: out of work, resume later).
   Builder.prototype.scan = function (feed) {
-    var list = feed.list, from = this.from, to = this.bounds.end, day = this.day, skip = this.o.skip, names = this.names;
-    for (var j = 0; j < list.length; j++) {
+    var list = feed.list, from = this.from, to = this.bounds.end, day = this.day, skip = this.o.skip, names = this.names, nn = names.length, j = this.pj;
+    for (; j < list.length; j++) {
+      if (this.work <= 0) { this.pj = j; return false; }
+      this.work--;
       var p = list[j];
       if (!p || !fin(p.start) || !fin(p.stop) || p.stop <= p.start) continue;
+      if (p.stop > this.end) this.end = p.stop;
       // Today: anything on now or still to come before midnight. Tomorrow: what STARTS tomorrow.
       if (day === 0 ? (p.stop <= from || p.start >= to) : (p.start < from || p.start >= to)) continue;
       if (typeof p.title !== 'string' || !p.title) continue;
       if (skip && skip(p)) continue;
-      var f = null;
-      for (var k = 0; k < names.length; k++) {
-        var m = matchOne(names[k], p, feed.sports);
+      this.work--;
+      var f = null, dk = '';
+      for (var k = 0; k < nn; k++) {
+        if (this.full[k]) continue;
+        if (!f) { f = folded(p); dk = p.start + '|' + f.title; }
+        var m = matchOne(names[k], p, feed.sports, f);
         if (!m) continue;
-        if (!f) f = folded(p);
-        var key = correctionKey(names[k], f.title);
-        if (this.x[key]) { feed.hidden++; continue; }
+        // A (name, programme) pair is judged once: its correction key, and whether the viewer hid it.
+        var pk = k + '|' + dk, key = this.pairs[pk];
+        if (key === undefined) {
+          if ((this.np[k] || 0) >= NAME_ROWS) { this.full[k] = 1; this.capped = true; continue; }
+          this.np[k] = (this.np[k] || 0) + 1;
+          key = this.pairs[pk] = this.x[correctionKey(names[k], f.title)] ? '' : correctionKey(names[k], f.title);
+          if (!key && !this.hiddenRows[dk] && this.hiddenN < HIDDEN_MAX) { this.hiddenRows[dk] = 1; this.hiddenN++; }
+        }
+        if (!key) continue;
         if (m.level === 'unknown' && this.c[key]) m = { level: 'confirmed', why: '' };
-        this.hits.push({ feed: feed, p: p, entry: names[k], m: m, key: key, tkey: f.title });
+        this.addHit(feed, p, f, k, key, m, dk);
       }
     }
+    this.pj = 0;
+    return true;
+  };
+  Builder.prototype.addHit = function (feed, p, f, k, key, m, dk) {
+    var r = this.byRow[dk], bit = 1 << k, created = false, q;
+    if (!r) {
+      r = this.byRow[dk] = { dk: dk, start: p.start, stop: p.stop, p: p, tkey: f.title, chans: [], fk: Object.create(null), by: [], keys: [], mask: 0, level: '', why: '' };
+      this.list.push(r); created = true;
+    }
+    if (p.stop > r.stop) r.stop = p.stop;
+    if (!r.fk[feed.key]) { r.fk[feed.key] = 1; for (q = 0; q < feed.chans.length; q++) r.chans.push(feed.chans[q]); }
+    if (!(r.mask & bit)) {
+      r.mask |= bit;
+      if (r.by.length < 3) r.by.push(this.names[k].n);
+      r.keys.push(key);
+    }
+    if ((LEVEL_RANK[m.level] || 0) > (LEVEL_RANK[r.level] || 0)) { r.level = m.level; r.why = m.why; }
+    if (created && this.list.length > HITS_PEAK) this.compact();
   };
   // Phase 1 groups channels by guide feed (the feed's sports flag is true when ANY of its channels is in a sports category),
-  // phase 2 reads each feed once. n counts channels, then feeds.
+  // phase 2 reads each feed once. Nothing is read when no name is followed, the clock is unset or there is no guide.
   Builder.prototype.step = function (n) {
     var budget = n || 1e9, chans = this.channels;
+    if (!this.names.length || !this.ok || this.o.guideEmpty) { this.i = chans.length; this.j = this.order.length; return true; }
     while (budget > 0 && this.i < chans.length) {
       var c = chans[this.i++], g = c && c.ch ? this.o.listOf(c.ch) : null;
       budget--;
       if (!g || !g.key) continue;
       var feed = this.feeds[g.key];
-      if (!feed) { feed = this.feeds[g.key] = { key: g.key, list: isArr(g.list) ? g.list : [], chans: [], sports: false, hidden: 0 }; this.order.push(feed); }
+      if (!feed) { feed = this.feeds[g.key] = { key: g.key, list: isArr(g.list) ? g.list : [], chans: [], sports: false }; this.order.push(feed); }
       if (c.sports) feed.sports = true;
       if (feed.chans.indexOf(c.ch) < 0) feed.chans.push(c.ch);
     }
     if (this.i < chans.length) return false;
-    var scanning = this.names.length && this.ok;
-    while (budget > 0 && this.j < this.order.length) { if (scanning) this.scan(this.order[this.j]); this.j++; budget--; }
+    this.work = budget * WORK_UNIT;
+    while (this.work > 0 && this.j < this.order.length) {
+      if (this.scan(this.order[this.j])) { this.j++; this.work--; }
+    }
     return this.j >= this.order.length;
   };
   // Duplicate channels, most useful first: the channel playing, the source in use, a favorite, a numbered one, then by id.
@@ -371,32 +475,26 @@
       return score(b) - score(a) || ((a.num > 0 ? a.num : 1e9) - (b.num > 0 ? b.num : 1e9)) || cmp(String(a.id), String(b.id));
     });
   };
-  var LEVEL_RANK = { exact: 3, confirmed: 3, alias: 2, unknown: 1 };
   Builder.prototype.result = function () {
-    var b = this.bounds, now = this.now, end = this.o.guideEnd, out = { day: this.day, dayStart: b.start, dayEnd: b.end, from: this.from, now: now, names: this.names.length,
-      rows: [], maybe: [], hidden: 0, state: 'ok', guideEnd: fin(end) ? end : 0, partial: false };
+    var b = this.bounds, now = this.now, end = this.end, out = { day: this.day, dayStart: b.start, dayEnd: b.end, from: this.from, now: now, names: this.names.length,
+      rows: [], maybe: [], hidden: 0, state: 'ok', guideEnd: end, partial: false, capped: false };
     var i;
-    for (i = 0; i < this.order.length; i++) out.hidden += this.order[i].hidden;
-    if (!this.names.length) { out.state = 'noprefs'; return out; }
-    if (!this.ok) { out.state = 'noclock'; return out; }
-    if (this.o.guideEmpty) { out.state = 'noguide'; return out; }
-    if (!this.channels.length) { out.state = 'nochannels'; return out; }
+    if (!this.names.length) { out.state = 'noprefs'; out.guideEnd = 0; return out; }
+    if (!this.ok) { out.state = 'noclock'; out.guideEnd = 0; return out; }
+    if (this.o.guideEmpty) { out.state = 'noguide'; out.guideEnd = 0; return out; }
+    if (!this.channels.length) { out.state = 'nochannels'; out.guideEnd = 0; return out; }
     if (out.guideEnd <= this.from) { out.state = 'stale'; return out; }
     out.partial = out.guideEnd < b.end;
-    // One row per programme start and title, however many channels, feeds or sources carry it.
-    var byRow = Object.create(null), rows = [];
-    for (i = 0; i < this.hits.length; i++) {
-      var h = this.hits[i], dk = h.p.start + '|' + h.tkey, r = byRow[dk];
-      if (!r) {
-        r = byRow[dk] = { dk: dk, id: U.hash(dk), title: sane(h.p.title, 120), start: h.p.start, stop: h.p.stop, desc: typeof h.p.desc === 'string' ? sane(h.p.desc, 300) : '',
-          prog: h.p, chans: [], by: [], keys: [], level: '', why: '', tkey: h.tkey };
-        rows.push(r);
-      }
-      if (h.p.stop > r.stop) r.stop = h.p.stop;
-      for (var q = 0; q < h.feed.chans.length; q++) if (r.chans.indexOf(h.feed.chans[q]) < 0) r.chans.push(h.feed.chans[q]);
-      if (r.by.indexOf(h.entry.n) < 0 && r.by.length < 3) r.by.push(h.entry.n);
-      if (r.keys.indexOf(h.key) < 0) r.keys.push(h.key);
-      if ((LEVEL_RANK[h.m.level] || 0) > (LEVEL_RANK[r.level] || 0)) { r.level = h.m.level; r.why = h.m.why; }
+    if (this.list.length > HITS_MAX) this.compact();
+    out.capped = this.capped;
+    // Hidden by the viewer: programme rows (not name / feed hits) that no other name brings back.
+    for (var hk in this.hiddenRows) if (!this.byRow[hk]) out.hidden++;
+    // One row per programme start and title, however many names, channels, feeds or sources carry it (done while scanning).
+    var rows = [];
+    for (i = 0; i < this.list.length; i++) {
+      var h = this.list[i];
+      rows.push({ dk: h.dk, id: U.hash(h.dk), title: sane(h.p.title, 120), start: h.start, stop: h.stop, desc: typeof h.p.desc === 'string' ? sane(h.p.desc, 300) : '',
+        prog: h.p, chans: h.chans.slice(), by: h.by, keys: h.keys, level: h.level, why: h.why, tkey: h.tkey });
     }
     rows.sort(function (a, b2) { return a.start - b2.start || cmp(a.tkey, b2.tkey) || cmp(a.id, b2.id); });
     var nextSet = false;
@@ -444,7 +542,7 @@
   }
 
   var api = {
-    MAX_ENTRIES: MAX_ENTRIES, NAME_MAX: NAME_MAX, X_MAX: X_MAX, C_MAX: C_MAX, ROWS_MAX: ROWS_MAX, MAYBE_MAX: MAYBE_MAX, CH_MAX: CH_MAX, MIN_CLOCK: MIN_CLOCK,
+    MAX_ENTRIES: MAX_ENTRIES, NAME_MAX: NAME_MAX, X_MAX: X_MAX, C_MAX: C_MAX, ROWS_MAX: ROWS_MAX, MAYBE_MAX: MAYBE_MAX, CH_MAX: CH_MAX, MIN_CLOCK: MIN_CLOCK, NAME_ROWS: NAME_ROWS, HITS_MAX: HITS_MAX, HITS_PEAK: HITS_PEAK, WORK_UNIT: WORK_UNIT,
     canon: canon, classify: classify, empty: empty, clean: clean, count: count, add: add, remove: remove, dismiss: dismiss, confirm: confirm,
     resetCorrections: resetCorrections, reset: reset, entries: entries, matchOne: matchOne, correctionKey: correctionKey,
     dayBounds: dayBounds, clockOk: clockOk, Builder: Builder, build: build, remindersOf: remindersOf, planRemind: planRemind, isAdultName: function (s) { return ADULT.test(String(s || '')); }

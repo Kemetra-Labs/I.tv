@@ -37,8 +37,8 @@ function prog(title, from, to, extra) { var p = { title: title, start: NOW + fro
 
 /*
  * o.channels: [{id, feed, num, sourceId, title, hidden, adult, unavailable, noUrl, sports}]
- * o.feeds: {feedKey: [programmes]}; o.names: names to follow; o.guideEnd; o.noGuide; o.kids; o.sources: source ids that exist;
- * o.ended: source ids whose account is reported ended; o.tick: ms the fake clock advances per Date.now() call.
+ * o.feeds: {feedKey: [programmes]}; o.names: names to follow; o.guideEnd (where the feeds' data ends); o.noGuide; o.kids; o.sources: source ids that exist;
+ * o.ended: source ids whose account is reported ended; o.statuses: {source id: 'expired' | 'banned' | 'disabled' | 'active' | 'trial'} (xtream accounts with that reported status); o.tick: ms the fake clock advances per Date.now() call.
  */
 function harness(o) {
   o = o || {};
@@ -55,16 +55,22 @@ function harness(o) {
   sb.ITV.subscription = require('../js/core/subscription.js'); sb.ITV.keyhelp = require('../js/core/keyhelp.js'); sb.ITV.library = L; sb.ITV.screens = {};
   load(['js/core/imgqueue.js', 'js/core/posterhalo.js', 'js/core/rhythm.js', 'js/ui/dom.js', 'js/ui/components.js'], sb);
   load(['js/ui/screen-sportsguide.js'], sb);
-  var feeds = o.feeds || {}, chans = (o.channels || []).map(function (c) {
+  // The guide ends where its programmes end: o.guideEnd (default: in three days) clips the feeds and an "End marker" programme stands for the end.
+  var endAt = o.guideEnd == null ? NOW + 72 * H : o.guideEnd, feeds = {};
+  Object.keys(o.feeds || {}).forEach(function (k) {
+    var l = o.feeds[k];
+    feeds[k] = Array.isArray(l) ? l.filter(function (p) { return !p || typeof p.stop !== 'number' || p.stop <= endAt; }).concat([{ title: 'End marker', start: endAt - 1, stop: endAt, category: '', desc: '' }]) : l;
+  });
+  var chans = (o.channels || []).map(function (c) {
     var x = { id: c.id, kind: 'live', title: c.title || c.id, group: c.adult ? 'Adult XXX' : 'Sports', num: c.num || 0, sourceId: c.sourceId || 's1', url: c.noUrl ? '' : 'http://x/' + c.id, unavailable: !!c.unavailable,
       topics: c.sports ? ['sports'] : [], _feed: c.feed };
     x._hidden = !!c.hidden || !!c.adult; return x;
   });
   var byId = {}; chans.forEach(function (c) { byId[c.id] = c; });
-  var sourceIds = o.sources || ['s1', 's2', 's3'], ended = o.ended || [];
+  var sourceIds = o.sources || ['s1', 's2', 's3'], statuses = o.statuses || {}, ended = (o.ended || []).concat(Object.keys(statuses));
   var kids = !!o.kids, guide = o.noGuide ? null : {
     programmes: feeds, resolve: function (ch) { return ch._feed || ''; }, isEmpty: function () { return o.emptyGuide === true || !Object.keys(feeds).length; },
-    endsAt: function () { return o.guideEnd == null ? NOW + 72 * H : o.guideEnd; } };
+    endsAt: function () { throw new Error('the screen must not use the global guide end'); } };
   var engine = { item: o.playing || null, state: o.playing ? 'playing' : 'idle', load: function () { engineCalls.push('load'); }, preview: function () { engineCalls.push('preview'); } };
   var app = {
     lib: lib, guide: guide, engine: engine, catalog: { get: function (id) { return byId[id] || null; } },
@@ -72,10 +78,10 @@ function harness(o) {
     hidden: function () { return {}; }, isBlocked: function (c) { return !!c._hidden || (kids && c.group !== 'Sports'); },
     visibleLive: function () { return chans.filter(function (c) { return !app.isBlocked(c) && !(kids && c.group !== 'Sports'); }); },
     sourceOf: function (c) { return sourceIds.indexOf(c.sourceId) >= 0 ? { id: c.sourceId, type: ended.indexOf(c.sourceId) >= 0 ? 'xtream' : 'm3u' } : null; },
-    subState: function () { var s = {}; ended.forEach(function (id) { s[id] = { at: clock.now, st: 'expired', h: 0, ex: 0 }; }); return { v: 1, s: s }; },
+    subState: function () { var s = {}; ended.forEach(function (id) { s[id] = { at: clock.now, st: statuses[id] || 'expired', h: 0, ex: 0 }; }); return { v: 1, s: s }; },
     play: function (ch, opts) { played.push({ id: ch.id, opts: opts }); }
   };
-  sb.ITV.subscription = { describe: function (src, rec) { return { check: { kind: 'done', stale: false }, clock: 'ok', status: { kind: rec && rec.st === 'expired' ? 'expired' : 'ok' }, expiry: { kind: 'none' } }; } };
+  sb.ITV.subscription = { describe: function (src, rec) { return { check: { kind: 'done', stale: false }, clock: 'ok', status: { kind: rec && rec.st !== 'active' ? rec.st : 'ok' }, expiry: { kind: 'none' } }; } };
   load(['js/ui/screen-sportsguide.js'], sb); // re-run so the screen sees the stub (describe is looked up at call time)
   (o.names || []).forEach(function (n) { lib.sgAdd(n); });
   if (o.private) lib.setPrivate(true);
@@ -223,6 +229,12 @@ test('only channels this profile can play now: revoked or removed source, hidden
   assert.deepStrictEqual(titles({ feeds: feeds, channels: [ch({ noUrl: true })] }), []);
   assert.deepStrictEqual(titles({ feeds: feeds, channels: [ch({ sourceId: 's2' })], ended: ['s2'] }), [], 'the provider reported the account ended');
   assert.deepStrictEqual(titles({ feeds: feeds, channels: [ch({ sourceId: 's2' })], ended: ['s1'] }), ['Arsenal Live A'], 'another source ending changes nothing');
+  assert.deepStrictEqual(titles({ feeds: feeds, channels: [ch({ sourceId: 's2' })], statuses: { s2: 'banned' } }), [], 'a banned account is not playable');
+  assert.deepStrictEqual(titles({ feeds: feeds, channels: [ch({ sourceId: 's2' })], statuses: { s2: 'disabled' } }), [], 'a disabled account is not playable');
+  assert.deepStrictEqual(titles({ feeds: feeds, channels: [ch({ sourceId: 's2' })], statuses: { s2: 'active' } }), ['Arsenal Live A'], 'an active account is');
+  assert.deepStrictEqual(titles({ feeds: feeds, channels: [ch({ sourceId: 's2' })], statuses: { s2: 'trial' } }), ['Arsenal Live A'], 'a trial account is');
+  var boom = mk({ feeds: feeds, channels: [ch({ sourceId: 's2' })], statuses: { s2: 'banned' } }); boom.app.subState = function () { throw new Error('store unreadable'); };
+  assert.deepStrictEqual(boom.enter().filter(function (r) { return r.row; }).map(function (r) { return r.label; }), ['Arsenal Live A'], 'an unreadable subscription store never hides channels (fail open)');
   assert.deepStrictEqual(titles({ feeds: feeds, channels: [ch(), ch({ id: 'x2', feed: 'fb', hidden: true })] }), ['Arsenal Live A'], 'the programme of a hidden channel is not read');
   // A Kids profile: channels outside the Kids categories are gone from visibleLive.
   var kidsCh = [ch(), ch({ id: 'x2', feed: 'fb' })]; // same group "Sports" here: the stub's Kids filter keeps "Sports"
@@ -363,6 +375,18 @@ test('a big guide is read in slices: a "looking" row first, the result after, a 
   // Two quick changes: only the last answer counts.
   h.clock.tick = 5; h.enter(true); h.key('OK'); h.key('OK'); guard = 0; while (h.timers.length && guard++ < 800) h.timers.shift()();
   assert.strictEqual(h.rows()[0].value, 'Today'); assert.ok(h.rows().every(function (r) { return r.id !== 'busy'; }));
+});
+
+test('the guide end shown is the end of the channels this profile can play, not the whole guide (and the screen never asks the guide for its global end)', function () {
+  I.setLang('en');
+  var feeds = { fa: [prog('Arsenal v Chelsea', 1, 2)], fb: [prog('Arsenal v Spurs', 1, 2)] };
+  var h = mk({ feeds: feeds, guideEnd: NOW + 2 * H, channels: [{ id: 'a1', feed: 'fa', sports: true }, { id: 'h1', feed: 'fb', hidden: true }] });
+  h.app.guide.programmes.fb.push({ title: 'Far away', start: NOW + 50 * H, stop: NOW + 51 * H, category: '', desc: '' }); // only a hidden channel has data for days
+  var txt = h.enter().map(function (r) { return r.label; }).join('\n');
+  assert.ok(/Guide data ends \u202A22:00\u202C\. Later programmes are not in the guide yet\./.test(txt), txt);
+  var both = mk({ feeds: feeds, guideEnd: NOW + 2 * H, channels: [{ id: 'a1', feed: 'fa', sports: true }, { id: 'b1', feed: 'fb', sports: true }] });
+  both.app.guide.programmes.fb.push({ title: 'Far away', start: NOW + 50 * H, stop: NOW + 51 * H, category: '', desc: '' });
+  assert.ok(!/Guide data ends/.test(both.enter().map(function (r) { return r.label; }).join('\n')), 'a playable channel with data for days: not partial');
 });
 
 test('Arabic: every string is Arabic, the screen is the same in structure, counted nouns agree with the number, no raw key shows', function () {
