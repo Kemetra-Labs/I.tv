@@ -55,4 +55,4 @@ const lang = process.argv[2] === 'ar' ? 'ar' : 'en';
   console.log(JSON.stringify({ lang, r, errors, ids }, null, 1));
   await b.close();
   process.exit(fail.length || errors.length ? 1 : 0);
-})();
+})().catch(e => { console.error(e); process.exit(1); });
