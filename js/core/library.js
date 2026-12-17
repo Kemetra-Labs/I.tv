@@ -353,7 +353,10 @@
   Library.prototype.history = function () { return this.data.history.slice(); };
   Library.prototype.clearHistory = function () {
     this.data.history = []; this.data.recentLive = []; this.data.chstats = CS.empty();
-    this.touch('history', true); this.touch('recentLive', true); this.touch('chstats', true);
+    // The identity sidecar keeps normalized title text of what was saved or watched: it goes with the history and is
+    // recorded again, for what is still saved, at the next whole refresh (js/core/identity.js).
+    this.data.ident = {};
+    this.touch('history', true); this.touch('recentLive', true); this.touch('chstats', true); this.touch('ident', true);
   };
 
   /* ---------- round 9: channel watch time, private session, recommendation reset ---------- */

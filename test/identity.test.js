@@ -236,27 +236,37 @@ test('profiles never mix: reconciling one profile leaves another profile\'s data
   assert.ok(LIB.PROFILE_KEYS.indexOf('ident') >= 0, 'removed with its profile');
 });
 
-test('live channels: a renamed channel with the same tvg-id and quality follows; HD and SD copies stay ambiguous', function () {
+test('live channels: same tvg-id, quality AND normalized name follow; a renamed channel, HD vs SD copies and a reused tvg-id stay', function () {
   var l = lib(), ch = live('sA', 10, 'BBC One HD', 'bbc1.uk');
   l.noteIdentity(ch); l.data.favorites[ch.id] = 77; l.data.chnum[ch.id] = 3; l.data.recentLive = [ch.id];
-  var r = l.reconcileIdentity(new CAT.Catalog([live('sA', 11, 'BBC 1 HD', 'bbc1.uk')]), opts());
+  var r = l.reconcileIdentity(new CAT.Catalog([live('sA', 11, '|UK| bbc one HD', 'bbc1.uk')]), opts());
   assert.strictEqual(r.stats.moved, 1);
   assert.strictEqual(l.data.favorites['sA:l:11'], 77); assert.strictEqual(l.data.chnum['sA:l:11'], 3); assert.deepStrictEqual(l.data.recentLive, ['sA:l:11']);
-  // Two same-quality channels share the tvg-id: unresolved.
+  // Same tvg-id and quality but another channel name (a mistyped or reused tvg-id): never moves.
+  var l1 = lib(); l1.noteIdentity(ch); l1.data.favorites[ch.id] = 77;
+  var r1 = l1.reconcileIdentity(new CAT.Catalog([live('sA', 12, 'CNN HD', 'bbc1.uk')]), opts());
+  assert.strictEqual(r1.stats.moved, 0); assert.strictEqual(r1.stats.nomatch, 1); assert.strictEqual(l1.data.favorites[ch.id], 77);
+  // A renamed channel (BBC One -> BBC 1) is not provable any more: stays.
+  var l1b = lib(); l1b.noteIdentity(ch); l1b.data.favorites[ch.id] = 77;
+  assert.strictEqual(l1b.reconcileIdentity(new CAT.Catalog([live('sA', 13, 'BBC 1 HD', 'bbc1.uk')]), opts()).stats.moved, 0);
+  // A record made before names were kept (no name key): never moves a live channel.
+  var l1c = lib(); l1c.data.favorites[ch.id] = 77; l1c.data.ident[ch.id] = { k: 'l', s: 'sA', t: 1, e: 'bbc1.uk', q: 3 };
+  assert.strictEqual(l1c.reconcileIdentity(new CAT.Catalog([live('sA', 14, 'BBC One HD', 'bbc1.uk')]), opts()).stats.moved, 0);
+  // Two same-quality channels share the tvg-id and the name: unresolved.
   var l2 = lib(); l2.noteIdentity(ch); l2.data.favorites[ch.id] = 77;
   var r2 = l2.reconcileIdentity(new CAT.Catalog([live('sA', 21, 'BBC One HD', 'bbc1.uk'), live('sA', 22, 'BBC One HD', 'bbc1.uk')]), opts());
   assert.strictEqual(r2.stats.ambiguous, 1);
   // Only an SD copy is listed: a vanished HD channel does not move to it.
   var l3 = lib(); l3.noteIdentity(ch); l3.data.favorites[ch.id] = 77;
   assert.strictEqual(l3.reconcileIdentity(new CAT.Catalog([live('sA', 31, 'BBC One SD', 'bbc1.uk')]), opts()).stats.moved, 0);
-  // M3U: a rename changes the id (tvg-id and name are hashed together), the tvg-id still verifies.
+  // M3U: a rename changes the id (tvg-id and name are hashed together) and the name no longer matches: stays.
   var src = { id: 'sM' };
   var o = CAT.fromM3u(src, [{ name: 'Chan One', tvgId: 'one.x', group: 'G', url: 'http://x/1', kind: 'live' }])[0];
   var n = CAT.fromM3u(src, [{ name: 'Chan 1', tvgId: 'one.x', group: 'G', url: 'http://x/1', kind: 'live' }])[0];
   assert.notStrictEqual(o.id, n.id);
   var l4 = lib(); l4.noteIdentity(o); l4.data.favorites[o.id] = 5;
-  assert.strictEqual(l4.reconcileIdentity(new CAT.Catalog([n]), opts()).stats.moved, 1);
-  assert.strictEqual(l4.data.favorites[n.id], 5);
+  assert.strictEqual(l4.reconcileIdentity(new CAT.Catalog([n]), opts()).stats.moved, 0);
+  assert.strictEqual(l4.data.favorites[o.id], 5);
 });
 
 test('episodes: renumbered ids follow by season and episode number, only when unique and the target is free', function () {
@@ -470,4 +480,219 @@ test('a whole refresh with 100000 titles and 1500 saved entries: the repair pass
   assert.strictEqual(r2.stats.moved, 200);
   console.log('identity reconcile 100k: backfill ' + first + ' ms, no-op ' + second + ' ms, 200 moves ' + third + ' ms');
   assert.ok(first < 3000 && second < 3000 && third < 3000);
+});
+
+/* ---- review fixes: refuse first (when unsure, nothing moves) ---- */
+
+test('TMDB id corrected by the provider on the same title: the record is refreshed, nothing moves, no stuck orphan', function () {
+  var l = lib(), a = movie('sA', 1, 'Inception (2010)', { tmdb: '27205' });
+  saveFilm(l, a, 5000);
+  var fixed = movie('sA', 1, 'Inception (2010)', { tmdb: '99999' });
+  var r = l.reconcileIdentity(new CAT.Catalog([fixed, movie('sA', 2, 'Inception (2010)', { tmdb: '27205' })]), opts());
+  assert.strictEqual(r.stats.orphans, 0); assert.strictEqual(r.stats.moved, 0);
+  assert.strictEqual(l.data.favorites['sA:m:1'], 5000); assert.ok(!l.data.favorites['sA:m:2']);
+  assert.strictEqual(l.data.ident['sA:m:1'].m, '99999', 'the record follows the corrected id');
+  // Saved only in a collection (not backfilled): plan() itself does not call it a reuse.
+  var l2 = lib(); l2.noteIdentity(a); l2.data.collections = [{ id: 'c', name: 'W', ids: [a.id], ts: 1 }];
+  var r2 = l2.reconcileIdentity(new CAT.Catalog([fixed, movie('sA', 2, 'Inception (2010)', { tmdb: '27205' })]), opts());
+  assert.strictEqual(r2.stats.orphans, 0); assert.strictEqual(r2.stats.moved, 0);
+  assert.deepStrictEqual(l2.data.collections[0].ids, [a.id]);
+  // A different title at that id is still a reuse (the record is not overwritten by the new title).
+  assert.strictEqual(ID.note({ 'sA:m:1': ID.fingerprint(a, 1) }, movie('sA', 1, 'Heat (1995)', { tmdb: '949' }), 2, true), false);
+});
+
+test('id reuse: state saved for the new occupant after the record was last seen never moves onto the old title', function () {
+  var l = lib(), a = movie('sA', 1, 'Inception (2010)', { tmdb: '27205' });
+  saveFilm(l, a, 5000);
+  var rec = l.data.ident['sA:m:1']; assert.ok(rec.u > 0, 'the record carries its last-seen time');
+  // The viewer saved the NEW occupant of the id (newer than the last time the old title was seen there).
+  l.data.watched['sA:m:1'] = rec.u + 60000;
+  var cat = new CAT.Catalog([movie('sA', 1, 'Heat (1995)', { tmdb: '949' }), movie('sA', 2, 'Inception (2010)', { tmdb: '27205' })]);
+  var before = snapshot(l);
+  var r = l.reconcileIdentity(cat, opts());
+  assert.strictEqual(r.stats.reused, 1); assert.strictEqual(r.stats.moved, 0);
+  assert.strictEqual(snapshot(l), before, 'nothing changed');
+  // Only untimed state (a channel-number-like entry) after a reuse: unsure, stays.
+  var l2 = lib(); l2.noteIdentity(a); l2.data.collections = []; l2.data.chnum[a.id] = 4;
+  assert.strictEqual(l2.reconcileIdentity(cat, opts()).stats.moved, 0);
+  // Every saved entry older than the last-seen time: moves (as before).
+  var l3 = lib(); saveFilm(l3, a, 5000);
+  assert.strictEqual(l3.reconcileIdentity(cat, opts()).stats.moved, 1);
+  // A seen-again refresh moves the last-seen time forward (written at most twice a day).
+  var l4 = lib(); l4.noteIdentity(a); l4.data.favorites[a.id] = 1;
+  var u0 = l4.data.ident[a.id].u;
+  l4.reconcileIdentity(new CAT.Catalog([a]), opts(), u0 + 1000); // within a step: unchanged
+  l4.data.ident[a.id].t = 1;
+  ID.reconcile(l4.data, new CAT.Catalog([a]), opts(), u0 + 13 * 3600 * 1000);
+  assert.strictEqual(l4.data.ident[a.id].u, u0 + 13 * 3600 * 1000);
+});
+
+test('a move never overwrites a resume point, a watched mark or an own channel number of the target; favorites are unioned', function () {
+  function setup() { var l = lib(); saveFilm(l, movie('sA', 1, 'Inception (2010)', { tmdb: '27205' }), 5000); return l; }
+  var cat = new CAT.Catalog([movie('sA', 900, 'Inception (2010)', { tmdb: '27205' })]);
+  var l = setup(); l.data.progress['sA:m:900'] = { pos: 100, dur: 7200, ts: 10, kind: 'movie', seriesId: '', title: 'x', logo: '', season: 0, episode: 0 };
+  var r = l.reconcileIdentity(cat, opts());
+  assert.strictEqual(r.stats.moved, 0); assert.strictEqual(r.stats.occupied, 1);
+  assert.strictEqual(l.data.progress['sA:m:1'].pos, 600); assert.strictEqual(l.data.progress['sA:m:900'].pos, 100);
+  var l2 = setup(); l2.data.watched['sA:m:900'] = 7;
+  assert.strictEqual(l2.reconcileIdentity(cat, opts()).stats.moved, 0); assert.ok(l2.data.favorites['sA:m:1']);
+  // A live channel with a number of its own at the target.
+  var ch = live('sA', 10, 'BBC One HD', 'bbc1.uk'), l3 = lib();
+  l3.noteIdentity(ch); l3.data.favorites[ch.id] = 77; l3.data.chnum[ch.id] = 3;
+  var tgt = live('sA', 11, 'BBC One HD', 'bbc1.uk'); l3.data.chnum[tgt.id] = 9;
+  assert.strictEqual(l3.reconcileIdentity(new CAT.Catalog([tgt]), opts()).stats.moved, 0);
+  assert.strictEqual(l3.data.chnum[ch.id], 3); assert.strictEqual(l3.data.chnum[tgt.id], 9);
+  // The target already a favorite: the entry moves and the newer time stays.
+  var l4 = setup(); l4.data.favorites['sA:m:900'] = 9000;
+  assert.strictEqual(l4.reconcileIdentity(cat, opts()).stats.moved, 1);
+  assert.strictEqual(l4.data.favorites['sA:m:900'], 9000); assert.ok(!l4.data.favorites['sA:m:1']);
+});
+
+test('two orphans that map to one target: neither moves (movies and episodes); a target that is itself an orphan is not used', function () {
+  var l = lib(), a = movie('sA', 1, 'Inception (2010)', { tmdb: '27205' }), b = movie('sA', 2, 'Inception (2010)', { tmdb: '27205' });
+  saveFilm(l, a, 5000); saveFilm(l, b, 6000);
+  var r = l.reconcileIdentity(new CAT.Catalog([movie('sA', 9, 'Inception (2010)', { tmdb: '27205' })]), opts());
+  assert.strictEqual(r.stats.moved, 0); assert.strictEqual(r.stats.ambiguous, 2);
+  assert.ok(l.data.favorites['sA:m:1'] && l.data.favorites['sA:m:2'] && !l.data.favorites['sA:m:9']);
+  // Episodes: two saved episode ids (e.g. two versions) with the same season / episode go to one new id: neither.
+  var sr = series('sA', 4, 'Show (2020)', { tmdb: '77' }), l2 = lib();
+  l2.data.progress['sA:e:100'] = { pos: 300, dur: 2400, ts: 50, kind: 'episode', seriesId: sr.id, title: 'E', logo: '', season: 1, episode: 2 };
+  l2.data.progress['sA:e:101'] = { pos: 200, dur: 2400, ts: 40, kind: 'episode', seriesId: sr.id, title: 'E', logo: '', season: 1, episode: 2 };
+  var re = l2.relinkEpisodes(sr, [ep('sA', 500, sr.id, 1, 2)]);
+  assert.strictEqual(re.stats.moved, 0); assert.strictEqual(re.stats.ambiguous, 2);
+  assert.ok(l2.data.progress['sA:e:100'] && l2.data.progress['sA:e:101'] && !l2.data.progress['sA:e:500']);
+  // An orphan whose target is another orphan (a reused id that is itself leaving) is not used as a target.
+  var l3 = lib(), x = movie('sA', 1, 'Inception (2010)', { tmdb: '27205' }), y = movie('sA', 5, 'Heat (1995)', { tmdb: '949' });
+  saveFilm(l3, x, 5000); saveFilm(l3, y, 5000);
+  var cat3 = new CAT.Catalog([movie('sA', 1, 'Heat (1995)', { tmdb: '949' }), movie('sA', 2, 'Inception (2010)', { tmdb: '27205' })]);
+  var r3 = l3.reconcileIdentity(cat3, opts());
+  assert.strictEqual(r3.stats.moved, 1); assert.strictEqual(r3.stats.occupied, 1, JSON.stringify(r3.stats));
+  assert.strictEqual(l3.data.favorites['sA:m:5'], 5000, 'the one whose target is leaving stays where it was');
+  assert.ok(l3.data.favorites['sA:m:2'] === 5000, 'the film that has a unique home moves');
+});
+
+test('apply is safe for odd ids and atomic: a failure while computing leaves the data untouched', function () {
+  var l = lib();
+  l.data.favorites['sA:m:1'] = 10; l.data.favorites.constructor = 11;
+  l.data.history = [{ id: 'constructor', kind: 'movie', ts: 5, group: '', seriesId: '' }, { id: 'sA:m:1', kind: 'movie', ts: 6, group: '', seriesId: '' }, null, { id: 'toString', ts: 1 }];
+  l.data.recentLive = ['constructor', 'sA:m:1'];
+  var ch = ID.apply(l.data, { 'sA:m:1': 'sA:m:2', constructor: 'sA:m:3' });
+  assert.ok(ch.indexOf('favorites') >= 0 && ch.indexOf('history') >= 0);
+  assert.strictEqual(l.data.favorites['sA:m:2'], 10); assert.strictEqual(l.data.favorites['sA:m:3'], 11);
+  assert.deepStrictEqual(l.data.history.map(function (h) { return h.id; }), ['sA:m:3', 'sA:m:2', 'toString']);
+  assert.deepStrictEqual(l.data.recentLive, ['sA:m:3', 'sA:m:2']);
+  // A malformed collection throws while computing: no key was changed in memory.
+  var l2 = lib(); l2.data.favorites['sA:m:1'] = 10; l2.data.progress['sA:m:1'] = { pos: 1, dur: 2, ts: 3, kind: 'movie', seriesId: '' };
+  l2.data.collections = [{ id: 'c', name: 'x', ids: null, ts: 1 }];
+  var before = snapshot(l2);
+  assert.throws(function () { ID.apply(l2.data, { 'sA:m:1': 'sA:m:2' }); });
+  assert.strictEqual(snapshot(l2), before);
+  // An odd id in the saved data cannot be mistaken for a listed one or for an orphan.
+  var l3 = lib(); l3.data.favorites.constructor = 1; l3.data.ident.constructor = { k: 'm', s: 'sA', t: 1, tk: 'x 2000' };
+  assert.doesNotThrow(function () { l3.reconcileIdentity(new CAT.Catalog([movie('sA', 1, 'Other (2001)')]), opts()); });
+});
+
+test('privacy: the sidecar is cleared with the watch history and with "reset recommendations and history"; unsaved ids are pruned', function () {
+  var l = lib(), a = movie('sA', 1, 'Inception (2010)', { tmdb: '27205' });
+  saveFilm(l, a, 5000);
+  assert.ok(l.data.ident[a.id]);
+  l.clearHistory(); assert.deepStrictEqual(l.data.ident, {});
+  assert.deepStrictEqual(new LIB.Library(l.store, 'default').data.ident, {}, 'written at once');
+  // Saved ids are recorded again at the next whole refresh.
+  l.reconcileIdentity(new CAT.Catalog([a]), opts()); assert.ok(l.data.ident[a.id]);
+  l.resetRecommendations(false); assert.ok(l.data.ident[a.id], 'only the recommendation signals reset');
+  l.resetRecommendations(true); assert.deepStrictEqual(l.data.ident, {});
+  // A record for something saved nowhere any more is dropped at the next refresh; a saved one stays.
+  var l2 = lib(), b = movie('sA', 2, 'Heat (1995)', { tmdb: '949' });
+  saveFilm(l2, a, 5000); l2.noteIdentity(b);
+  assert.ok(l2.data.ident[b.id]);
+  l2.reconcileIdentity(new CAT.Catalog([a, b]), opts());
+  assert.ok(l2.data.ident[a.id] && !l2.data.ident[b.id]);
+  // The series of a saved episode keeps its record.
+  var l3 = lib(), sr = series('sA', 4, 'Show (2020)', { tmdb: '77' });
+  l3.data.progress['sA:e:100'] = { pos: 300, dur: 2400, ts: 50, kind: 'episode', seriesId: sr.id, title: 'E', logo: '', season: 1, episode: 2 };
+  l3.noteIdentity(sr);
+  l3.reconcileIdentity(new CAT.Catalog([sr]), opts()); assert.ok(l3.data.ident[sr.id]);
+});
+
+test('an orphan found unmatched for this catalog is not searched for again until the catalog or the answers change', function () {
+  var l = lib(), a = movie('sA', 1, 'Inception (2010)', { tmdb: '27205' }), items = [], i;
+  saveFilm(l, a, 5000);
+  for (i = 0; i < 200; i++) items.push(movie('sA', 100 + i, 'Other Film ' + i + ' (2001)', { tmdb: String(i + 1000) }));
+  var cat = new CAT.Catalog(items), real = CAT.titleKey, calls = 0;
+  CAT.titleKey = function (it) { calls++; return real(it); };
+  try {
+    var r1 = l.reconcileIdentity(cat, opts()); var first = calls;
+    assert.strictEqual(r1.stats.nomatch, 1); assert.strictEqual(r1.stats.skipped, 0); assert.ok(first >= 200, 'first refresh scans: ' + first);
+    assert.ok(l.data.ident[a.id].x);
+    calls = 0;
+    var r2 = l.reconcileIdentity(cat, opts());
+    assert.strictEqual(r2.stats.skipped, 1); assert.strictEqual(r2.stats.nomatch, 1); assert.ok(calls < 10, 'no scan: ' + calls);
+    // A restart keeps the memory.
+    LIB.PROFILE_KEYS.forEach(function (k) { l.dirty[k] = true; }); l.flush();
+    var again = new LIB.Library(l.store, 'default'); clearTimeout(again.timer);
+    calls = 0; assert.strictEqual(again.reconcileIdentity(cat, opts()).stats.skipped, 1); assert.ok(calls < 10);
+    // The catalog changed (the title came back under a new id): searched again and found.
+    calls = 0;
+    var r3 = l.reconcileIdentity(new CAT.Catalog(items.concat([movie('sA', 900, 'Inception (2010)', { tmdb: '27205' })])), opts());
+    assert.strictEqual(r3.stats.moved, 1); assert.ok(calls >= 200);
+    // The answers changed (that kind was not whole last time, whole now): the memory does not hide a match.
+    var l2 = lib(); saveFilm(l2, a, 5000);
+    var cat2 = new CAT.Catalog(items.concat([movie('sA', 901, 'Inception (2010) 480p', { tmdb: '27205' })]));
+    assert.strictEqual(l2.reconcileIdentity(cat2, opts()).stats.nomatch, 1);
+    assert.strictEqual(l2.reconcileIdentity(cat2, opts({ present: function () { return false; } })).stats.skipped, 0);
+  } finally { CAT.titleKey = real; }
+});
+
+/* ---- a carried Xtream kind belongs to the server it came from ---- */
+
+test('carry-over needs the saved copy of the same server and account: an edited source never shows the old server\'s titles', function () {
+  var routes = {};
+  global.XMLHttpRequest = function () {};
+  global.XMLHttpRequest.prototype.open = function (m, url) { this.url = url; };
+  global.XMLHttpRequest.prototype.abort = function () {};
+  global.XMLHttpRequest.prototype.send = function () {
+    var self = this, r = routes[this.url];
+    setTimeout(function () { if (!r || r === 'err') { self.onerror(); return; } self.status = 200; self.responseText = JSON.stringify(r); self.onload(); }, 0);
+  };
+  var SRC = require('../js/core/sources.js');
+  function setRoutes(src, plan) {
+    routes[XT.apiUrl(src)] = { user_info: { auth: 1, status: 'Active' }, server_info: {} };
+    Object.keys(plan).forEach(function (a) { routes[XT.apiUrl(src, a)] = plan[a]; });
+  }
+  var A = { id: 'sX', type: 'xtream', server: 'http://old.example:8080', user: 'u', pass: 'p', name: 'X' };
+  var cache = new S.Cache('t-fp');
+  function load(src) { return new Promise(function (res) { SRC.loadAll([src], cache, {}, function (e, r) { res(r); }); }); }
+  function kinds(r) { return r.items.map(function (x) { return x.kind; }); }
+  // The fingerprint is a hash: no host, user or password in it; stable for one account, different for another.
+  var fp = SRC.fingerprint(A);
+  assert.ok(/^[0-9a-f]{8}$/.test(fp) && fp.indexOf('old') < 0);
+  assert.strictEqual(SRC.fingerprint(Object.assign({}, A, { pass: 'changed' })), fp, 'a password change is the same account');
+  assert.strictEqual(SRC.fingerprint(Object.assign({}, A, { server: 'HTTP://OLD.example:8080/' })), fp);
+  assert.notStrictEqual(SRC.fingerprint(Object.assign({}, A, { server: 'http://new.example:8080' })), fp);
+  assert.notStrictEqual(SRC.fingerprint(Object.assign({}, A, { user: 'other' })), fp);
+  assert.notStrictEqual(SRC.fingerprint(Object.assign({}, A, { type: 'm3u', url: 'http://old.example:8080/x.m3u' })), fp);
+  return (async function () {
+    setRoutes(A, withPlan({})); await load(A);
+    var saved = await new Promise(function (res) { cache.get('cat.sX', function (e, s) { res(s); }); });
+    assert.strictEqual(saved.fp, fp); assert.ok(JSON.stringify(saved.fp).indexOf('old.example') < 0);
+    // Same account (only the password changed) and the series request fails: carried as before.
+    var A2 = Object.assign({}, A, { pass: 'p2' });
+    setRoutes(A2, withPlan({ get_series: 'err' }));
+    var same = await load(A2); assert.deepStrictEqual(same.status.sX.carried, ['series']); assert.deepStrictEqual(kinds(same), ['live', 'movie', 'movie', 'series']);
+    // Edited to another server (the id is kept): the old server's series are NOT carried under the new one.
+    var B = Object.assign({}, A, { server: 'http://new.example:8080' });
+    setRoutes(B, withPlan({ get_series: 'err' }));
+    var other = await load(B);
+    assert.strictEqual(other.status.sX.carried, undefined); assert.deepStrictEqual(kinds(other), ['live', 'movie', 'movie']);
+    // A saved copy made before fingerprints existed is not carried either (unsure: refuse).
+    await new Promise(function (res) { cache.get('cat.sX', function (e, s) { delete s.fp; cache.set('cat.sX', s, function () { res(); }); }); });
+    var legacy = await load(B);
+    assert.strictEqual(legacy.status.sX.carried, undefined);
+    // carryKinds directly: a mismatching or missing fingerprint carries nothing.
+    var snap = { fp: 'aaaa0000', items: [{ kind: 'series', id: 'x' }] };
+    assert.deepStrictEqual(SRC.carryKinds([], snap, ['series'], 'bbbb1111').carried, []);
+    assert.deepStrictEqual(SRC.carryKinds([], snap, ['series'], '').carried, []);
+    assert.deepStrictEqual(SRC.carryKinds([], snap, ['series'], 'aaaa0000').carried, ['series']);
+  })();
 });

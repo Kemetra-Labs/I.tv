@@ -39,7 +39,7 @@ All per profile (`js/core/library.js:126-157`), keyed by item id, never cleaned 
 | Scenario | Result | Evidence |
 |---|---|---|
 | Stream URL rotates (same provider id) | Safe. Ids and saved data do not read the URL; `alts` carries other URLs of one id | `js/core/catalog.js:299-301`; script: M3U id identical with a different URL |
-| Source edited (new server, new password) | Safe: the source id is kept, Xtream ids are provider ids, M3U ids are title hashes | `js/ui/screen-settings.js:112-118` |
+| Source edited (new server, new password) | Saved entries safe: the source id is kept, Xtream ids are provider ids, M3U ids are title hashes. The saved CATALOG copy is not: a carried Xtream kind would have shown the old server's titles under the new one, so the saved copy carries a fingerprint (hash of type + server host + user) and is carried only when it matches; Settings > edit also drops the saved copy when the fingerprint changes (a password-only edit keeps it) | `js/ui/screen-settings.js:112-118`, `js/core/sources.js` (`fingerprint`, `carryKinds`) |
 | Category change, Xtream | Safe (id is provider id) | `js/core/xtream.js:127` |
 | Category change, M3U film / episode / live with tvg-id | Safe (category is not in the key) | `js/core/catalog.js:38` |
 | Category change, M3U live **without** tvg-id | Id changes; favorites, own numbers, history of that channel orphan | `js/core/catalog.js:38`; script: ids differ for group UK vs News |
@@ -67,19 +67,22 @@ All per profile (`js/core/library.js:126-157`), keyed by item id, never cleaned 
 |---|---|---|
 | G1 Saved entries cannot follow a title whose id changed: favorites / watched / My List hold no evidence of what the id was | Entries orphan silently | IMPLEMENTED: `js/core/identity.js` sidecar + conservative re-link after a whole network refresh |
 | G2 Source removed and added again | Everything of that source orphans | IMPLEMENTED for titles with verifiable evidence (one match across the sources that answered whole) |
-| G3 Provider reuses an id for another title | Wrong progress shown | IMPLEMENTED when the saved evidence has a TMDB id that now differs and the old title can be found uniquely; otherwise DEFERRED (no warning UI) |
+| G3 Provider reuses an id for another title | Wrong progress shown | IMPLEMENTED when the saved evidence has a TMDB id that now differs on a DIFFERENT title (the same normalized title with another TMDB id is a corrected TMDB id: the record is refreshed, nothing moves), the old title can be found uniquely, and nothing saved for that id is newer than the record's last-seen time (newer state belongs to the new occupant); otherwise DEFERRED (no warning UI) |
 | G4 Episode ids renumbered | Series restarts | IMPLEMENTED by season + episode number, unique pairs only, free target only |
 | G5 Partial refresh overwrites the saved catalog (failed list, failed categories) | Titles vanish / categories lost for a refresh, up to indefinitely if every refresh fails the same way | IMPLEMENTED: the saved copy of that kind is kept, at most 3 refreshes in a row |
 | G6 M3U same-name titles share an id (no year) and 32-bit collisions | Second title unreachable | DEFERRED (section 6) |
 | G7 M3U series named alike merge | Episodes collapse | DEFERRED (section 6) |
 | G8 Transfer between TVs does not map source ids | Imported data dormant | DEFERRED (section 6) |
-| G9 M3U live without tvg-id changes id with its category | Favorites / numbers orphan | Partly covered: a channel without tvg-id has no verifiable evidence, so it is not re-linked (by design: name alone) |
+| G9 M3U live without tvg-id changes id with its category | Favorites / numbers orphan | Partly covered: a channel without tvg-id has no verifiable evidence, so it is not re-linked (by design: name alone). A live channel with a tvg-id moves only when the normalized name matches too (a renamed channel stays unresolved) |
 
 ## 5. What was implemented
 
 - `js/core/identity.js` (pure ES5, script tag in `index.html` before `library.js`). A per-profile sidecar `ident`
-  (`id -> {kind, source id, title key (normalized base + year), TMDB id, quality, language tags, live tvg-id, episode series id + season + episode, time}`),
-  at most 1,500 records, no title text beyond the key, no URL, no login, validated on load.
+  (`id -> {kind, source id, title key (normalized base + year), TMDB id, quality, language tags, live tvg-id + normalized name, episode series id + season + episode, time, last-seen time, catalog signature of the last miss}`),
+  at most 1,500 records, no URL, no login, validated on load. Privacy: the title key IS the normalized title text (and a live
+  channel's normalized name); it is kept on this TV only, never in a transfer code, cleared by Settings > Clear watch history and by
+  "reset recommendations and history", and a record whose id is saved nowhere any more is dropped at the next whole refresh.
+  After a clear, the saved ids still in the catalog are recorded again at the next whole refresh.
   Recorded when a title is favorited, put in My List, started or marked watched (an episode also records its series), and
   backfilled at every whole network refresh for saved ids the catalog still has, so old saved data becomes recoverable
   from the next id change on. Data saved before an id change that has no evidence is NOT guessed: it stays as saved
@@ -90,15 +93,27 @@ All per profile (`js/core/library.js:126-157`), keyed by item id, never cleaned 
   same base title AND year (never title alone), and the same quality and language tags; the candidate is unique inside the
   saved source (or, if that source was removed, across the sources that answered whole); the profile may see it (hidden,
   adult, Kids rules). Ambiguous or unmatched entries are left exactly as saved. A different TMDB id is a different title;
-  a remake has another year. Live channels: same tvg-id and quality, unique. Moves cover favorites, My List, watched,
+  a remake has another year. Live channels: same tvg-id, quality AND normalized name, unique (records made before names were
+  kept never move a channel). A target that already has progress, a watched mark or an own channel number is never
+  overwritten (favorite / My List / collections are unioned, the newer time stays); two orphans that map to one target both
+  stay unresolved; a target that is itself being repaired is not used. A reused id moves its entry out only when nothing
+  saved for it is newer than the record's last-seen time. Moves cover favorites, My List, watched,
   progress (and episode `seriesId`), history, recent live, collections, channel groups, own numbers, chosen versions, keeping
   the newest time when the target already has an entry. Nothing is deleted.
 - Episodes (`planEpisodes`): after the provider's episode list loads (Xtream, `app.loadSeriesInfo`) or at refresh (M3U
   series): an orphan episode entry moves to the episode with the same season and episode number only if that pair is unique
-  in the list, the old id is not in the list, the evidence does not conflict, and the target has no saved state.
+  in the list, the old id is not in the list, the evidence does not conflict, the target has no saved state, and no other
+  entry maps to the same episode.
+- Applying a move (`apply`) computes every new value first and assigns them at the end (an exception leaves memory and storage
+  as they were); ids such as `constructor` cannot throw. Cost: an orphan that found no match for the current catalog
+  signature (ids, titles, TMDB and guide ids, which sources answered whole) is remembered in its record and not searched for
+  again until the signature changes; a full-catalog pass runs only when an orphan is new or the catalog changed.
 - `js/core/sources.js` + `js/core/xtream.js`: `loadCatalog` also reports `failed` (list errored) and `degraded` (list without
   categories); `loadAll` keeps the saved copy of such a kind (`status[id].carried`), at most 3 consecutive refreshes
   (`carry` counter in the saved copy), uses the provider's answer when there is no saved copy, and a good answer replaces it.
+  A saved copy carries `fp`, a hash of type + server host + user (never the raw values); a kind is carried only from a copy
+  whose `fp` matches the source now, so an edited source (same id, other server) never shows the old server's titles; a copy
+  saved before this existed has no `fp` and is not carried.
   `unsupported` keeps its meaning. The status also lists `failed` / `degraded`.
 - `js/core/catalog.js`: `titleKey(item)` exported (the grouping evidence, unchanged logic).
 - Transfer codes: format version 1 unchanged and strict decoding unchanged; the sidecar is not carried; a code made before
@@ -117,6 +132,14 @@ All per profile (`js/core/library.js:126-157`), keyed by item id, never cleaned 
   and merge maps a code source to a local source only when exactly one local source has the same host hash and type;
   ids are then rewritten by prefix. Unmatched stay dormant. Needs the v1 strict-decoding tests extended and a
   decision on whether a host hash may leave the TV (the owner's call).
+- **UI sign of a carried kind**: a Health Center line saying that a kind is shown from the saved copy (`status.carried`) is not
+  added (EN + AR text and a Health row).
+- **Backfill beyond 1,500 ids**: the sidecar holds the newest 1,500 records; a profile with more saved ids than that has its
+  oldest ones recorded and dropped in turn each refresh (churn), so the oldest saved titles are recoverable only while recorded.
+- **Code smell**: `plan()` builds a closure per orphan; it is kept because the per-orphan scope is clearer than a shared helper
+  and the loop is bounded (1,500).
+- **A failed whole source** still falls back to its saved copy even after an edit to another server (only Settings > edit drops
+  it); not changed here.
 - **Visible feedback**: a Health Center line "N saved titles re-linked, M could not be matched" (EN + AR) and a per-title
   "this saved title may be another one" warning for reused ids. Not added: a toast after refresh would collide with the
   "titles loaded" toast (one toast element).

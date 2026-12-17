@@ -114,7 +114,11 @@
     function save() {
       test(function (s) {
         var replaced = false;
-        for (var i = 0; i < app.sources.length; i++) if (app.sources[i].id === s.id) { s.lastRefresh = 0; app.sources[i] = s; replaced = true; }
+        for (var i = 0; i < app.sources.length; i++) if (app.sources[i].id === s.id) {
+          // Edited to another server / account: the saved copy belongs to the old one (the id is kept), so drop it.
+          if (ITV.sources.fingerprint(app.sources[i]) !== ITV.sources.fingerprint(s)) app.cache.remove('cat.' + s.id);
+          s.lastRefresh = 0; app.sources[i] = s; replaced = true;
+        }
         if (!replaced) app.sources.push(s);
         app.saveSources();
         app.cache.remove('epg');

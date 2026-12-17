@@ -153,6 +153,13 @@
   }
 
   function hostOf(url) { var m = String(url).match(/^https?:\/\/(?:[^\/@?#]*@)?([^\/:?#]+)/i); return m ? m[1] : 'Playlist'; }
+  // A short hash of WHICH account a saved copy came from: type + server host (with port) + user. Never the raw values.
+  // Editing a source keeps its id, so the id alone does not say whether a saved copy still belongs to the same server.
+  function fingerprint(s) {
+    if (!s) return '';
+    var raw = String(s.type === 'xtream' ? s.server || '' : s.url || '').toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/^[^\/@?#]*@/, '').replace(/[\/?#].*$/, '');
+    return U.hash([s.type || '', raw, String(s.user || '')].join('|'));
+  }
   function insecure(s) { return /^http:/i.test(s.type === 'xtream' ? s.server : s.url || ''); }
 
   // Old v1.0 single-source setting -> new list.
@@ -191,11 +198,14 @@
    * but failing the category request, used to replace the saved copy: the kind vanished, or every title read
    * "Uncategorized" (so category-name rules such as the adult filter stopped matching). Now the saved copy of such a
    * kind is kept, for at most CARRY_MAX consecutive refreshes, and the next good answer replaces it. Nothing is
-   * carried when there is no saved copy of that kind (the new list is used as it is). Returns {items, carried, count}.
+   * carried when there is no saved copy of that kind (the new list is used as it is). A saved copy is carried only when
+   * its fingerprint (hash of type + server host + user) matches the source now: an edited source keeps its id, and the
+   * old server's titles must never show under the new one. A copy saved before fingerprints existed is not carried.
+   * Returns {items, carried, count}.
    */
   var CARRY_MAX = 3, KIND_ORDER = ['live', 'movie', 'series'];
-  function carryKinds(fresh, snap, bad) {
-    var old = snap && isArr(snap.items) ? snap.items : [], prev = snap && snap.carry && typeof snap.carry === 'object' ? snap.carry : {};
+  function carryKinds(fresh, snap, bad, fp) {
+    var old = snap && fp && snap.fp === fp && isArr(snap.items) ? snap.items : [], prev = snap && snap.carry && typeof snap.carry === 'object' ? snap.carry : {};
     var carried = [], count = {}, byKind = { live: [], movie: [], series: [], other: [] }, i, k;
     for (i = 0; i < fresh.length; i++) (byKind[fresh[i].kind] || byKind.other).push(fresh[i]);
     for (i = 0; i < bad.length; i++) {
@@ -230,7 +240,7 @@
       if (res.degraded && res.degraded.length) st.degraded = res.degraded;
       if (carried && carried.length) st.carried = carried;
       out.status[s.id] = st;
-      var snap = { ts: ts, items: items, epgUrl: res.epgUrl };
+      var snap = { ts: ts, items: items, epgUrl: res.epgUrl, fp: fingerprint(s) };
       if (carryCount && carried && carried.length) snap.carry = carryCount;
       cache.set(key, snap, function () { next(); });
     }
@@ -260,7 +270,7 @@
         // A list that failed (or came without its categories) must not replace a good saved one (identity audit).
         if (!bad.length) return keep(s, key, res, CAT.serialize(res.items), null, null, next);
         cache.get(key, function (e, snap) {
-          var fresh = CAT.serialize(res.items), merged = carryKinds(fresh, snap, bad);
+          var fresh = CAT.serialize(res.items), merged = carryKinds(fresh, snap, bad, fingerprint(s));
           keep(s, key, res, merged.items, merged.carried, merged.count, next);
         });
       }, function (step) { if (opts.progress) opts.progress(s, step); },
@@ -388,7 +398,7 @@
   }
 
   var api = { getText: getText, getJson: getJson, validate: validate, migrateLegacy: migrateLegacy, loadSource: loadSource,
-    loadAll: loadAll, test: test, loadEpg: loadEpg, insecure: insecure, hostOf: hostOf,
+    loadAll: loadAll, fingerprint: fingerprint, carryKinds: carryKinds, test: test, loadEpg: loadEpg, insecure: insecure, hostOf: hostOf,
     gzipSupport: gzipSupport, setGzipEnv: setGzipEnv, gunzipText: gunzipText, getGzText: getGzText };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.sources = api; }
