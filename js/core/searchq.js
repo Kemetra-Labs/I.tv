@@ -6,8 +6,9 @@
  *    reliably, in English and Arabic: a kind (film / movie / فيلم / أفلام, series / مسلسل / مسلسلات),
  *    a genre word from a fixed bilingual lexicon (action / أكشن ...), a language or version word
  *    (arabic / عربي, turkish / تركي, dubbed / مدبلج, subtitled / مترجم), a 4-digit year, a decade
- *    (90s, 1990s, التسعينات) and a length limit ("under 90 minutes", "less than 2 hours",
- *    "أقل من 90 دقيقة", "أقل من ساعتين"). Every other word stays a word to find. Nothing else is
+ *    (90s, 1990s, nineties, التسعينات / تسعينات) and a length limit ("under 90 minutes", "less than 2 hours",
+ *    "under an hour and a half", "أقل من 90 دقيقة", "أقل من ساعتين", "أقل من ساعة ونصف"; a length followed by
+ *    length words it cannot read is not read at all). Every other word stays a word to find. Nothing else is
  *    understood: this is not general natural-language understanding and does not claim to be.
  *  - run(catalog, q, opts): the title search first (exact, then typo, then transliteration, as
  *    today), then "other matches": titles that satisfy the recognised constraints, and titles whose
@@ -18,7 +19,7 @@
  *    plain word instead (and the answer says so).
  *  - a reason for every result (title match, close spelling, genre, year, cast ...), deterministic
  *    order (title passes first, then tiers, then catalog order), one result per version group, and
- *    when nothing matches every constraint, which single constraint to drop to get results.
+ *    when nothing matches every constraint, which single constraint to drop to get results (one bounded pass).
  *
  * Visibility is the caller's hidden map (hidden categories, Kids, adult), applied exactly as
  * Catalog.search applies it (CAT.isHidden), plus the same kinds / onlyIds filters.
@@ -39,14 +40,14 @@
   // Genre id -> words as providers and TMDB write them (English and Arabic). Phrases are matched before
   // single words, so "science fiction" / "خيال علمي" is sci-fi, not fantasy.
   var GENRES = {
-    action: ['action', 'أكشن', 'اكشن', 'حركة'],
+    action: ['action', 'أكشن', 'اكشن'],
     adventure: ['adventure', 'adventures', 'مغامرة', 'مغامرات'],
     animation: ['animation', 'animated', 'أنيميشن', 'انيميشن', 'رسوم متحركة', 'كرتون'],
     comedy: ['comedy', 'comedies', 'كوميدي', 'كوميديا', 'كوميدية'],
     crime: ['crime', 'جريمة', 'جرائم'],
     documentary: ['documentary', 'documentaries', 'وثائقي', 'وثائقية'],
     drama: ['drama', 'dramas', 'دراما', 'درامي'],
-    family: ['family', 'عائلي', 'عائلية'],
+    family: ['family', 'عائلي', 'عائلية', 'عائلة'],
     fantasy: ['fantasy', 'فانتازيا', 'خيال'],
     history: ['history', 'historical', 'تاريخي', 'تاريخية'],
     horror: ['horror', 'رعب'],
@@ -78,9 +79,12 @@
     movie: ['film', 'films', 'movie', 'movies', 'فيلم', 'فلم', 'أفلام', 'افلام'],
     series: ['series', 'tv series', 'tv show', 'tv shows', 'مسلسل', 'مسلسلات']
   };
-  // Arabic decades as written in speech ("أفلام التسعينات").
-  var DECADES_AR = { 1960: ['الستينات', 'الستينيات'], 1970: ['السبعينات', 'السبعينيات'], 1980: ['الثمانينات', 'الثمانينيات'],
-    1990: ['التسعينات', 'التسعينيات'] };
+  // Decades as words: Arabic as written in speech ("أفلام التسعينات", with or without ال) and English ("nineties").
+  var DECADES_W = {
+    1960: ['الستينات', 'الستينيات', 'ستينات', 'ستينيات', 'sixties'],
+    1970: ['السبعينات', 'السبعينيات', 'سبعينات', 'سبعينيات', 'seventies'],
+    1980: ['الثمانينات', 'الثمانينيات', 'ثمانينات', 'ثمانينيات', 'eighties'],
+    1990: ['التسعينات', 'التسعينيات', 'تسعينات', 'تسعينيات', 'nineties'] };
   // Linking words dropped only when the query has a recognised constraint ("films from 2019",
   // "films with tom hanks"); a plain query keeps every word.
   var LINKS = ['in', 'from', 'of', 'the', 'a', 'an', 'and', 'with', 'by', 'for', 'about', 'في', 'من', 'و', 'عن', 'مع', 'سنة', 'عام'];
@@ -101,13 +105,14 @@
     }
     return out;
   }
-  var GEN = lexicon(GENRES), LNG = lexicon(LANGS), KND = lexicon(KINDS), DEC = lexicon(DECADES_AR);
+  var GEN = lexicon(GENRES), LNG = lexicon(LANGS), KND = lexicon(KINDS), DEC = lexicon(DECADES_W);
   function setOf(list) { var o = Object.create(null); for (var i = 0; i < list.length; i++) o[key(list[i])] = 1; return o; }
   var LINK = setOf(LINKS), STOPW = setOf(STOP);
   var GENRE_WORDS = Object.keys(GEN.one);
   // Folded language words padded for a whole-word test inside a category name.
+  function padWord(w) { return ' ' + key(w) + ' '; }
   var LANG_PAD = {};
-  for (var lc in LANGS) if (LANGS.hasOwnProperty(lc)) LANG_PAD[lc] = LANGS[lc].map(function (w) { return ' ' + key(w) + ' '; });
+  for (var lc in LANGS) if (LANGS.hasOwnProperty(lc)) LANG_PAD[lc] = LANGS[lc].map(padWord);
 
   // A word and its form without the article ال (T.queryWords): the first form that is in the table.
   function lookup(table, w) {
@@ -115,10 +120,12 @@
     var a = T.queryWords(w)[0];
     return a && a.length > 1 && table[a[1]] ? table[a[1]] : '';
   }
-  // A genre word typed with one slip ("documentry", "thriler"): only for 6+ letters, the same first letter
-  // and exactly one candidate, so a short title word never turns into a genre.
-  function nearGenre(w) {
-    if (w.length < 6 || /\d/.test(w)) return '';
+  // A genre word typed with one slip ("documentry", "thriler"): only for 7+ letters, the same first letter,
+  // exactly one candidate, and only when the word is not itself a word of the catalog's titles (titleWords: the
+  // catalog's title word index, Catalog._wordIdx.post). Without that index nothing is read as a slip: "auction",
+  // "mastery" or "comely" are real words, never Action / Mystery / Comedy by a slip.
+  function nearGenre(w, titleWords) {
+    if (!titleWords || w.length < 7 || /\d/.test(w) || titleWords[w]) return '';
     var found = '', n = 0;
     for (var i = 0; i < GENRE_WORDS.length; i++) {
       var g = GENRE_WORDS[i];
@@ -129,8 +136,49 @@
   }
 
   /* ---------------- query parsing ---------------- */
-  var DUR_EN = /(^| )(under|less than|below|shorter than|at most|up to|max)( (\d{1,3}|an|a|one))? ?(minutes|minute|mins|min|m|hours|hour|hrs|hr|h)(?= |$)/;
+  var DUR_EN = /(^| )(under|less than|below|shorter than|at most|up to|max)( (\d{1,3}|an|a|one))?( and a half)? ?(minutes|minute|mins|min|m|hours|hour|hrs|hr|h)(?= |$)/;
   var DUR_AR = /(^| )(اقل من|تحت|اقصر من|حتي)( (\d{1,3}))? ?(دقيقه|دقائق|دقايق|د|ساعه|ساعات|ساعتين)(?= |$)/;
+  // What may follow an hour: "and a half", "and a quarter", "30 minutes"; "ونصف" / "ونص", "وربع", "إلا ربع", "و30 دقيقة".
+  var HOUR_EN = [[/^( and)? (a )?half(?= |$)/, 30], [/^( and)? (a )?quarter(?= |$)/, 15], [/^( and)? (\d{1,2}) ?(minutes|minute|mins|min|m)(?= |$)/, 0]];
+  var HOUR_AR = [[/^ (و ?)?(نصف|نص)(?= |$)/, 30], [/^ (و ?)?ربع(?= |$)/, 15], [/^ الا ربع(?= |$)/, -15], [/^ (و ?)?(\d{1,2}) ?(دقيقه|دقائق|دقايق|د)(?= |$)/, 0]];
+  // After a length, words that still talk about a length but were not read: the length is then not read at all
+  // (left as words) rather than read wrong ("under an hour and a third" is never "under 60 minutes").
+  var LEN_REST_EN = /^ (and )?(a |an )?(half|quarter|third|\d{1,3} ?(minutes|minute|mins|min|m|hours|hour|hrs|hr|h)|minutes|minute|mins|min|hours|hour|hrs|hr)(?= |$)/;
+  var LEN_REST_AR = /^ (و ?|الا )?(نصف|نص|ربع|ثلث|\d{1,3}|دقيقه|دقائق|دقايق|ساعه|ساعات|ساعتين)(?= |$)/;
+  // A length limit in the folded query -> {at, end, mins} or null (nothing read, or something read only in part).
+  function readLength(main) {
+    var m = DUR_EN.exec(main), mins = 0, hour = false, more = HOUR_EN, rest = LEN_REST_EN;
+    if (m) {
+      // A number, or "an" / "a" / "one" ("under an hour"); without either there is nothing to read.
+      var n = m[4] ? (/^\d+$/.test(m[4]) ? +m[4] : 1) : 0;
+      hour = /^h/.test(m[6]);
+      if (m[5] && !hour) return null; // "90 and a half minutes"
+      mins = hour ? n * 60 + (m[5] && n ? 30 : 0) : n;
+    } else if ((m = DUR_AR.exec(main))) {
+      var na = m[4] ? +m[4] : 0, ua = m[5];
+      more = HOUR_AR; rest = LEN_REST_AR;
+      hour = ua === 'ساعه' || ua === 'ساعات' || ua === 'ساعتين';
+      if (ua === 'ساعتين') mins = na ? 0 : 120; // "أقل من ساعتين" (the dual is already the number)
+      else if (hour) mins = (na || 1) * 60;
+      else mins = na;
+    } else return null;
+    if (!mins) return null;
+    var end = m.index + m[0].length, tail = main.slice(end);
+    if (hour) {
+      for (var i = 0; i < more.length; i++) {
+        var x = more[i][0].exec(tail);
+        if (!x) continue;
+        var add = more[i][1] || +x[2];
+        if (!more[i][1] && add >= 60) return null;
+        mins += add; end += x[0].length; tail = main.slice(end);
+        break;
+      }
+      // "under 1 hour 30" (no unit): a number right after an hour is part of the length, unread.
+      if (/^ \d{1,2}(?= |$)/.test(tail)) return null;
+    }
+    if (rest.test(tail)) return null;
+    return mins >= 1 && mins <= 600 ? { at: m.index + m[1].length, end: end, mins: mins } : null;
+  }
   /*
    * parse(q, {maxYear}) -> {
    *   raw, key (folded query), structured (true when a constraint was recognised),
@@ -145,21 +193,10 @@
     r.key = main;
     if (!main) return r;
     main = main.replace(/(^| )(\d0) s(?= |$)/g, '$1$2s'); // "90's" folds to "90 s"
-    var lenAt = -1, m = DUR_EN.exec(main), mins = 0;
-    if (m) {
-      // A number, or "an" / "a" / "one" ("under an hour"); without either there is nothing to read.
-      var n = m[4] ? (/^\d+$/.test(m[4]) ? +m[4] : 1) : 0, unit = m[5];
-      mins = /^h/.test(unit) ? n * 60 : n;
-    } else if ((m = DUR_AR.exec(main))) {
-      var na = m[4] ? +m[4] : 0, ua = m[5];
-      if (ua === 'ساعتين') mins = na ? 0 : 120; // "أقل من ساعتين" (the dual is already the number)
-      else if (ua === 'ساعه' || ua === 'ساعات') mins = (na || 1) * 60;
-      else mins = na;
-    }
-    if (m && mins >= 1 && mins <= 600) {
-      r.maxMin = mins;
-      lenAt = m.index + m[1].length;
-      main = main.slice(0, lenAt) + ' \u0001 ' + main.slice(m.index + m[0].length);
+    var len = readLength(main);
+    if (len) {
+      r.maxMin = len.mins;
+      main = main.slice(0, len.at) + ' \u0001 ' + main.slice(len.end);
     }
     var toks = main.split(' '), links = [], order = [];
     for (var i = 0; i < toks.length; i++) {
@@ -178,7 +215,7 @@
       if ((id = lookup(DEC.one, w)) && !r.year && !r.decade) { r.decade = +id; order.push({ k: 'decade', v: r.decade, word: w }); continue; }
       if ((id = lookup(KND.one, w)) && !r.kind) { r.kind = id; order.push({ k: 'kind', v: id, word: w }); continue; }
       if ((id = lookup(LNG.one, w)) && !hasLang(r, id)) { r.langs.push({ code: id, word: w }); order.push({ k: 'lang', v: id, word: w }); continue; }
-      if (((id = lookup(GEN.one, w)) || (id = nearGenre(w))) && !hasGenre(r, id)) { r.genres.push({ id: id, word: w }); order.push({ k: 'genre', v: id, word: w }); continue; }
+      if (((id = lookup(GEN.one, w)) || (id = nearGenre(w, opts && opts.titleWords))) && !hasGenre(r, id)) { r.genres.push({ id: id, word: w }); order.push({ k: 'genre', v: id, word: w }); continue; }
       if (LINK[w]) { links.push(w); continue; }
       r.words.push(w);
     }
@@ -240,15 +277,29 @@
     return '';
   }
   function foldNames(s) { return ' ' + key(String(s).slice(0, 1000).split(NAME_SEP).join(' _ ')) + ' '; }
-  // Folded copies of the fields search reads, rebuilt only when the field itself changed.
+  // Folded copies of the fields search reads, rebuilt only when the field itself changed (compared by reference
+  // to the item's own strings: nothing is concatenated or copied to find out).
+  // Description matching reads the first PLOT_CHARS characters of each description (English and Arabic), cut at a
+  // word boundary: enough for what a description is about, and a bounded copy per title.
+  var PLOT_CHARS = 500;
+  function clip(s) {
+    s = String(s);
+    if (s.length <= PLOT_CHARS) return s;
+    var c = s.slice(0, PLOT_CHARS), sp = c.lastIndexOf(' ');
+    return sp > 0 ? c.slice(0, sp) : c;
+  }
   function fields(it) {
     var c = it._sq;
-    if (!c) c = it._sq = { c: null, cn: '', d: null, dn: '', a: null, an: '', p: null, pn: '' };
+    if (!c) c = it._sq = { c: null, cn: '', d: null, dn: '', a: null, an: '', p: null, pa: null, pn: '' };
     if (c.c !== (it.cast || '')) { c.c = it.cast || ''; c.cn = c.c ? foldNames(c.c) : ''; }
     if (c.d !== (it.director || '')) { c.d = it.director || ''; c.dn = c.d ? foldNames(c.d) : ''; }
     if (c.a !== (it.titleAr || '')) { c.a = it.titleAr || ''; c.an = c.a ? keyFull(c.a) : ''; }
-    var p = it.plotAr ? it.plot + ' ' + it.plotAr : it.plot || '';
-    if (c.p !== p) { c.p = p; c.pn = p ? ' ' + keyFull(String(p).slice(0, 2000)).replace(T.ALT_SEP, ' ') + ' ' : ''; }
+    var p0 = it.plot || '', p1 = it.plotAr || '';
+    if (c.p !== p0 || c.pa !== p1) {
+      c.p = p0; c.pa = p1;
+      var s = p0 && p1 ? clip(p0) + ' ' + clip(p1) : clip(p0 || p1);
+      c.pn = s ? ' ' + keyFull(s).replace(T.ALT_SEP, ' ') + ' ' : '';
+    }
     return c;
   }
   function hasMeta(it) { return !!(it.cast || it.director || it.titleAr || it.plot || it.plotAr); }
@@ -256,12 +307,20 @@
     for (var w = 0; w < qw.length; w++) if (k.indexOf(qw[w][0]) < 0 && !(qw[w].length > 1 && k.indexOf(qw[w][1]) >= 0)) return false;
     return true;
   }
+  // Every word starts a word of the title key k (sw: pad(qw, ' ', '')), without building ' ' + k for each title.
+  function startsIn(k, qw, sw) {
+    for (var w = 0; w < qw.length; w++) {
+      var f = qw[w], s = sw[w];
+      if (k.lastIndexOf(f[0], 0) !== 0 && k.indexOf(s[0]) < 0 && !(f.length > 1 && (k.lastIndexOf(f[1], 0) === 0 || k.indexOf(s[1]) >= 0))) return false;
+    }
+    return true;
+  }
   // pad(qw, ' ', '') -> each word form with a space before (a word start), pad(qw, ' ', ' ') -> a whole word.
   function pad(qw, a, b) { return qw.map(function (f) { return f.map(function (x) { return a + x + b; }); }); }
   // Every word starts a word of ONE name ("tom han" finds Tom Hanks; "ali" does not find Khalil). sw: pad(qw, ' ', '').
   // Returns the folded name (scan() looks up the name as written only for the hits it returns), or null. A quick test
   // on the whole field first: most titles fail it at once.
-  function nameHas(folded, raw, sw, qw) {
+  function nameHas(folded, sw) {
     if (!folded || !wordsIn(folded, sw)) return null;
     var parts = folded.split(' _ ');
     for (var i = 0; i < parts.length; i++) if (wordsIn(' ' + parts[i] + ' ', sw)) return parts[i];
@@ -284,81 +343,100 @@
     for (i = 0; i < words.length; i++) if (gk.indexOf(words[i]) >= 0) return { k: 'cat', v: it.group };
     return null;
   }
+  function genresOk(gm, genres) { for (var i = 0; i < genres.length; i++) if (!gm[genres[i].id]) return false; return true; }
+  function langsOk(it, langs) { for (var i = 0; i < langs.length; i++) if (!langHit(it, langs[i].code)) return false; return true; }
+  function yearOk(y, p) { return !!y && (!p.year || y === p.year) && (!p.decade || Math.floor(y / 10) * 10 === p.decade); }
+  // A film or series the caller lets this viewer see (the same gates as Catalog.search).
+  function visible(it, o) {
+    var kd = it.kind;
+    return (kd === 'movie' || kd === 'series') && !!o.kinds[kd] && !(o.hidden && CAT.isHidden(it, o.hidden)) && !(o.onlyIds && !o.onlyIds[it.id]);
+  }
 
   /* ---------------- the field scan ---------------- */
-  // One pass over the visible films and series. p: a parse() result (or a copy with one constraint dropped).
-  // Returns {hits: [{it, why, tier, i}], unknownLen, seen: {genreId: label}}.
-  // cap: at most that many hits per tier (each tier keeps catalog order, so the head of the list is the same), and stop
-  // once the first tier is full, except with a length limit, whose count of unknown lengths covers the whole list.
-  // show: how many hits need their reasons complete (the rest are never shown).
-  function scan(cat, p, o, plain, cap, show) {
-    var items = cat.items, kinds = o.kinds, hidden = o.hidden, only = o.onlyIds;
-    var qw = p.words.length ? T.queryWords(p.words.join(' ')) : [], sw = pad(qw, ' ', ''), ww = pad(qw, ' ', ' ');
-    var plotOk = plotWordsOk(qw), hits = [], unknownLen = 0, seen = Object.create(null), gi;
-    var needG = p.genres.length, nl = p.langs.length, per = [0, 0, 0, 0], gm, len, y, mk, mv, f;
-    for (var i = 0; i < items.length; i++) {
-      var it = items[i], kd = it.kind;
-      if ((kd !== 'movie' && kd !== 'series') || !kinds[kd]) continue;
-      if (hidden && CAT.isHidden(it, hidden)) continue;
-      if (only && !only[it.id]) continue;
-      // A plain query looks only at metadata: most list items carry none, and are skipped without a copy.
-      if (plain && !hasMeta(it)) continue;
-      // Every test first, without allocating; the reasons are written only for a hit.
-      if (needG) {
-        gm = genresOfItem(it);
-        if (!gm) continue;
-        for (var gid in gm) if (!seen[gid]) seen[gid] = gm[gid];
-        for (gi = 0; gi < needG && gm[p.genres[gi].id]; gi++) {}
-        if (gi < needG) continue;
-      }
-      if (p.kind && kd !== p.kind) continue;
-      y = 0;
-      if (p.year || p.decade) {
-        y = CAT.yearOf(it);
-        if (!y || (p.year && y !== p.year) || (p.decade && Math.floor(y / 10) * 10 !== p.decade)) continue;
-      }
-      for (gi = 0; gi < nl && langHit(it, p.langs[gi].code); gi++) {}
-      if (gi < nl) continue;
-      var tier = 1;
-      mk = ''; mv = null;
-      if (qw.length) {
-        var tk = it._s != null ? it._s : it._n;
-        if (!plain && tk && wordsIn(tk, qw)) mk = 'words';
-        else {
-          f = hasMeta(it) ? fields(it) : null;
-          if (!f) continue;
-          if (f.an && wordsIn(f.an, qw)) { mk = 'alias'; mv = it.titleAr; }
-          else if ((mv = nameHas(f.cn, f.c, sw, qw))) { mk = 'cast'; tier = 2; }
-          else if ((mv = nameHas(f.dn, f.d, sw, qw))) { mk = 'director'; tier = 2; }
-          else if (plotOk && plotHas(f.pn, ww)) { mk = 'plot'; mv = p.words.join(' '); tier = 3; }
-          else continue;
-        }
-      }
-      len = 0;
-      if (p.maxMin) {
-        len = knownLength(it);
-        if (!len) { unknownLen++; continue; }
-        if (len > p.maxMin * 60) continue;
-      }
-      // Hits of one tier keep catalog order, so past `cap` of a tier the rest would never be shown.
-      if (cap && per[tier] >= cap) continue;
-      per[tier]++;
-      var why = [];
-      if (mk) why.push(mv == null ? { k: mk } : { k: mk, v: mv });
-      for (gi = 0; gi < needG; gi++) why.push({ k: 'genre', v: gm[p.genres[gi].id] });
-      if (y) why.push({ k: 'year', v: y });
-      for (gi = 0; gi < nl; gi++) why.push(langHit(it, p.langs[gi].code));
-      if (len) why.push({ k: 'length', v: Math.round(len / 60) });
-      hits.push({ it: it, why: why, tier: tier, i: i });
-      if (tier === 1 && cap && per[1] >= cap && !p.maxMin) break; // nothing later can rank higher
-    }
+  // The words left to find, folded once per query.
+  function wordCtx(words) {
+    var qw = words.length ? T.queryWords(words.join(' ')) : [];
+    return { words: words, qw: qw, sw: pad(qw, ' ', ''), ww: pad(qw, ' ', ' '), plotOk: plotWordsOk(qw), mk: '', mv: null };
+  }
+  // The query's words in one title -> its tier (1 title words / Arabic title, 2 cast / director, 3 description), or 0.
+  // Sets ctx.mk / ctx.mv to the reason. In a structured query each word must START a word of the title (the title
+  // search already found titles holding the words anywhere), so "films ali" does not rank Khalil above Ali's cast.
+  function wordHit(it, ctx, plain) {
+    var tk = it._s != null ? it._s : it._n, mv;
+    ctx.mk = ''; ctx.mv = null;
+    if (!plain && tk && startsIn(tk, ctx.qw, ctx.sw)) { ctx.mk = 'words'; return 1; }
+    if (!hasMeta(it)) return 0;
+    var f = fields(it);
+    if (f.an && wordsIn(f.an, ctx.qw)) { ctx.mk = 'alias'; ctx.mv = it.titleAr; return 1; }
+    if ((mv = nameHas(f.cn, ctx.sw))) { ctx.mk = 'cast'; ctx.mv = mv; return 2; }
+    if ((mv = nameHas(f.dn, ctx.sw))) { ctx.mk = 'director'; ctx.mv = mv; return 2; }
+    if (ctx.plotOk && plotHas(f.pn, ctx.ww)) { ctx.mk = 'plot'; ctx.mv = ctx.words.join(' '); return 3; }
+    return 0;
+  }
+  // The reasons of one hit for the constraints of q (written only for hits).
+  function reasons(it, q, ctx, gm, y, len) {
+    var why = [], i;
+    if (q.words.length && ctx.mk) why.push(ctx.mv == null ? { k: ctx.mk } : { k: ctx.mk, v: ctx.mv });
+    for (i = 0; i < q.genres.length; i++) why.push({ k: 'genre', v: gm[q.genres[i].id] });
+    if (y && (q.year || q.decade)) why.push({ k: 'year', v: y });
+    for (i = 0; i < q.langs.length; i++) why.push(langHit(it, q.langs[i].code));
+    if (len && q.maxMin) why.push({ k: 'length', v: Math.round(len / 60) });
+    return why;
+  }
+  // Hits sorted (tier, then catalog order); the cast / director name as the provider wrote it for those shown.
+  function finish(hits, sw, show) {
     hits.sort(function (a, b) { return a.tier - b.tier || a.i - b.i; });
-    // The name as the provider wrote it, for the hits that can be shown (folding names one by one costs).
     for (var h = 0; h < hits.length && h < (show || 400); h++) {
       var w0 = hits[h].why[0];
       if (w0 && (w0.k === 'cast' || w0.k === 'director')) w0.v = asWritten(w0.k === 'cast' ? hits[h].it.cast : hits[h].it.director, sw) || w0.v;
     }
-    return { hits: hits, unknownLen: unknownLen, seen: seen };
+    return hits;
+  }
+  // One pass over the visible films and series. p: a parse() result.
+  // Returns {hits: [{it, why, tier, i}], unknownLen, seen: {genreId: label}}.
+  // cap: at most that many hits per tier (each tier keeps catalog order, so the head of the list is the same), and stop
+  // once the first tier is full, except with a length limit, whose count of unknown lengths covers the whole list.
+  // show: how many hits need their reasons complete (the rest are never shown).
+  // unknownLen counts version groups (one film in three versions is one title left out), not list entries.
+  function scan(cat, p, o, plain, cap, show) {
+    var items = cat.items, ctx = wordCtx(p.words), hits = [], seen = Object.create(null), unknownG = Object.create(null), hitG = Object.create(null);
+    var needG = p.genres.length, per = [0, 0, 0, 0], unknownLen = 0, gm, len, y, tier, gid;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (!visible(it, o)) continue;
+      // A plain query looks only at metadata: most list items carry none, and are skipped without a copy.
+      if (plain && !hasMeta(it)) continue;
+      // Every test first, without allocating; the reasons are written only for a hit.
+      gm = null;
+      if (needG) {
+        gm = genresOfItem(it);
+        if (!gm) continue;
+        for (gid in gm) if (!seen[gid]) seen[gid] = gm[gid];
+        if (!genresOk(gm, p.genres)) continue;
+      }
+      if (p.kind && it.kind !== p.kind) continue;
+      y = 0;
+      if (p.year || p.decade) { y = CAT.yearOf(it); if (!yearOk(y, p)) continue; }
+      if (!langsOk(it, p.langs)) continue;
+      tier = 1;
+      if (ctx.qw.length && !(tier = wordHit(it, ctx, plain))) continue;
+      len = 0;
+      if (p.maxMin) {
+        len = knownLength(it);
+        // A title with no other version counts at once; versions of one group count once (a map only for them).
+        if (!len) { if (!it._g) unknownLen++; else unknownG[it._g] = 1; continue; }
+        if (len > p.maxMin * 60) continue;
+        if (it._g) hitG[it._g] = 1;
+      }
+      // Hits of one tier keep catalog order, so past `cap` of a tier the rest would never be shown.
+      if (cap && per[tier] >= cap) continue;
+      per[tier]++;
+      hits.push({ it: it, why: reasons(it, p, ctx, gm, y, len), tier: tier, i: i });
+      if (tier === 1 && cap && per[1] >= cap && !p.maxMin) break; // nothing later can rank higher
+    }
+    // A group with a version of known length that fits is not "left out".
+    for (gid in unknownG) if (!hitG[gid]) unknownLen++;
+    return { hits: finish(hits, ctx.sw, show), unknownLen: unknownLen, seen: seen };
   }
   function without(p, idx) {
     var c = p.cons[idx], q = { kind: p.kind, genres: p.genres, langs: p.langs, year: p.year, decade: p.decade, maxMin: p.maxMin, words: p.words, cons: [] };
@@ -376,20 +454,78 @@
   function meaningful(q) { return !!(q.genres.length || q.langs.length || q.year || q.decade || q.maxMin || q.words.length); }
 
   /*
+   * The "Without ..." lists, all in ONE pass over the catalog (not one pass per constraint): each visible title is
+   * tested against the constraints, cheapest first, and stops at its second failure; a title that fails exactly one
+   * goes to that constraint's list. Bounded: only the first RELAX_CONS constraints are offered for dropping (the
+   * others must hold), each list keeps at most `cap` hits per tier, the pass stops once every list is full, and it
+   * looks at no more than `budget` visible titles.
+   */
+  var RELAX_CONS = 6, RELAX_BUDGET = 150000;
+  function relaxScan(cat, p, o, cap, show, budget) {
+    var cons = p.cons, n = Math.min(cons.length, RELAX_CONS), qs = [], lists = [], per = [], full = [], open = 0, c, wc = -1;
+    for (c = 0; c < cons.length; c++) if (cons[c].k === 'words') wc = c;
+    for (c = 0; c < n; c++) {
+      var q = without(p, c);
+      qs.push(meaningful(q) ? q : null);
+      lists.push([]); per.push([0, 0, 0, 0]); full.push(!qs[c]);
+      if (qs[c]) open++;
+    }
+    if (!open) return [];
+    var items = cat.items, ctx = wordCtx(p.words), looked = 0, fail, nf, gm, y, len, tier, ok;
+    for (var i = 0; i < items.length && open; i++) {
+      var it = items[i];
+      if (!visible(it, o)) continue;
+      if (++looked > budget) break;
+      fail = -1; nf = 0; gm = undefined; y = undefined; len = undefined;
+      for (c = 0; c < cons.length && nf < 2; c++) {
+        var k = cons[c].k, v = cons[c].v;
+        if (k === 'words') continue; // the costliest, last
+        if (k === 'kind') ok = it.kind === v;
+        else if (k === 'genre') { if (gm === undefined) gm = genresOfItem(it); ok = !!(gm && gm[v]); }
+        else if (k === 'lang') ok = !!langHit(it, v);
+        else if (k === 'year' || k === 'decade') { if (y === undefined) y = CAT.yearOf(it) || 0; ok = !!y && (k === 'year' ? y === v : Math.floor(y / 10) * 10 === v); }
+        else if (k === 'under') { if (len === undefined) len = knownLength(it); ok = !!len && len <= v * 60; }
+        else ok = true;
+        if (!ok) { nf += c < n ? 1 : 2; fail = c; }
+      }
+      if (nf > 1 || (nf === 1 && (!qs[fail] || full[fail]))) continue;
+      tier = 1;
+      if (wc >= 0) {
+        tier = wordHit(it, ctx, false);
+        if (!tier) {
+          if (nf || wc >= n || !qs[wc] || full[wc]) continue;
+          fail = wc; tier = 1; ctx.mk = '';
+        }
+      }
+      if (fail < 0) continue; // fits everything: not a relaxed answer (only reached past the main list's caps)
+      if (per[fail][tier] >= cap) continue;
+      per[fail][tier]++;
+      lists[fail].push({ it: it, why: reasons(it, qs[fail], ctx, gm, y, len), tier: tier, i: i });
+      if (tier === 1 && per[fail][1] >= cap) { full[fail] = true; open--; }
+    }
+    var out = [];
+    for (c = 0; c < n; c++) if (lists[c].length) out.push({ c: c, hits: finish(lists[c], ctx.sw, show) });
+    return out;
+  }
+
+  /*
    * run(catalog, q, opts) -> {
    *   parsed, items (one per version group, title matches first), why: {id: [{k, v}]},
    *   titleCount (how many of items came from the title search), understood: [cons] (empty for a plain query),
-   *   unknownLen (titles left out of a length limit because their length is unknown),
+   *   unknownLen (version groups left out of a length limit because their length is unknown),
    *   genreMissing: [words read as a genre that no visible title carries; searched as words instead],
    *   relax: [] | [{drop: con, items, why}] (only when nothing matched: one entry per constraint whose removal finds something)
    * }
-   * opts: {kinds, hidden, onlyIds, limit (300), translit, fuzzy, prefer(groupId) -> preferred version id, maxYear, relaxLimit (20)}
+   * opts: {kinds, hidden, onlyIds, limit (300), translit, fuzzy, prefer(groupId) -> preferred version id, maxYear, relaxLimit (20),
+   *   relaxBudget (150,000 titles)}
    */
   function run(cat, q, opts) {
     var o = opts || {}, limit = o.limit || 300;
     var kinds = o.kinds || { live: 1, movie: 1, series: 1 };
     var so = { kinds: kinds, hidden: o.hidden, onlyIds: o.onlyIds || null };
-    var p = parse(q, { maxYear: o.maxYear });
+    // A genre word with one slip is read only against the title word index (built in idle slices by prepareSearch).
+    var wi = cat._wordIdx;
+    var p = parse(q, { maxYear: o.maxYear, titleWords: wi && wi.done ? wi.post : null });
     var out = { parsed: p, items: [], why: Object.create(null), titleCount: 0, understood: [], unknownLen: 0, genreMissing: [], relax: [] };
     if (!p.key) return out;
     var tw = Object.create(null); // ids are provider data: '__proto__' stays a plain key
@@ -399,7 +535,7 @@
     // (A plain query whose title matches already fill the list has no room for them: skipped.)
     if (!plain || (p.key.replace(/ /g, '').length >= 3 && title.length < limit)) {
       sc = scan(cat, p, so, plain, limit * 2, limit);
-      // A genre word no visible title carries is not a genre here: look for it as a word instead.
+      // A genre word no visible title carries is not a genre here: look for it as a word instead (one more pass, once).
       var miss = p.genres.filter(function (g) { return !sc.seen[g.id]; });
       if (miss.length) {
         var seen0 = sc.seen, words = p.words.slice();
@@ -446,23 +582,17 @@
       if (titleIds[it._g || it.id]) out.titleCount++;
     }
     out.items = items;
-    // Nothing at all: which single constraint, dropped, finds something.
+    // Nothing at all: which single constraint, dropped, finds something (one bounded pass for all of them).
     if (!items.length && !plain && p.cons.length > 1) {
       var rl = o.relaxLimit || 20;
-      for (var c = 0; c < p.cons.length; c++) {
-        var q2 = without(p, c);
-        if (!meaningful(q2)) continue;
-        var s2 = scan(cat, q2, so, false, rl * 3, rl * 3);
-        if (!s2.hits.length) continue;
-        var r = { drop: p.cons[c], items: [], why: Object.create(null) }, list = [];
-        for (i = 0; i < s2.hits.length; i++) list.push(s2.hits[i].it);
-        var whyR = Object.create(null);
-        for (i = 0; i < s2.hits.length; i++) whyR[s2.hits[i].it.id] = s2.hits[i].why;
+      relaxScan(cat, p, so, rl * 3, rl * 3, o.relaxBudget || RELAX_BUDGET).forEach(function (x) {
+        var r = { drop: p.cons[x.c], items: [], why: Object.create(null) }, list = [], whyR = Object.create(null), j;
+        for (j = 0; j < x.hits.length; j++) { list.push(x.hits[j].it); whyR[x.hits[j].it.id] = x.hits[j].why; }
         list = cat.collapse(list, o.prefer || null).slice(0, rl);
-        for (i = 0; i < list.length; i++) r.why[list[i].id] = whyR[list[i].id] || (list[i]._g && groupWhy(s2.hits, list[i]._g)) || [];
+        for (j = 0; j < list.length; j++) r.why[list[j].id] = whyR[list[j].id] || (list[j]._g && groupWhy(x.hits, list[j]._g)) || [];
         r.items = list;
         out.relax.push(r);
-      }
+      });
     }
     return out;
   }
@@ -507,7 +637,8 @@
    * prepare(catalog, budget) -> true when done: folds the metadata copies of up to `budget` titles per call, so the
    * app can do it in idle slices after a catalog build (like Catalog.prepareSearch) instead of in the first query
    * (measured: about 0.5 s at 100,000 titles that all carry cast and director, on a desktop CPU). Bounded by the
-   * catalog itself (one small object per title that carries such metadata), dropped with the catalog, never stored.
+   * catalog itself (one small object per title that carries such metadata; descriptions folded only up to their first
+   * 500 characters), dropped with the catalog, never stored. The app starts it only once the Search screen was opened.
    */
   function prepare(cat, budget) {
     var items = cat.items, pos = cat._sqPos || 0, end = Math.min(items.length, pos + (budget || 3000));

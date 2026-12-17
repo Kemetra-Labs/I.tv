@@ -78,7 +78,7 @@ test('G2: parse reads only reliable tokens, EN and AR, and leaves every other wo
   assert.deepStrictEqual(p('science fiction'), { s: true, k: '', g: ['scifi'], l: [], y: 0, d: 0, m: 0, w: [] });
   assert.deepStrictEqual(p('films from 2019').y, 2019);
   assert.deepStrictEqual(p('films from 2019').w, []);       // a linking word goes only when something was read
-  assert.deepStrictEqual(p('documentry').g, ['documentary']); // one slip in a long genre word
+  assert.deepStrictEqual(SQ.parse('documentry', { titleWords: {} }).genres.map(function (g) { return g.id; }), ['documentary']); // one slip in a long genre word
   assert.deepStrictEqual(p('dram').g, []);                  // short words never turn into a genre by a slip
   // Unsupported words are not "understood": they stay words to find.
   assert.deepStrictEqual(p('best funny films'), { s: true, k: 'movie', g: [], l: [], y: 0, d: 0, m: 0, w: ['best', 'funny'] });
@@ -333,4 +333,140 @@ test('G2: a structured query on a 20k catalog stays well inside a keystroke budg
   run(c, 'action films under 90 minutes 1999');
   var d = process.hrtime(t0), ms = d[0] * 1e3 + d[1] / 1e6;
   assert.ok(ms < 500, 'took ' + ms + ' ms');
+});
+
+/* ---------------- review fixes (independent review of lane G2) ---------------- */
+
+test('G2 review: the "Without ..." lists come from ONE bounded pass, not one catalog pass per constraint', function () {
+  var list = [];
+  for (var i = 0; i < 1000; i++) list.push(mv('p' + i, 'Title ' + i + ' (' + (1960 + i % 60) + ')', { genre: i % 3 ? 'Drama' : 'Action, Thriller', duration: (60 + i % 90) * 60 }));
+  var c = new CAT.Catalog(list), reads = 0;
+  // Count how often the search looks at a title (every pass reads each title's kind once).
+  c.items.forEach(function (it) { var k = it.kind; Object.defineProperty(it, 'kind', { get: function () { reads++; return k; }, enumerable: true, configurable: true }); });
+  var r = run(c, 'arabic action thriller films 1999 under 90 minutes zzz');
+  assert.strictEqual(r.items.length, 0);
+  assert.ok(r.parsed.cons.length >= 7);
+  assert.ok(reads / list.length <= 5, 'passes over the catalog: ' + (reads / list.length));
+});
+
+test('G2 review: relaxed lists are capped to the first 6 constraints and an item budget, and stay correct', function () {
+  var c = new CAT.Catalog([
+    mv('a', 'AR: Dune Road (1999)', { genre: 'Action, Thriller', duration: 80 * 60 }),   // fails only the words
+    mv('b', 'Dune Zzz (1999)', { genre: 'Action, Thriller', duration: 80 * 60 }),         // fails only the language
+    mv('d', 'AR: Zzz Two (1999)', { genre: 'Action, Thriller', duration: 120 * 60 })      // fails only the length
+  ]);
+  var r = run(c, 'arabic action thriller films 1999 under 90 minutes zzz');
+  assert.deepStrictEqual(r.parsed.cons.map(function (x) { return x.k; }), ['lang', 'genre', 'genre', 'kind', 'year', 'under', 'words']);
+  assert.deepStrictEqual(ids(r), []);
+  // The 7th constraint (the words) is not offered for dropping; the first six are.
+  assert.deepStrictEqual(r.relax.map(function (x) { return x.drop.k + ':' + x.items.map(function (i) { return i.id; }).join(','); }), ['lang:b', 'under:d']);
+  assert.deepStrictEqual(r.relax[0].why.b, [{ k: 'words' }, { k: 'genre', v: 'Action' }, { k: 'genre', v: 'Thriller' }, { k: 'year', v: 1999 }, { k: 'length', v: 80 }]);
+  // The item budget: only the first title is looked at.
+  var b = run(c, 'arabic action thriller films 1999 under 90 minutes zzz', { relaxBudget: 2 });
+  assert.deepStrictEqual(b.relax.map(function (x) { return x.drop.k; }), ['lang']);
+});
+
+test('G2 review: a many-constraint query that finds nothing stays inside a keystroke budget at 100k titles', function () {
+  var list = [];
+  for (var i = 0; i < 100000; i++) list.push(mv('p' + i, 'Title ' + i + ' (' + (1960 + i % 60) + ')', { group: i % 7 ? 'Movies' : 'Arabic Movies',
+    genre: i % 3 ? 'Drama, Comedy' : 'Action, Thriller', duration: i % 4 ? 0 : (60 + i % 90) * 60, cast: i % 2 ? 'Some Person, Other Name' : '' }));
+  var c = new CAT.Catalog(list), q = 'arabic action thriller comedy drama series 1999 under 90 minutes zzz';
+  run(c, q); // the first query folds the cast copies (the app does it in idle slices)
+  var t0 = process.hrtime();
+  run(c, q);
+  var d = process.hrtime(t0), ms = d[0] * 1e3 + d[1] / 1e6;
+  assert.ok(ms < 400, 'took ' + ms + ' ms');
+});
+
+test('G2 review: compound lengths are read whole, and a length read only in part is not read at all', function () {
+  function m(q) { return SQ.parse(q).maxMin; }
+  assert.strictEqual(m('أقل من ساعة ونصف'), 90);
+  assert.strictEqual(m('أفلام أقل من ساعة ونص'), 90);
+  assert.strictEqual(m('أقل من ساعة و30 دقيقة'), 90);
+  assert.strictEqual(m('أقل من ساعة و 30 دقيقة'), 90);
+  assert.strictEqual(m('أقل من ساعتين إلا ربع'), 105);
+  assert.strictEqual(m('أقل من ساعتين وربع'), 135);
+  assert.strictEqual(m('under an hour and a half'), 90);
+  assert.strictEqual(m('films under 1 and a half hours'), 90);
+  assert.strictEqual(m('less than 1 hour 30 minutes'), 90);
+  assert.strictEqual(m('under 2 hours and a quarter'), 135);
+  assert.deepStrictEqual(SQ.parse('أقل من ساعة ونصف').words, []);
+  assert.deepStrictEqual(SQ.parse('less than 1 hour 30 minutes').words, []);
+  // Something after the length that still talks about a length but cannot be read: never a narrower limit.
+  assert.strictEqual(m('films under an hour and a third'), 0);
+  assert.strictEqual(m('under 1 hour 30'), 0);
+  assert.strictEqual(m('under 90 minutes and a half'), 0);
+  assert.strictEqual(m('أقل من ساعة وثلث'), 0);
+  // A year after a length is a year.
+  var y = SQ.parse('movies under 2 hours 2019');
+  assert.strictEqual(y.maxMin, 120);
+  assert.strictEqual(y.year, 2019);
+});
+
+test('G2 review: a one-slip genre needs 7+ letters, the title word index, and a word no title uses', function () {
+  function g(q, tw) { return SQ.parse(q, { titleWords: tw }).genres.map(function (x) { return x.id; }); }
+  assert.deepStrictEqual(g('comely', {}), []);                 // 6 letters: never a slip of Comedy
+  assert.deepStrictEqual(g('mastery', { mastery: [0] }), []);  // a word of a title: never Mystery
+  assert.deepStrictEqual(g('thriler', {}), ['thriller']);
+  assert.deepStrictEqual(SQ.parse('thriler').genres, []);       // no word index yet: no slip is read
+  var c = new CAT.Catalog([mv('1', 'The Auction House'), mv('2', 'Fast Cars', { genre: 'Action' })]);
+  c.prepareSearch(1e9);
+  var r = run(c, 'auction');
+  assert.deepStrictEqual(ids(r), ['1']);
+  assert.deepStrictEqual(r.understood, []);
+  var t = new CAT.Catalog([mv('1', 'Night Ride', { genre: 'Thriller' })]);
+  assert.deepStrictEqual(ids(run(t, 'thriler films')), []);     // index not built: not read
+  t.prepareSearch(1e9);
+  assert.deepStrictEqual(ids(run(t, 'thriler films')), ['1']);
+});
+
+test('G2 review: an Arabic description without an English one never reads as "undefined"', function () {
+  var c = new CAT.Catalog([mv('1', 'Quiet Sea', { plotAr: 'قصة بحار يعود إلى قريته' })]);
+  assert.deepStrictEqual(ids(run(c, 'undefined')), []);
+  assert.deepStrictEqual(ids(run(c, 'قريته')), ['1']);
+  assert.ok(c.get('1')._sq.pn.indexOf('undefined') < 0);
+});
+
+test('G2 review: description matching reads the first 500 characters; idle folding waits for the Search screen', function () {
+  var filler = new Array(120).join('lorem ');                    // about 714 characters
+  var c = new CAT.Catalog([mv('1', 'Early', { plot: 'zebracorn ' + filler }), mv('2', 'Late', { plot: filler + 'unicornfish' })]);
+  assert.deepStrictEqual(ids(run(c, 'zebracorn')), ['1']);
+  assert.deepStrictEqual(ids(run(c, 'unicornfish')), []);        // past the first 500 characters
+  assert.ok(c.get('2')._sq.pn.length <= 502);
+  // The app folds metadata copies in idle slices only after the Search screen was opened once.
+  var app = fs.readFileSync(path.join(__dirname, '..', 'js/app.js'), 'utf8');
+  assert.ok(/app\.searchUsed && ITV\.searchq && !ITV\.searchq\.prepare\(/.test(app), 'prepare gated on app.searchUsed');
+  assert.ok(/app\.searchOpened = function/.test(app));
+  var ui = fs.readFileSync(path.join(__dirname, '..', 'js/ui/screens-browse.js'), 'utf8');
+  assert.ok(/ITV\.screens\.search = function \(app\) \{\s*\/\/[^\n]*\n\s*if \(app\.searchOpened\) app\.searchOpened\(\);/.test(ui), 'the Search screen starts it');
+});
+
+test('G2 review: titles left out of a length limit are counted once per version group', function () {
+  var c = new CAT.Catalog([
+    mv('v1', 'Big Heist 4K (2019)', { tmdb: '77' }), mv('v2', 'Big Heist HD (2019)', { tmdb: '77' }),
+    mv('o', 'Other Film'), mv('s', 'Short One', { duration: 80 * 60 })
+  ]);
+  assert.strictEqual(c.get('v1')._g, c.get('v2')._g);
+  var r = run(c, 'movies under 90 minutes');
+  assert.deepStrictEqual(ids(r), ['s']);
+  assert.strictEqual(r.unknownLen, 2);
+});
+
+test('G2 review: leftover words must start a title word in the field pass (cast word starts are not outranked)', function () {
+  var c = new CAT.Catalog([mv('k', 'Khalil Returns', { genre: 'Drama' }), mv('a', 'Desert Road', { genre: 'Drama', cast: 'Ali Suliman' })]);
+  var r = run(c, 'drama ali');
+  assert.deepStrictEqual(ids(r), ['a']);
+  assert.deepStrictEqual(r.why.a[0], { k: 'cast', v: 'Ali Suliman' });
+  assert.deepStrictEqual(run(c, 'drama ret').why.k, [{ k: 'words' }, { k: 'genre', v: 'Drama' }]);
+  assert.deepStrictEqual(ids(run(c, 'ali')), ['k', 'a']);         // the plain title search is unchanged
+});
+
+test('G2 review: decade words with or without ال and in English, عائلة is Family, حركة is a word', function () {
+  assert.strictEqual(SQ.parse('أفلام تسعينات').decade, 1990);
+  assert.strictEqual(SQ.parse('ثمانينات').decade, 1980);
+  assert.strictEqual(SQ.parse('السبعينيات').decade, 1970);
+  assert.strictEqual(SQ.parse('nineties comedy').decade, 1990);
+  assert.strictEqual(SQ.parse('eighties').decade, 1980);
+  assert.deepStrictEqual(SQ.parse('أفلام عائلة').genres.map(function (g) { return g.id; }), ['family']);
+  assert.strictEqual(SQ.parse('حركة').structured, false);
 });

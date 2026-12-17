@@ -1418,6 +1418,8 @@
   }
 
   ITV.screens.search = function (app) {
+    // Lane G2: the metadata copies field matches read are folded in idle slices only after the first visit here.
+    if (app.searchOpened) app.searchOpened();
     var el = D.h('div', 'scr scr-search');
     var left = D.h('div', 'search-left');
     var field = D.h('div', 'search-field');
