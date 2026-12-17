@@ -496,7 +496,11 @@ test('flow: search, preview, use, undo, back to automatic, reset, review; exactl
     prompt: function (o) { dialogs.push({ kind: 'prompt', o: o }); },
     confirm: function (text, yes, label, o) { dialogs.push({ kind: 'confirm', text: text, yes: yes }); }
   };
-  var sandbox = { ITV: { dom: {}, ui: ui, util: U, i18n: I, screens: {}, titles: TT, channels: CH, xmltv: X, epgmap: EM }, document: {}, setTimeout: function (fn) { queue.push(fn); return 0; }, clearTimeout: function () {}, console: console };
+  // The screen code reads the clock (Date.now) for the preview; the test guide is built around NOW, so the sandbox clock is NOW too
+  // (with the real clock this flow passed only within 30 minutes of NOW and failed on every later run).
+  function FakeDate() { var a = [null].concat([].slice.call(arguments)); return a.length > 1 ? new (Function.prototype.bind.apply(Date, a))() : new Date(NOW); }
+  FakeDate.now = function () { return NOW; }; FakeDate.UTC = Date.UTC; FakeDate.parse = Date.parse;
+  var sandbox = { ITV: { dom: {}, ui: ui, util: U, i18n: I, screens: {}, titles: TT, channels: CH, xmltv: X, epgmap: EM }, document: {}, Date: FakeDate, setTimeout: function (fn) { queue.push(fn); return 0; }, clearTimeout: function () {}, console: console };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js/ui/screen-live.js'), 'utf8'), sandbox);
   var UIX = sandbox.ITV.epgMapUI;
@@ -725,7 +729,11 @@ test('preview wording: only "not loaded yet" when not loaded, "no programmes" on
   var vm = require('vm'), CH = require('../js/core/channels.js'), TT = require('../js/core/titles.js'), U = require('../js/core/util.js');
   var dialogs = [], queue = [];
   var ui = { menu: function (o) { dialogs.push(o); }, prompt: function (o) { dialogs.push(o); }, confirm: function () {} };
-  var sandbox = { ITV: { dom: {}, ui: ui, util: U, i18n: I, screens: {}, titles: TT, channels: CH, xmltv: X, epgmap: EM }, document: {}, setTimeout: function (fn) { queue.push(fn); return 0; }, clearTimeout: function () {}, console: console };
+  // The screen code reads the clock (Date.now) for the preview; the test guide is built around NOW, so the sandbox clock is NOW too
+  // (with the real clock this flow passed only within 30 minutes of NOW and failed on every later run).
+  function FakeDate() { var a = [null].concat([].slice.call(arguments)); return a.length > 1 ? new (Function.prototype.bind.apply(Date, a))() : new Date(NOW); }
+  FakeDate.now = function () { return NOW; }; FakeDate.UTC = Date.UTC; FakeDate.parse = Date.parse;
+  var sandbox = { ITV: { dom: {}, ui: ui, util: U, i18n: I, screens: {}, titles: TT, channels: CH, xmltv: X, epgmap: EM }, document: {}, Date: FakeDate, setTimeout: function (fn) { queue.push(fn); return 0; }, clearTimeout: function () {}, console: console };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js/ui/screen-live.js'), 'utf8'), sandbox);
   var store = S.makeStore(S.memoryLs()), lib = new L.Library(store, 'pvw'), ch = live(1);

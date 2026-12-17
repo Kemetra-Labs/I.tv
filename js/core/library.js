@@ -125,19 +125,55 @@
     return out;
   }
 
+  // L1: saved data is read back as it is, and a store can hold anything (a half-written value, another build's shape, a
+  // hand edit): a favorites value of `null`, a history of `5` or a progress entry of `true` made isFavorite, addHistory,
+  // saveProgress and continueWatching throw for the rest of the session. Each container keeps its valid entries and
+  // drops the rest (a valid favorite or position is never lost with a bad neighbour). Valid data comes back unchanged.
+  function prim(v) { return v !== null && typeof v !== 'object' && typeof v !== 'function'; }
+  function fin(v) { return typeof v === 'number' && isFinite(v); }
+  function isArray(v) { return Object.prototype.toString.call(v) === '[object Array]'; }
+  function cleanMap(v, ok) {
+    var out = {};
+    if (!v || typeof v !== 'object' || isArray(v)) return out;
+    for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k) && k !== '__proto__' && ok(v[k])) out[k] = v[k];
+    return out;
+  }
+  function truthy(v) { return prim(v) && !!v; }
+  function cleanProgressEntry(e) { return !!e && typeof e === 'object' && !isArray(e) && fin(e.pos) && fin(e.dur) && fin(e.ts); }
+  function cleanReminder(e) { return !!e && typeof e === 'object' && !isArray(e) && fin(e.start) && fin(e.stop); }
+  function cleanList(v, ok, max) {
+    var out = [];
+    if (!isArray(v)) return out;
+    for (var i = 0; i < v.length && out.length < max; i++) if (ok(v[i])) out.push(v[i]);
+    return out;
+  }
+  function historyEntry(e) { return !!e && typeof e === 'object' && !isArray(e) && typeof e.id === 'string'; }
+  function isString(v) { return typeof v === 'string'; }
+  function cleanPrefs(v) {
+    var out = U.extend({}, DEFAULT_PREFS);
+    if (!v || typeof v !== 'object' || isArray(v)) return out;
+    for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k) && k !== '__proto__') {
+      // A known setting keeps the type of its default (a number where a string is expected would reach Settings and the
+      // player as it is); a setting this build does not know is carried unchanged, as before.
+      if (Object.prototype.hasOwnProperty.call(DEFAULT_PREFS, k)) { if (typeof v[k] !== typeof DEFAULT_PREFS[k] || (typeof v[k] === 'number' && !isFinite(v[k]))) continue; }
+      out[k] = v[k];
+    }
+    return out;
+  }
+
   function Library(store, profileId) {
     this.store = store;
     this.ns = 'p.' + (profileId || 'default') + '.';
     this.data = {
-      favorites: store.get(this.ns + 'favorites', {}),
-      watchlist: store.get(this.ns + 'watchlist', {}),
-      progress: store.get(this.ns + 'progress', {}),
-      watched: store.get(this.ns + 'watched', {}),
-      history: store.get(this.ns + 'history', []),
-      recentLive: store.get(this.ns + 'recentLive', []),
-      hidden: store.get(this.ns + 'hidden', {}),
-      reminders: store.get(this.ns + 'reminders', {}),
-      chnum: store.get(this.ns + 'chnum', {}),
+      favorites: cleanMap(store.get(this.ns + 'favorites', {}), truthy),
+      watchlist: cleanMap(store.get(this.ns + 'watchlist', {}), truthy),
+      progress: cleanMap(store.get(this.ns + 'progress', {}), cleanProgressEntry),
+      watched: cleanMap(store.get(this.ns + 'watched', {}), truthy),
+      history: cleanList(store.get(this.ns + 'history', []), historyEntry, HISTORY_MAX),
+      recentLive: cleanList(store.get(this.ns + 'recentLive', []), isString, RECENT_LIVE_MAX),
+      hidden: cleanMap(store.get(this.ns + 'hidden', {}), truthy),
+      reminders: cleanMap(store.get(this.ns + 'reminders', {}), cleanReminder),
+      chnum: cleanMap(store.get(this.ns + 'chnum', {}), fin),
       // Round 5. Old saved data has neither key: both start empty.
       collections: cleanCollections(store.get(this.ns + 'collections', [])),
       versions: plainMap(store.get(this.ns + 'versions', {})),
@@ -156,7 +192,7 @@
       ident: ID.clean(store.get(this.ns + 'ident', null)),
       // Round 7. The viewer's own channel groups ([{id, name, ids, ts}], same shape and limits as collections).
       chgroups: cleanCollections(store.get(this.ns + 'chgroups', [])),
-      prefs: U.extend({}, DEFAULT_PREFS, store.get(this.ns + 'prefs', {}))
+      prefs: cleanPrefs(store.get(this.ns + 'prefs', {}))
     };
     this.dirty = {};
     this.timer = null;
@@ -175,8 +211,11 @@
   Library.prototype.flush = function () {
     clearTimeout(this.timer); this.timer = null;
     if (this.closed) { this.dirty = {}; return; } // the profile was removed: write nothing back
-    for (var k in this.dirty) if (this.dirty.hasOwnProperty(k)) this.store.set(this.ns + k, this.data[k]);
-    this.dirty = {};
+    // L1: a write the store refused (quota) keeps its key dirty, so the next flush tries again instead of forgetting the
+    // change; the data stays in memory meanwhile. No timer is set for the retry (a full store would be hammered).
+    var failed = {};
+    for (var k in this.dirty) if (this.dirty.hasOwnProperty(k) && this.store.set(this.ns + k, this.data[k]) === false) failed[k] = true;
+    this.dirty = failed;
   };
 
   /* ---------- sets ---------- */
