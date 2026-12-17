@@ -554,6 +554,11 @@
       'health.epgManualNote': 'Matches you made yourself (Live TV > Sort & filter > Guide match). Press OK to reset them all.',
       'health.p.epgMap': '{n} manual guide matches need attention.', 'health.p.epgMap.one': 'One manual guide match needs attention.', 'health.p.epgMap.two': 'Two manual guide matches need attention.', 'health.p.epgMap.few': '{n} manual guide matches need attention.', 'health.p.epgMap.many': '{n} manual guide matches need attention.',
       'health.a.epgMap': 'They are listed below. Until fixed, those channels use the automatic match.',
+      // Personalized Home (lane K; js/core/homeorder.js, Settings > Home screen)
+      'set.homeCtx': 'Adapt Home to the time of day', 'set.homeCtxNote': 'Off by default. Moves a few existing rows up (news in the morning, live channels and sports in the evening), never above Continue watching, and never while you browse. Your own order always wins.',
+      'set.homeCtx.morning': 'Now: morning, news first.', 'set.homeCtx.evening': 'Now: evening, live channels and sports first.', 'set.homeCtx.none': 'Now: nothing is moved at this hour.', 'set.homeCtx.ordered': 'Not used while you have your own order.',
+      'set.homeShow': 'Show this row', 'set.homeHide': 'Hide this row', 'set.homeUp': 'Move up', 'set.homeDown': 'Move down', 'set.homeTop': 'Move to the top',
+      'set.homeReset': 'Reset Home to the default', 'set.homeResetNote': 'Default order, every row shown, time of day off.', 'set.homeResetDone': 'Home is back to the default.',
       // My Entertainment Insights (lane E2; js/core/insights.js, js/ui/screen-insights.js)
       'ins.entry': 'My Entertainment Insights', 'ins.entryNote': 'Optional and private to this profile. Off until you turn it on.',
       'ins.title': 'My Entertainment Insights', 'ins.toggle': 'Count my viewing',
@@ -1126,6 +1131,11 @@
       'health.epgManualNote': 'مطابقات أجريتَها بنفسك (البث المباشر > الفرز والتصفية > مطابقة الدليل). اضغط OK لإعادة ضبطها كلها.',
       'health.p.epgMap': 'تحتاج {n} مطابقة دليل يدوية إلى انتباه.', 'health.p.epgMap.one': 'تحتاج مطابقة دليل يدوية واحدة إلى انتباه.', 'health.p.epgMap.two': 'تحتاج مطابقتا دليل يدويتان إلى انتباه.', 'health.p.epgMap.few': 'تحتاج {n} مطابقات دليل يدوية إلى انتباه.', 'health.p.epgMap.many': 'تحتاج {n} مطابقةً دليل يدوية إلى انتباه.',
       'health.a.epgMap': 'هي مدرجة أدناه. إلى أن تُصلَح، تستخدم تلك القنوات المطابقة التلقائية.',
+      // Personalized Home (lane K)
+      'set.homeCtx': 'تكييف الرئيسية مع وقت اليوم', 'set.homeCtxNote': 'متوقف افتراضيًا. يرفع بعض الصفوف الموجودة (الأخبار صباحًا، والقنوات المباشرة والرياضة مساءً)، ولا يتجاوز متابعة المشاهدة، ولا يتحرك أثناء التصفح. ترتيبك الخاص له الأولوية دائمًا.',
+      'set.homeCtx.morning': 'الآن: صباحًا، الأخبار أولًا.', 'set.homeCtx.evening': 'الآن: مساءً، القنوات المباشرة والرياضة أولًا.', 'set.homeCtx.none': 'الآن: لا يُنقل شيء في هذه الساعة.', 'set.homeCtx.ordered': 'لا يُستخدم ما دام لديك ترتيبك الخاص.',
+      'set.homeShow': 'إظهار هذا الصف', 'set.homeHide': 'إخفاء هذا الصف', 'set.homeUp': 'نقل لأعلى', 'set.homeDown': 'نقل لأسفل', 'set.homeTop': 'نقل إلى الأعلى',
+      'set.homeReset': 'إعادة الرئيسية إلى الافتراضي', 'set.homeResetNote': 'الترتيب الافتراضي، كل الصفوف ظاهرة، وقت اليوم متوقف.', 'set.homeResetDone': 'عادت الرئيسية إلى الافتراضي.',
       // My Entertainment Insights (lane E2)
       'ins.entry': 'ملخّص مشاهداتي الترفيهية', 'ins.entryNote': 'اختياري وخاص بهذا الملف الشخصي. متوقف إلى أن تشغّله.',
       'ins.title': 'ملخّص مشاهداتي الترفيهية', 'ins.toggle': 'احتساب مشاهداتي',
