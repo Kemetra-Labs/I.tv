@@ -181,7 +181,7 @@
   /* Rarely used modules load on first use (final review TV-6: less script to parse on every start, which
      is slow on Chromium 38/47). Each script is a plain <script> added in order; no build step. Health
      recording (js/core/health.js) stays in index.html: it runs from the start. */
-  var LAZY = { transfer: ['js/core/transfer.js', 'js/ui/screen-transfer.js'], health: ['js/ui/screen-health.js'], insights: ['js/ui/screen-insights.js'] };
+  var LAZY = { transfer: ['js/core/transfer.js', 'js/ui/screen-transfer.js'], health: ['js/ui/screen-health.js'], insights: ['js/ui/screen-insights.js'], sportsguide: ['js/ui/screen-sportsguide.js'] };
   var lazyState = {};
   // need(name, cb(err)): cb runs once the module's scripts ran (at once when they already have).
   app.need = function (name, cb) {

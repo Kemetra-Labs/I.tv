@@ -177,6 +177,11 @@
       title: 'ins.title', back: 'help.back.insights', info: 'panel',
       bar: [['ok', 'player.hintChoose'], ['green', 'hint.search'], ['back', '']],
       panel: [['ud', 'help.move'], ['ok', 'player.hintChoose'], ['green', 'help.searchAnywhere'], ['info', 'help.title']]
+    },
+    sportsguide: {
+      title: 'spg.title', back: 'help.back.sportsguide', info: 'panel',
+      bar: [['ok', 'player.hintChoose'], ['green', 'hint.search'], ['back', '']],
+      panel: [['ud', 'help.move'], ['ok', 'player.hintChoose'], ['green', 'help.searchAnywhere'], ['info', 'help.title']]
     }
   };
 

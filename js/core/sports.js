@@ -126,11 +126,13 @@
   }
 
   // Splits upcoming entries by the TV's local day: [{day: 0 (today) | 1 (tomorrow) | 2, items}].
+  // Day starts are local calendar midnights (from y / m / d), not "start + n x 24 h": a day is 23 or 25 hours long where
+  // the clock changes, and 24-hour arithmetic put a programme just after midnight into the wrong day (lane I1).
   function byDay(entries, now) {
-    var d0 = new Date(now); d0.setHours(0, 0, 0, 0);
-    var base = d0.getTime(), out = [], at = {};
+    var d = new Date(now), y = d.getFullYear(), m = d.getMonth(), n = d.getDate();
+    var t1 = new Date(y, m, n + 1).getTime(), t2 = new Date(y, m, n + 2).getTime(), out = [], at = {};
     for (var i = 0; i < entries.length; i++) {
-      var day = Math.max(0, Math.min(2, Math.floor((entries[i].prog.start - base) / 86400000)));
+      var s = entries[i].prog.start, day = s < t1 ? 0 : s < t2 ? 1 : 2;
       if (at[day] == null) { at[day] = out.length; out.push({ day: day, items: [] }); }
       out[at[day]].items.push(entries[i]);
     }

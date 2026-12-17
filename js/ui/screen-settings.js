@@ -408,6 +408,8 @@
         out.push({ id: 'xferIn', label: t('set.xferIn'), note: t('set.xferInHint', { p: app.profileName(app.profile) }), action: function () { app.need('transfer', function (err) { if (!err) ITV.transferUI.importFlow(app, refill); }); } });
         // Lane E2 (appended last, shown even when off so it can be turned on there): optional, private viewing insights.
         out.push({ id: 'insights', label: t('ins.entry'), value: L.insightsOn() ? t('common.on') : t('common.off'), note: t('ins.entryNote'), action: function () { app.go('insights'); } });
+        // Lane I1 (after the insights row): optional names the viewer follows, matched against the guide on this TV.
+        out.push({ id: 'sportsguide', label: t('spg.entry'), value: ITV.i18n.plural('spg.count', L.sgData().e.length), note: t('spg.entryNote'), action: function () { app.go('sportsguide'); } });
       } else if (sec === 'health') {
         // The Health Center is its own screen; this row says whether anything needs a look.
         var probs = [];

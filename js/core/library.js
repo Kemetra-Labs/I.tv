@@ -13,6 +13,7 @@
   var ID = isNode ? require('./identity.js') : root.ITV.identity;
   var TP = isNode ? require('./trackprefs.js') : root.ITV.trackprefs;
   var INS = isNode ? require('./insights.js') : root.ITV.insights;
+  var SG = isNode ? require('./sportsguide.js') : root.ITV.sportsguide;
 
   var FLUSH_MS = 10000;
   var MIN_RESUME_SEC = 15;       // below this we start from the beginning
@@ -191,6 +192,9 @@
       // Lane E2. Optional private viewing aggregates (js/core/insights.js): off by default, one object per profile, never in
       // a transfer code, a backup or the companion. Old saved data has no key: counting is off and nothing is stored.
       insights: INS.clean(store.get(this.ns + 'insights', null)),
+      // Lane I1. The names (teams, leagues, programmes) this profile follows and its match corrections (js/core/sportsguide.js):
+      // typed by the viewer, bounded, never in a transfer code, a backup or the companion. Old saved data has no key: starts empty.
+      sgteams: SG.clean(store.get(this.ns + 'sgteams', null)),
       // Lane G1. What each saved id was (provider metadata only), so a saved entry can follow a title whose id changed
       // (js/core/identity.js). Old saved data has no key: starts empty and fills at the next whole refresh.
       ident: ID.clean(store.get(this.ns + 'ident', null)),
@@ -466,6 +470,41 @@
     this.touch('insights', true);
     return true;
   };
+  // Lane I1: My teams & programmes. Edits are the viewer's own and are written at once, except in a private session, where
+  // nothing about what the viewer follows is stored (the edit is refused; the screen says so).
+  Library.prototype.sgData = function () { return this.data.sgteams; };
+  Library.prototype.sgAdd = function (name) {
+    if (this.privateSession) return { ok: false, reason: 'private' };
+    var r = SG.add(this.data.sgteams, name);
+    if (r.ok) this.touch('sgteams', true);
+    return r;
+  };
+  Library.prototype.sgRemove = function (i) {
+    if (this.privateSession) return false;
+    if (!SG.remove(this.data.sgteams, i)) return false;
+    this.touch('sgteams', true);
+    return true;
+  };
+  Library.prototype.sgDismiss = function (key) {
+    if (this.privateSession || !SG.dismiss(this.data.sgteams, key)) return false;
+    this.touch('sgteams', true);
+    return true;
+  };
+  Library.prototype.sgConfirm = function (key) {
+    if (this.privateSession || !SG.confirm(this.data.sgteams, key)) return false;
+    this.touch('sgteams', true);
+    return true;
+  };
+  Library.prototype.sgResetCorrections = function () {
+    if (this.privateSession || !SG.resetCorrections(this.data.sgteams)) return false;
+    this.touch('sgteams', true);
+    return true;
+  };
+  Library.prototype.sgReset = function () {
+    if (this.privateSession || !SG.reset(this.data.sgteams)) return false;
+    this.touch('sgteams', true);
+    return true;
+  };
   // Lane C1: evidence about which source worked. Not kept in a private session; a Kids profile learns like any other.
   Library.prototype.recordSource = function (url, type, now) {
     if (this.privateSession || !this.data.prefs.smartSources) return false;
@@ -581,7 +620,7 @@
   /* ---------- profiles ---------- */
   // [{id, name, kids}] for the whole TV; each profile keeps its own library under 'p.<id>.'.
   var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum',
-    'collections', 'versions', 'chstats', 'sstats', 'epgmap', 'recs', 'chgroups', 'ident', 'tprefs', 'insights'];
+    'collections', 'versions', 'chstats', 'sstats', 'epgmap', 'recs', 'chgroups', 'ident', 'tprefs', 'insights', 'sgteams'];
   var profiles = {
     MAX: PROFILES_MAX,
     list: function (store) {
@@ -840,7 +879,7 @@
   };
 
   var api = { Library: Library, nextEpisode: nextEpisode, isDone: isDone, DEFAULT_PREFS: DEFAULT_PREFS, profiles: profiles, RETRY_CHOICES: RETRY_CHOICES, START_TIMEOUT_CHOICES: START_TIMEOUT_CHOICES,
-    COLLECTIONS_MAX: COLLECTIONS_MAX, COLLECTION_ITEMS_MAX: COLLECTION_ITEMS_MAX, COLLECTION_NAME_MAX: COLLECTION_NAME_MAX, PROFILE_KEYS: PROFILE_KEYS, LIVE_SORTS: LIVE_SORTS, LIVE_MERGES: LIVE_MERGES, THEMES: THEMES,
+    REMINDERS_MAX: REMINDERS_MAX, COLLECTIONS_MAX: COLLECTIONS_MAX, COLLECTION_ITEMS_MAX: COLLECTION_ITEMS_MAX, COLLECTION_NAME_MAX: COLLECTION_NAME_MAX, PROFILE_KEYS: PROFILE_KEYS, LIVE_SORTS: LIVE_SORTS, LIVE_MERGES: LIVE_MERGES, THEMES: THEMES,
     AUDIO_LANGS: AUDIO_LANGS, SUB_LANGS: SUB_LANGS, REFRESH_CHOICES: REFRESH_CHOICES, SAVER_CHOICES: SAVER_CHOICES, STILL_CHOICES: STILL_CHOICES, PREF_CHOICES: PREF_CHOICES, prefOk: prefOk };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.library = api; }

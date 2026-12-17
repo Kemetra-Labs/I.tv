@@ -183,6 +183,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Player (H2) | Seek and skip polish, Go to time, error classification with evidence, progress and resume robustness | IMPLEMENTED AND VERIFIED (unit, real engine and player screen on a fake clock); native AVPlay / HTML5 seek and error reporting DEVICE VALIDATION REQUIRED | test/playback-h2.test.js, test/playerr.test.js; TEST-MATRIX PB-1 |
 | Library (H2) | Intro / recap / credits skip | STILL NOT SUPPORTED / DEFERRED (no guessed offsets, no fingerprinting) | docs/EVOLUTION.md H2 |
 | Personal (E2) | My Entertainment Insights: observed viewing minutes (last 7 days, and the 7 complete days to yesterday vs the 7 before, per day), favorite genres, most watched channels and titles, finished films / episodes; opt-in, per profile, Delete and off controls, 60-day retention, coverage-labelled | IMPLEMENTED AND VERIFIED (unit, real screen on a fake DOM and clock); counting accuracy on AVPlay / HTML5 and live time events DEVICE VALIDATION REQUIRED | test/insights.test.js, test/insights-screen.test.js, TEST-MATRIX INS-1 |
+| Smart sports (I1) | My teams & programmes: names the viewer follows (team, league, programme) found in the guide already loaded, a personal today / tomorrow list (now, up next, later) on channels playable now, confidence labels, Not sure list, corrections, reminder once per programme, Watch now through the ordinary player; plus the Sports Center DST day fix | IMPLEMENTED AND VERIFIED (unit, real screen on a fake DOM and clock, DST zones); behaviour on a TV with a real guide DEVICE VALIDATION REQUIRED | test/sports-guide.test.js, test/sports-guide-screen.test.js; TEST-MATRIX SP-2; docs/EVOLUTION.md I1 |
 | Personal (R9) | Because you watched, More like this, recommended genres, Unfinished series, Up next | IMPLEMENTED AND VERIFIED (unit, desktop); Xtream lazy episode lists Node only | recommend-r9, r9.js |
 | Home | Honest Top 10 (council idea 7): huge outlined rank numerals + posters after Suggested for You, ranked by ONE named source. Candidates are cleaned provider ratings only (finite, in (0,10], known year, poster; one per version group and per provider TMDB id; adult-flagged, adult-named, hidden, Kids-blocked and unavailable titles never enter). With the user's TMDB key at most 30 candidates verify in the background (4 lookups in flight, cached answers free, private session cache-only); ten or more with vote_count >= 5 re-rank the row by TMDB alone and relabel it, otherwise the provider row stands unmixed and labelled provider. Fewer than ten eligible titles (M3U, a provider without ratings): no row, no invented stars. Hideable in Settings > Home rows like every row; the 200 px numeral is the one declared display exception in the css header | IMPLEMENTED AND VERIFIED (unit); look, numeral legibility and TMDB re-rank on a TV DEVICE VALIDATION REQUIRED | test/top10.test.js; TEST-MATRIX T10-1 |
 | Personal (R9) | Channel time by time of day, "Your channels now", Most watched | IMPLEMENTED AND VERIFIED (unit, desktop) | chanstats.test.js, r9.js |
@@ -2293,3 +2294,117 @@ exclusion, hostile saved data, complete-day comparison, finished-titles coverage
 persistence / reset / quota / profile removal, privacy walls, wiring and docs) and `test/insights-screen.test.js` (13: the real screen
 on a fake DOM with the real `VList` and dialogs: states, switch, delete confirmation, Kids and blocked naming, remote navigation without a
 trap, Arabic plurals, strings). Both use only injected clocks and pass with the system clock shifted by plus or minus 400 days.
+
+## My teams & programmes (2026-12-17, lane I1)
+
+An optional, per-profile personal daily guide for the teams, leagues and programmes the viewer follows. It extends the
+existing guide, Sports Center, reminders and Live TV; it adds no data source, no schedule, no network call and no new
+permission. Entry: the last chip row of the Sports screen (after the Sports Center rows, before the provider's categories)
+and Settings > Personal (after My Entertainment Insights). Nothing opens by itself and nothing appears on Home.
+
+### Audit: what already existed (read from the code, not assumed)
+
+| Area | What it already did | Verdict |
+|---|---|---|
+| Sports Center (`js/core/sports.js`, `sportsRows` in `screens-browse.js`) | Guide-only classification of programmes into sports (category and title words, EN and AR, ambiguous words such as "rally" weak); chips only for sports present; Live now, Today, Tomorrow, Later; a sliced collector; 60 s cache; a favorites row | kept, reused (`sports.classify`) |
+| Day grouping (`sports.byDay`) | Local day start plus `floor(diff / 86400000)` | **defect**: on a day with 23 or 25 hours a programme just after local midnight landed in the wrong day (spring forward 2026-03-08: a 00:10 programme the next day was listed under Today). Fixed with local calendar day starts; pinned in America/New_York |
+| Reminders (`Library.toggleReminder`) | One reminder per channel id and start; 100 kept, the furthest dropped to make room; a prompt when the programme starts | kept. The same programme on two duplicate channels is two reminders; the new screen therefore reads reminders by start and title across the row's channels, sets one and cancels all, and refuses at the limit instead of dropping another reminder |
+| Programme card, `app.play`, Live preview | One stream at a time; the preview is the Live TV screen's own | reused: Watch now calls `app.play`; this screen starts no preview and calls no engine function (tested) |
+| Favorites, own channel groups, own channel numbers, version / source merging | Groups kept by id; numbers kept by id in `chnum` and re-applied after every catalog build; `collapse` makes one row per station and lets a favorite or numbered copy stand for it | audited with a refresh scenario in `test/sports-guide.test.js`: **no defect**. One design limit, recorded and not changed: a number equal to the provider's own number is not stored (`pruneNumbers`), so that channel follows a later provider renumbering (for example favorites numbered 1, 2, 3 where one already had its number) |
+| C3 guide mapping (`epgmap`) | The viewer's own channel to guide-channel matches; resolved by `Guide.resolve` | reused unchanged: the new code asks `guide.resolve` for each channel's feed, so a manual match applies |
+
+### What was added
+
+- `js/core/sportsguide.js` (pure, ES5, injected clock). Library key `sgteams` per profile (in `PROFILE_KEYS`):
+  `{v: 1, e: [{n: name}], x: [hash], c: [hash]}`. Names are what the viewer typed (display text, cleaned, at most 40
+  characters, at most 20 names, de-duplicated after folding); `x` (hidden) and `c` (confirmed) are 8-hex hashes of
+  (folded name, folded programme title), at most 60 and 40, newest kept. Everything else is derived on load. A saved object is rebuilt entry by entry
+  (wrong types, `__proto__`, NaN, control and bidi characters, huge lists all dropped). A refused write (quota) stays dirty and is
+  retried at the next flush. Edits are written at once and are refused in a private session (a message says so; nothing is stored).
+  Not in transfer codes, settings backups or the phone companion; not removed by Clear history (it is a setting, not viewing history).
+- Matching, only against programmes in the loaded guide, only on channels the caller can play now:
+  text is folded by `U.normalize` (case, Latin accents, Arabic diacritics and letter variants) and, in Arabic, the leading article
+  "al-" and "wal-" is dropped from each word; a name matches only as whole words in order. Labels: **exact** (the viewer's own text,
+  whole words, in the title), **alias** (another spelling of a name in a bounded curated table of about 30 unambiguous clubs and
+  competitions, EN and AR, not a data feed), **unknown**. Always unknown: a name under 3 characters or digits only; only general words
+  ("news", "league", "أخبار"); a bare name that several clubs share (Al Ahly / Al Ahli, Al Hilal, Al Nassr, United, City, Real, Inter ...);
+  a match found only in the description; a curated name whose programme is not shown as that sport (`sports.classify`: "Real Madrid"
+  basketball, a "Barcelona" city documentary, "Formula 1 Fantasy Show" in Gaming); a competition name whose title carries another
+  country or confederation (Russian Premier League, Brazilian Serie A, Austrian Bundesliga, CAF Champions League). The channel's own
+  language or country is deliberately not used, because Arabic channels carry foreign leagues. A qualified name ("الأهلي المصري",
+  "Al Ahly Egypt") matches only titles that carry the qualification: an unqualified title is not guessed to be the qualified club.
+- One day at a time (today or tomorrow) by local calendar day computed from y / m / d (a day is 23 or 25 hours where the clock changes,
+  24.5 on Lord Howe; tested in four zones): a programme belongs to the day it STARTS in; today also lists what is on now and what
+  runs across midnight; tomorrow never says now or next. Rows: on now, up next (the first to come), later today (or tomorrow). One
+  row per programme start and title however many channels, feeds or sources carry it, with the channels listed in a fixed
+  order (the channel playing, then the source in use or last watched, then a favorite, then a numbered one by number, then id);
+  at most four are named and the rest counted. No empty rows: finished, zero-length, reversed and malformed programmes are skipped.
+  A TV clock before 2020 says so instead of guessing a day.
+- Truthful states: no names (how to start), no guide loaded, guide ended before the day (the end time is shown), guide ending partway
+  (the end time is shown and the rows that exist are kept), nothing found, no channel playable, clock not set. No future availability is
+  promised and no fixture or score is made up.
+- Playable means: in `visibleLive` (so not hidden, not adult-gated, not Kids-blocked), with an address, not marked unavailable, from a
+  source that is still in the list, and not an Xtream account whose last report says it ended (read from the Subscription Center's
+  stored answer, nothing is requested). Adult-named programmes are skipped while adult is hidden or in a Kids profile.
+- Reminders: one per programme whichever duplicate carries it (read by start and title across the row's channels), cancelled for every
+  duplicate, never for an unsure match or a programme that has started, refused (with a message) at the library's 100 reminders rather
+  than dropping another. The existing "programme starts" prompt is unchanged.
+- Corrections: "Not what I follow" hides that name and programme title; "Yes, this is it" confirms an unsure match so it joins the list
+  (labelled "Confirmed by you") and can be reminded or played; the latest correction wins; "Forget my corrections" and "Delete all names
+  and corrections" (confirmed, safe answer first) undo them.
+- The screen builds in 8 ms slices for a big guide (a "looking" row shows at once, a newer build is never overwritten, leaving cancels).
+  Focus, the day and the scroll window are kept when the viewer returns from the player or a programme dialog (by row id, else by
+  place); a fresh visit starts on Today at the top. Back is never trapped. Text from the guide, channels or the viewer is set as text only.
+
+### Incremental value over the existing Sports Center
+
+- The Sports Center answers "what sport is on". This answers "when are MY teams, leagues and programmes on, on a channel I can play
+  right now", for any programme (not only sport), with the viewer's own spelling in English or Arabic.
+- It is conservative and says why: unsure matches are kept apart and explained instead of listed as facts or silently dropped.
+- It shows one row per programme however many sources carry it, names the playable channel to open (the one in use first), and
+  sets one reminder instead of one per duplicate channel.
+- It fixed the Sports Center's day grouping on DST days and records the reminder, group, favorite and numbering audit.
+
+### What is NOT supported (by design)
+
+- No scores, no fixtures, no standings, no team or player data, no logos, no enrichment of any kind: nothing exists in the app to
+  source them from and the lane forbids an external sports backend. A team that is not named in the guide's titles or descriptions
+  is never found.
+- No network call, no refresh, no extra stream, no preview. The guide is the one the app already loaded.
+- No automatic reminders, no background notification, no series or season tracking, no Home row, no transfer or companion entry.
+- No guessing: an unqualified title is not matched to a qualified club, a description-only mention is never a sure match, the channel's
+  language or country is not evidence.
+- If the guide carries no useful names, the viewer still has the Sports Center's category chips and manual favorites; nothing is faked.
+
+### Decisions taken where the brief was open
+
+- Unsure matches are shown (apart, explained, correctable) rather than hidden: the viewer can see what the app declined to claim.
+- A bare ambiguous name is accepted (with a note) but only ever produces unsure matches; a name under 3 characters is accepted the same way.
+- Today and tomorrow only: the guide rarely holds more and "later" is the Sports Center's job.
+- Names live in the profile (a setting), not in the insights-style hashed sidecar: a team name the viewer typed is shown back to them,
+  and the corrections are hashes only. The names are on the TV in clear text, like favorite groups' names.
+- Private session: edits are refused rather than kept in memory, so nothing about interests can reach storage later.
+- Reminders in a private session are the existing app's (unchanged): they were never private-aware.
+
+### Limits (not hidden)
+
+- The curated alias table is small and hand-made (about 30 entries); a club or league not in it still matches by the viewer's own text
+  (exact) but gets no alternative spellings and no sport / country check. Adding entries is a code change.
+- Matching sees what the guide says: guides that title a match "Live Football" with the teams only in the description give unsure
+  matches. Guides whose titles use a spelling the viewer does not type give none.
+- A programme title that carries a qualifier word from the table (for example "English") next to a competition name is treated as
+  matching only if the curated group allows that word; a competition the table does not know is judged by country words alone.
+- The day, rows and reminders are computed when the screen opens or changes; the list does not tick while it is open (a "now" row may be a
+  few minutes old; Watch now and Remind me check the clock again when pressed).
+- Reading a very large guide in slices was verified with a fake clock, not timed on a TV (DEVICE VALIDATION REQUIRED, TEST-MATRIX SP-2).
+- Nothing was observed on a television: DEVICE VALIDATION REQUIRED, TEST-MATRIX SP-2.
+
+Tests: `test/sports-guide.test.js` (26: classification, whole-word, Arabic folding and the article, confidence, ambiguous names, same
+name in two sports and two countries, description-only, corrections and bounds, names, DST and half-hour zones in child processes,
+the Sports Center day fix, now / next / later, stale / partial / missing guide, duplicates and preference order, sliced builds,
+reminders, hostile saved data and hostile feeds, Library persistence / private session / quota / profile removal, privacy walls,
+no-network and ES5 source scan, wiring, the group / favorite / numbering audit, docs) and `test/sports-guide-screen.test.js` (16: the
+real screen on a fake DOM with the real `VList` and dialogs: states, adding and removing names through the keyboard dialog, today /
+tomorrow, gates for revoked, hidden, adult, Kids, unavailable and ended sources, Watch now with no engine call, reminders, corrections,
+private session, delete, focus / day / scroll on return, sliced builds, Arabic, hostile text, wiring). Both use only injected clocks and
+pass with the system clock shifted by plus or minus 400 days.
