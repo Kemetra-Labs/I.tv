@@ -128,6 +128,11 @@
     var box = this.show(entry.item, entry.note);
     if (!box) return null;
     box.className += ' hero-feat';
+    // One-decision hero: the written reason is part of the card, above the actions.
+    if (entry.decision) {
+      box.className += ' hero-decision';
+      if (entry.decision.reason) box.appendChild(D.dirAuto(D.h('div', 'hero-reason', entry.decision.reason), entry.decision.reason));
+    }
     var actions = D.h('div', 'hero-actions');
     box.appendChild(actions);
     if (n > 1) {
@@ -191,23 +196,28 @@
       el.className = el.className.replace(/ ?\bambient-on\b/g, '') + (on ? ' ambient-on' : '');
     }
     // Round 6 spotlight (opts.featured, Home only): zone 'hero' while it has the focus.
-    var zone = 'rows', feat = [], fIdx = 0, heroBtns = null;
+    var zone = 'rows', feat = [], fIdx = 0, heroBtns = null, featFresh = false;
     var hintsHero = D.hintsFor(opts.help || 'home', 'hero');
     hintsHero.className += ' hidden';
     el.appendChild(hintsHero);
     // No idle rotation: while the spotlight has the focus its title and its chosen button stay
     // put (a surface must not move under the viewer's hand). The next title is one forward
     // press past the last action, by hand only.
+    var heroBtnReset = false;
     function featureActions(entry) {
       var it = entry.item, L = app.lib, list = [], exact = entry.why === 'continue';
+      var big = entry.decision ? 'btn-big' : null;
       var target = it.kind === 'movie' ? (exact ? it : app.versionFor(it)) : it;
-      if (it.kind === 'movie') {
+      if (it.kind === 'live') {
+        list.push({ label: t('decision.watchChannel'), primary: true, cls: big,
+          action: function () { app.play(it, { context: app.visibleLive() }); } });
+      } else if (it.kind === 'movie') {
         var pos = L.resumePosition(target.id);
-        list.push({ label: pos ? t('common.resume') + ' ' + U.formatDuration(pos) : t('common.play'), primary: true,
+        list.push({ label: pos ? t('common.resume') + ' ' + U.formatDuration(pos) : t('common.play'), primary: true, cls: big,
           action: function () { app.play(target, pos ? { askResume: true } : { restart: true }); } });
       } else if (it.kind === 'episode') {
         var ep = epLabel(it), epos = L.resumePosition(it.id);
-        list.push({ label: (epos ? t('common.resume') : t('common.play')) + (ep ? ' ' + ep : ''), primary: true, action: function () { app.openItem(it, { direct: true, askResume: true }); } });
+        list.push({ label: (epos ? t('common.resume') : t('common.play')) + (ep ? ' ' + ep : ''), primary: true, cls: big, action: function () { app.openItem(it, { direct: true, askResume: true }); } });
       } else {
         var eps = app.catalog.episodesOf(it), tg = eps.length ? L.seriesTarget(eps) : null;
         var lbl = t('common.play');
@@ -215,13 +225,22 @@
           var e = epLabel(tg.episode);
           lbl = tg.resume ? t('common.resume') + ' ' + e : !tg.restart && eps.indexOf(tg.episode) > 0 ? t('feat.nextEp', { e: e }) : t('common.play') + ' ' + e;
         }
-        list.push({ label: lbl, primary: true, action: function () {
+        list.push({ label: lbl, primary: true, cls: big, action: function () {
           if (tg && tg.episode.url) app.play(tg.episode, tg.resume ? { askResume: true } : { restart: true });
           else app.go('detail', { item: it, playNext: true });
         } });
       }
+      // The two alternatives, named: choosing one makes it the decision (the old one
+      // takes its place among the alternatives). Nothing moves by itself.
+      if (entry.decision) feat.forEach(function (other, oi) {
+        if (other === entry) return;
+        list.push({ label: t('decision.orThis') + ' ' + (other.altTitle || D.title(other.item)), cls: 'btn-alt',
+          action: function () { heroBtnReset = true; fIdx = oi; showFeature(true); } });
+      });
       list.push({ label: t('feat.info'), action: function () {
-        if (it.kind === 'episode' && it.seriesId && app.catalog.get(it.seriesId)) app.go('detail', { item: app.catalog.get(it.seriesId), episodeId: it.id });
+        if (it.kind === 'live' && entry.decision && entry.decision.prog && ITV.programmeCard) {
+          ITV.programmeCard(app, it, entry.decision.prog, { context: app.visibleLive(), onChange: function () { app.refreshScreens(); } });
+        } else if (it.kind === 'episode' && it.seriesId && app.catalog.get(it.seriesId)) app.go('detail', { item: app.catalog.get(it.seriesId), episodeId: it.id });
         else app.openItem(it, exact ? { exact: true } : null);
       } });
       return list;
@@ -230,8 +249,9 @@
       var entry = feat[fIdx];
       if (!entry) return;
       // Round 11: with Reduce motion the next title replaces the last one at once (no crossfade).
-      var actionsEl = hero.feature(entry, fIdx, feat.length, fade && !(app.reducedMotion && app.reducedMotion()));
-      var keep = heroBtns ? heroBtns.i : 0;
+      var actionsEl = hero.feature(entry, fIdx, entry.decision ? 1 : feat.length, fade && !(app.reducedMotion && app.reducedMotion()));
+      var keep = heroBtnReset ? 0 : heroBtns ? heroBtns.i : 0;
+      heroBtnReset = false;
       heroBtns = new UI.Buttons(actionsEl);
       heroBtns.set(featureActions(entry));
       heroBtns.i = Math.min(keep, heroBtns.list.length - 1); // never reset the chosen button under the focus
@@ -256,6 +276,7 @@
       el: el, guideAware: true, focusedIn: true,
       enter: function (params, isBack) {
         s.focusedIn = true;
+        if (!isBack) featFresh = true; // a new visit proposes the decision, not last time's alternative
         this.build(isBack);
         // A new visit starts on the rows; Back returns to where the viewer was.
         setZone(isBack ? zone : 'rows');
@@ -263,6 +284,8 @@
       leave: function () { hero.leave(); },
       // The spotlight's titles (read by the browser checks; ids only).
       featuredIds: function () { return feat.map(function (f) { return f.item.id; }); },
+      // The shown decision's signal, or null on the plain spotlight (browser checks).
+      decisionSignal: function () { return feat[fIdx] && feat[fIdx].decision ? feat[fIdx].decision.signal : null; },
       zone: function () { return zone; },
       helpVariant: function () { return zone === 'hero' ? 'hero' : 'rows'; },
       build: function (keep) {
@@ -272,7 +295,10 @@
           var was = feat[fIdx] && feat[fIdx].item;
           feat = opts.featured(app, list);
           fIdx = 0;
-          for (var fi = 0; fi < feat.length; fi++) if (feat[fi].item === was) fIdx = fi;
+          // While the hero has the focus a rebuild keeps the shown title (no rotation
+          // under the hand); a fresh visit starts on the decision itself.
+          if (!(featFresh && feat.length && feat[0].decision)) for (var fi = 0; fi < feat.length; fi++) if (feat[fi].item === was) fIdx = fi;
+          featFresh = false;
           if (!feat.length && zone === 'hero') zone = 'rows';
         }
         rows.setRows(list, keep);
@@ -295,7 +321,9 @@
           if (k === 'UP') return true;
           if ((k === 'YELLOW' || k === 'BLUE') && cur) { cardKey(app, k, cur); showFeature(false); return true; }
           if (heroBtns && heroBtns.key(k)) return true;
-          // Past the last action: the next featured title; before the first: on to the rail.
+          // Decision hero: the alternatives are named buttons; past the last one the
+          // card stays put. Plain spotlight: past the last action, the next title by hand.
+          if (feat[fIdx] && feat[fIdx].decision) return UI.hdir(k) > 0;
           if (UI.hdir(k) > 0 && feat.length > 1) { fIdx = (fIdx + 1) % feat.length; showFeature(true); return true; }
           return UI.hdir(k) > 0;
         }
@@ -569,7 +597,7 @@
   // The spotlight: a few titles from the rows Home shows (hidden rows give none), artwork first.
   var FEATURE_ROWS = [['continue', 'continue'], ['upNext', 'upNext'], ['because-0', 'because'], ['because-1', 'because'], ['suggest', 'suggest'],
     ['newMovies', 'new'], ['newSeries', 'new'], ['movies', ''], ['series', '']];
-  function homeFeatured(app, rows) {
+  function homeSpotlight(app, rows) {
     var byId = {};
     rows.forEach(function (r) { byId[r.id] = r; });
     var srcs = [];
@@ -581,6 +609,95 @@
       if (!x.note) x.note = x.why === 'continue' ? t('row.continue') : x.why === 'upNext' ? t('row.upNext') : x.why === 'new' ? t('feat.new') : t('feat.label');
       return x;
     });
+  }
+  // The written reason for a graded decision entry (js/core/decision.js). Every number in
+  // it comes from the entry's facts; counted minutes go through the plural engine.
+  function decisionReason(e) {
+    var c = e.candidate, P = ITV.i18n.plural;
+    if (e.signal === 'almostDone') return P('common.minLeft', e.minutes) + '  \u00B7  ' + t('decision.almost');
+    if (e.signal === 'continue') return t('decision.continue') + (e.minutes ? '  \u00B7  ' + P('common.minLeft', e.minutes) : '');
+    if (e.signal === 'nextEpisode') {
+      var next = c.epLabel ? t('decision.nextEp', { e: c.epLabel }) : t('decision.nextEpPlain');
+      return c.lastLabel ? t('upnext.because', { e: c.lastLabel }) + '  \u00B7  ' + next : next;
+    }
+    if (e.signal === 'newEpisode') return c.epLabel ? t('decision.newEp', { e: c.epLabel }) : t('decision.newEpPlain');
+    if (e.signal === 'updatedFollowed') return t('decision.updated');
+    if (e.signal === 'reminder') return e.minutes ? P('decision.reminderStarts', e.minutes, { p: c.prog.title }) : t('decision.reminderNow', { p: c.prog.title });
+    if (e.signal === 'favSoon' || e.signal === 'favLater') return e.minutes ? P('decision.startsIn', e.minutes, { p: c.prog.title }) : t('decision.favNow', { p: c.prog.title });
+    return c.note || t('feat.label'); // a spotlight alternative keeps its own reason
+  }
+  /*
+   * One-decision hero: candidates from data Home already holds (progress, series
+   * activity, followed series, reminders, favorite channels' guide), graded by
+   * ITV.decision. No honest signal -> null, and the plain spotlight stands.
+   */
+  function homeDecision(app, spotlight) {
+    var L = app.lib, C = app.catalog, ok = app.recOk(), now = Date.now(), cands = [];
+    L.continueWatching().forEach(function (e) {
+      var it = C.get(e.id), series = e.seriesId ? C.get(e.seriesId) : null;
+      if (!it) it = series; // an episode not loaded yet: its series stands for it
+      if (!it || !ok(it)) return;
+      cands.push({ item: it, signal: 'continue', why: 'continue', posSec: e.pos,
+        remainingSec: e.dur > e.pos ? e.dur - e.pos : 0, ts: e.ts, altTitle: series ? D.title(series) : null });
+    });
+    app.personal().series.forEach(function (a) {
+      if (a.state !== 'done') return;
+      var it = a.next || a.series;
+      if (!ok(it)) return;
+      cands.push({ item: it, signal: 'nextEpisode', why: 'upNext', ts: a.ts,
+        epLabel: epLabel(a.next), lastLabel: epLabel(a.last), altTitle: D.title(a.series) });
+    });
+    // Followed series (favorites + watchlist): a new-episode claim only when the episode
+    // list is loaded and the episode Play would open is the one that just arrived;
+    // otherwise the honest claim is that the provider updated the series recently.
+    var followed = {}, fids = L.favoriteIds().concat(L.watchlistIds());
+    fids.forEach(function (id) {
+      if (followed[id]) return;
+      followed[id] = 1;
+      var it = C.get(id);
+      if (!it || it.kind !== 'series' || !ok(it) || !(it.added > 0)) return;
+      if (now - it.added < 0 || now - it.added > ITV.decision.NEW_EPISODE_MS) return;
+      var eps = C.episodesOf(it), tg = eps.length ? L.seriesTarget(eps) : null;
+      if (tg && tg.restart) return; // every episode watched: nothing to propose
+      if (tg && !tg.resume && tg.episode.added > 0 && now - tg.episode.added >= 0 &&
+          now - tg.episode.added <= ITV.decision.NEW_EPISODE_MS) {
+        cands.push({ item: it, signal: 'newEpisode', addedMs: tg.episode.added, epLabel: epLabel(tg.episode) });
+      } else if (!tg || !tg.resume) {
+        cands.push({ item: it, signal: 'updatedFollowed', addedMs: it.added });
+      }
+    });
+    var rems = L.data.reminders;
+    for (var k in rems) if (rems.hasOwnProperty(k)) {
+      var ch = C.get(rems[k].chId);
+      if (ch && ch.kind === 'live' && ok(ch) && rems[k].title) {
+        cands.push({ item: ch, signal: 'reminder', start: rems[k].start, stop: rems[k].stop,
+          prog: { start: rems[k].start, stop: rems[k].stop, title: rems[k].title } });
+      }
+    }
+    // Favorite channels: the next programme, when the guide knows one soon. The scan is
+    // capped; favorites are newest first, so the cap keeps the ones added last.
+    var scanned = 0, favIds = L.favoriteIds();
+    for (var i = 0; i < favIds.length && scanned < 80; i++) {
+      var fav = C.get(favIds[i]);
+      if (!fav || fav.kind !== 'live' || !ok(fav)) continue;
+      scanned++;
+      var nn = app.guide ? app.guide.nowNext(fav, now) : null;
+      if (nn && nn.next && nn.next.title) cands.push({ item: fav, signal: 'favSoon', start: nn.next.start, stop: nn.next.stop, prog: nn.next });
+    }
+    spotlight.forEach(function (x, i) {
+      cands.push({ item: x.item, signal: 'spotlight', rank: i, why: x.why, note: x.note });
+    });
+    var d = ITV.decision.decide(cands, { now: now, alternatives: 2 });
+    if (!d) return null;
+    return [d.main].concat(d.alternatives).map(function (e) {
+      return { item: e.item, why: e.candidate.why || e.signal, note: t('decision.label'),
+        altTitle: e.candidate.altTitle || null,
+        decision: { signal: e.signal, reason: decisionReason(e), prog: e.candidate.prog || null } };
+    });
+  }
+  function homeFeatured(app, rows) {
+    var spotlight = homeSpotlight(app, rows);
+    return homeDecision(app, spotlight) || spotlight;
   }
   ITV.screens.home = function (app) {
     var s = rowsScreen(app, 'scr-home', homeRows, { help: 'home', emptyAction: function () { app.go('settings'); }, featured: homeFeatured, ambient: true,

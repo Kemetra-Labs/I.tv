@@ -382,7 +382,7 @@
     for (var i = 0; i < this.list.length; i++) {
       // sticky: the chosen button stays marked after focus leaves the row (season pills).
       var on = i === this.i, cls = this.focused && on ? ' focused' : (!this.focused && on && this.o.sticky ? ' selected' : '');
-      var b = D.h('div', 'btn' + (this.list[i].primary ? ' btn-primary' : '') + cls, this.list[i].label);
+      var b = D.h('div', 'btn' + (this.list[i].primary ? ' btn-primary' : '') + (this.list[i].cls ? ' ' + this.list[i].cls : '') + cls, this.list[i].label);
       b.setAttribute('data-i', i);
       b.setAttribute('aria-posinset', i + 1); b.setAttribute('aria-setsize', this.list.length);
       // act: a fixed name for the control (player controls), independent of the label's language.
