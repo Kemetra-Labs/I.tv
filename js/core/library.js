@@ -8,6 +8,7 @@
   var isNode = typeof module !== 'undefined' && module.exports;
   var U = isNode ? require('./util.js') : root.ITV.util;
   var CS = isNode ? require('./chanstats.js') : root.ITV.chanstats;
+  var SL = isNode ? require('./streamlearn.js') : root.ITV.streamlearn;
 
   var FLUSH_MS = 10000;
   var MIN_RESUME_SEC = 15;       // below this we start from the beginning
@@ -43,6 +44,8 @@
     // Old saved data has neither key: on, with the HD floor. A quality pinned by hand in
     // the player always wins over this for that play.
     autoQuality: true, autoQualityFloor: 2,
+    // Source learning (js/core/streamlearn.js): backups that worked on this TV are tried first. On by default; local only.
+    smartSources: true,
     // Subtitle look (see js/player/subs.js); the defaults are the look I.tv always had.
     subSize: 'm', subColor: 'white', subBg: 'shadow', subPos: 'bottom',
     // Round 7 (Live TV): channel sort, filters, merging duplicate channels, preferred quality for backups.
@@ -134,6 +137,8 @@
       versions: plainMap(store.get(this.ns + 'versions', {})),
       // Round 9. Channel watch time by time of day, and when recommendations were last reset.
       chstats: CS.clean(store.get(this.ns + 'chstats', null)),
+      // Lane C1. Which backup sources worked on this TV (hashed, bounded). Old saved data has no key: starts empty.
+      sstats: SL.clean(store.get(this.ns + 'sstats', null)),
       recs: plainMap(store.get(this.ns + 'recs', {})),
       // Round 7. The viewer's own channel groups ([{id, name, ids, ts}], same shape and limits as collections).
       chgroups: cleanCollections(store.get(this.ns + 'chgroups', [])),
@@ -320,6 +325,15 @@
     return true;
   };
   Library.prototype.channelStats = function () { return this.data.chstats; };
+  // Lane C1: evidence about which source worked. Not kept in a private session; a Kids profile learns like any other.
+  Library.prototype.recordSource = function (url, type, now) {
+    if (this.privateSession || !this.data.prefs.smartSources) return false;
+    if (!SL.record(this.data.sstats, url, type, now || Date.now())) return false;
+    this.touch('sstats');
+    return true;
+  };
+  Library.prototype.sourceStats = function () { return this.data.sstats; };
+  Library.prototype.resetSourceLearning = function () { this.data.sstats = SL.empty(); this.touch('sstats', true); };
   // Private session: kept in memory only, so it ends when turned off or when the app restarts.
   Library.prototype.setPrivate = function (on) { this.privateSession = !!on; this.privLive = null; this.rev++; };
   // Signals the recommender reads are those after this time (history, watched, favorites, list).
@@ -397,7 +411,7 @@
   /* ---------- profiles ---------- */
   // [{id, name, kids}] for the whole TV; each profile keeps its own library under 'p.<id>.'.
   var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum',
-    'collections', 'versions', 'chstats', 'recs', 'chgroups'];
+    'collections', 'versions', 'chstats', 'sstats', 'recs', 'chgroups'];
   var profiles = {
     MAX: PROFILES_MAX,
     list: function (store) {

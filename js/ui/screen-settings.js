@@ -278,6 +278,9 @@
         out.push({ label: t('set.autoQualityFloor'), value: ITV.titles.qualityLabel([1, 2, 3].indexOf(pref('autoQualityFloor')) >= 0 ? pref('autoQualityFloor') : 2), action: function () {
           setPref('autoQualityFloor', cycle([2, 3, 1], [1, 2, 3].indexOf(pref('autoQualityFloor')) >= 0 ? pref('autoQualityFloor') : 2));
         } });
+        // Source learning: backups that worked on this TV are tried first. Local, hashed, resettable.
+        out.push({ label: t('set.smartSources'), value: pref('smartSources') === false ? t('common.off') : t('common.on'), note: t('set.smartSourcesNote'), action: function () { setPref('smartSources', pref('smartSources') === false); } });
+        out.push({ label: t('set.smartSourcesReset'), action: function () { UI.confirm(t('set.smartSourcesReset'), function () { L.resetSourceLearning(); app.toast(t('set.smartSourcesDone')); }, null, { safe: true }); } });
         var LIB = ITV.library;
         out.push({ label: t('set.retries'), value: String(L.engineOptions().liveAttempts), note: t('set.retriesHint'), action: function () {
           setPref('liveRetries', cycle(LIB.RETRY_CHOICES, L.engineOptions().liveAttempts)); app.applyEngineOptions();
