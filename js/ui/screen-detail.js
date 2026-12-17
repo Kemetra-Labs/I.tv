@@ -1,7 +1,7 @@
 /* Movie and series detail pages: artwork, information, play/resume, My List, seasons and episodes. */
 (function (root) {
   'use strict';
-  var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t, CIN = ITV.cinema, TKT = ITV.ticket;
+  var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t, CIN = ITV.cinema, TKT = ITV.ticket, JR = ITV.journey;
 
   ITV.screens.detail = function (app) {
     var el = D.h('div', 'scr scr-detail');
@@ -71,7 +71,7 @@
       onFocus: function (ep) { showSynopsis(ep); },
       onSelect: function (ep) { app.play(ep, { askResume: true }); },
       onKey: function (k, ep) {
-        if (k === 'YELLOW' && ep) { app.lib.markWatched(ep, !app.lib.isWatched(ep.id)); updateNext(); eps.render(); renderButtons(true); return true; }
+        if (k === 'YELLOW' && ep) { app.lib.markWatched(ep, !app.lib.isWatched(ep.id)); updateNext(); eps.render(); renderButtons(true); refreshJourney(); return true; }
         return false;
       },
       empty: function () { return t('detail.noEpisodes'); }
@@ -213,10 +213,49 @@
       if (item.director) info.appendChild(D.dirAuto(D.h('div', 'detail-credits', item.director), item.director));
       var pct = item.kind === 'movie' ? app.lib.percent(item.id) : 0;
       if (pct > 0 && pct < 1) info.appendChild(D.progressBar(pct));
+      info.appendChild(journeyEl); renderJourney();
       renderTicket();
     }
 
     function allEpisodes() { return app.catalog.episodesOf(item); }
+
+    // Series Journey (lane F1, js/core/journey.js): the line under the meta and the season pills. Only
+    // what the loaded episode lists hold; no request, no total the provider did not send.
+    var journeyEl = D.h('div', 'detail-journey hidden');
+    function journeyNow() {
+      if (!JR || !item || item.kind !== 'series' || !seasons.length) return null;
+      var all = allEpisodes();
+      return JR.build(seasons, app.lib, all.length ? app.lib.seriesTarget(all) : null);
+    }
+    function renderJourney() {
+      D.clear(journeyEl);
+      var j = journeyNow();
+      journeyEl.className = 'detail-journey' + (j ? '' : ' hidden');
+      if (!j) return;
+      var P = ITV.i18n.plural, parts = [P('journey.seasons', j.seasons.length)];
+      parts.push(j.watched ? P('journey.watchedOf', j.total, { w: ITV.i18n.formatCount(j.watched) }) : P('journey.listed', j.total));
+      if (j.currentIndex >= 0 && j.seasons.length > 1 && !j.restart) parts.push(t('journey.at', { s: j.seasons[j.currentIndex].season, m: j.seasons.length }));
+      if (j.doneSeasons) parts.push(t('journey.doneSeasons', { n: j.doneSeasons }));
+      var gaps = 0, known = false;
+      j.seasons.forEach(function (r) { if (r.gaps) { known = true; gaps += r.gaps.length; } });
+      if (known && gaps) parts.push(P('journey.gaps', gaps));
+      journeyEl.appendChild(D.metaLine('journey-parts', parts));
+    }
+    function seasonItems() {
+      var j = journeyNow();
+      return seasons.map(function (se, i) {
+        var r = j ? j.seasons[i] : null, base = se.name || t('detail.season', { n: se.season });
+        var tail = ITV.i18n.plural('detail.episodesCount', se.episodes.length);
+        if (r && r.state === 'part' && r.watched) tail = t('journey.pillPart', { w: r.watched, n: r.total });
+        else if (r && r.state === 'done') tail += ' \u00B7 \u2713 ' + t('detail.watched');
+        return { label: base + ' \u00B7 ' + tail, cls: r ? 'season-' + r.state : '', action: function () { sIdx = i; showEpisodes(); setZone('eps'); } };
+      });
+    }
+    function refreshJourney() {
+      if (!item || item.kind !== 'series' || !seasons.length) return;
+      renderJourney();
+      var keep = seasonBtns.i; seasonBtns.set(seasonItems(), true); seasonBtns.i = keep; seasonBtns.render();
+    }
 
     // "4K · HEVC · AR · Source name · Category" (only parts that exist; text from the provider stays text).
     function versionLabel(v, short) {
@@ -246,6 +285,13 @@
         } });
     }
 
+    function choosePerson() {
+      var ppl = ITV.people.of(item);
+      if (!ppl.length) return;
+      UI.menu({ title: t('people.title'), items: ppl.map(function (p, i) { return { label: p.name + (p.role === 'dir' ? ' \u00B7 ' + t('people.dir') : ''), value: i }; }),
+        onPick: function (it) { var p = ppl[it.value]; if (p) app.go('person', { name: p.name, id: p.id }); } });
+    }
+
     function renderButtons(keep) {
       var list = [], L = app.lib;
       if (item.kind === 'movie') {
@@ -264,6 +310,9 @@
           var lbl = target.resume ? t('common.resume') + ' ' + short + (rpos ? ' \u00B7 ' + U.formatDuration(rpos) : '')
             : !target.restart && all.indexOf(ep) > 0 ? t('feat.nextEp', { e: short }) : t('common.play') + ' ' + short;
           list.push({ label: lbl, primary: true, action: function () { app.play(ep, target.resume ? { askResume: true } : { restart: true }); } });
+          // Fast action: while resuming one episode, jump to the listed episode after it (nothing is fetched).
+          var nx = JR ? JR.nextAction(JR.build(seasons, L, target), target, L) : null;
+          if (nx) list.push({ label: t('feat.nextEp', { e: t('detail.epShort', { s: nx.season, e: nx.episode }) }), action: function () { app.play(nx, { restart: true }); } });
         }
       }
       // Versions: only when another visible version exists (hidden or adult versions never appear).
@@ -274,6 +323,8 @@
       list.push({ label: (L.collectionsOf(item.id).length ? '✓ ' : '+ ') + t('detail.collections'), action: function () { ITV.collections.picker(app, item, function () { renderButtons(true); }); } });
       // More like this (round 9): only when there is something to show.
       if (similarCount() > 0) list.push({ label: t('detail.moreLike'), action: function () { app.go('similar', { item: item }); } });
+      // Cast & crew (lane E1): only when the page has a name to open (TMDB credits or the provider's own text).
+      if (ITV.people && ITV.people.of(item).length) list.push({ label: t('detail.people'), action: choosePerson });
       buttons.set(list, keep);
       buttons.setFocused(zone === 'buttons');
       renderTicket(); // watched / progress changes move the remaining count with the buttons
@@ -316,10 +367,9 @@
       for (var s = 0; s < seasons.length; s++) {
         for (var e = 0; e < seasons[s].episodes.length; e++) if (seasons[s].episodes[e].id === focusEpisodeId) sIdx = s;
       }
-      seasonBtns.set(seasons.map(function (se, i) {
-        return { label: (se.name || t('detail.season', { n: se.season })) + ' · ' + ITV.i18n.plural('detail.episodesCount', se.episodes.length), action: function () { sIdx = i; showEpisodes(); setZone('eps'); } };
-      }));
+      seasonBtns.set(seasonItems());
       seasonBtns.i = sIdx; seasonBtns.render();
+      renderJourney();
       showEpisodes(focusEpisodeId);
     }
     function updateNext() {
@@ -400,7 +450,7 @@
       var my = reqId, it = item;
       app.enrich(it, function (changed) {
         if (my !== reqId || it !== item) return;
-        if (changed) renderInfo();
+        if (changed) { renderInfo(); renderButtons(true); } // TMDB credits can add the Cast & crew button
         maybeArabicPlots(); // the TMDB id may have just arrived with the series lookup
       });
     }
