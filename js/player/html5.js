@@ -95,7 +95,7 @@
   Html5Adapter.prototype.audioTracks = function () {
     var at = this.v.audioTracks, out = [];
     if (!at) return out;
-    for (var i = 0; i < at.length; i++) out.push({ index: i, lang: at[i].language || '', label: label(at[i], i, 'Audio'), active: !!at[i].enabled });
+    for (var i = 0; i < at.length; i++) out.push({ index: i, lang: at[i].language || '', label: label(at[i], i, 'Audio'), kind: at[i].kind || '', active: !!at[i].enabled });
     return out;
   };
   Html5Adapter.prototype.selectAudio = function (idx) {
@@ -108,7 +108,7 @@
     if (!tt) return out;
     for (var i = 0; i < tt.length; i++) {
       if (tt[i].kind !== 'subtitles' && tt[i].kind !== 'captions') continue;
-      out.push({ index: i, lang: tt[i].language || '', label: label(tt[i], i, 'Subtitles'), active: tt[i].mode === 'showing' });
+      out.push({ index: i, lang: tt[i].language || '', label: label(tt[i], i, 'Subtitles'), kind: tt[i].kind, active: tt[i].mode === 'showing' });
     }
     return out;
   };

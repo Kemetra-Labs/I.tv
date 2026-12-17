@@ -11,6 +11,7 @@
   var SL = isNode ? require('./streamlearn.js') : root.ITV.streamlearn;
   var EM = isNode ? require('./epgmap.js') : root.ITV.epgmap;
   var ID = isNode ? require('./identity.js') : root.ITV.identity;
+  var TP = isNode ? require('./trackprefs.js') : root.ITV.trackprefs;
 
   var FLUSH_MS = 10000;
   var MIN_RESUME_SEC = 15;       // below this we start from the beginning
@@ -147,6 +148,9 @@
       // Lane C3. The viewer's own live channel -> guide channel matches (js/core/epgmap.js). Old data has no key: starts empty.
       epgmap: EM.clean(store.get(this.ns + 'epgmap', null)),
       recs: plainMap(store.get(this.ns + 'recs', {})),
+      // Lane H1. Audio / subtitle / aspect remembered per series and per live channel (js/core/trackprefs.js).
+      // Old saved data has no key: starts empty.
+      tprefs: TP.clean(store.get(this.ns + 'tprefs', null)),
       // Lane G1. What each saved id was (provider metadata only), so a saved entry can follow a title whose id changed
       // (js/core/identity.js). Old saved data has no key: starts empty and fills at the next whole refresh.
       ident: ID.clean(store.get(this.ns + 'ident', null)),
@@ -222,6 +226,28 @@
     for (var i = 0; i < r.changed.length; i++) this.dirty[r.changed[i]] = true;
     if (r.changed.length) { this.rev++; this.flush(); }
     return r;
+  };
+
+  /* ---------- remembered viewing choices per series / live channel (lane H1) ---------- */
+  // Only an episode (by its series) or a live channel has a scope. Reading is free; writing is refused in a private
+  // session, where nothing is kept. Written at once (a rare, explicit choice).
+  Library.prototype.trackScope = function (item) { return TP.scopeKind(item); };
+  Library.prototype.canRememberTracks = function (item) { return !this.privateSession && !!TP.scope(item); };
+  Library.prototype.trackPrefs = function (item) {
+    var k = TP.scope(item);
+    return k ? TP.get(this.data.tprefs, k) : null;
+  };
+  Library.prototype.rememberTrack = function (item, field, value) {
+    var k = TP.scope(item);
+    if (this.privateSession || !k || !TP.set(this.data.tprefs, k, field, value, Date.now())) return false;
+    this.touch('tprefs', true);
+    return true;
+  };
+  Library.prototype.resetTrackPrefs = function (item) {
+    var k = TP.scope(item);
+    if (this.privateSession || !k || !TP.reset(this.data.tprefs, k)) return false;
+    this.touch('tprefs', true);
+    return true;
   };
 
   /* ---------- hidden categories ---------- */
@@ -483,7 +509,7 @@
   /* ---------- profiles ---------- */
   // [{id, name, kids}] for the whole TV; each profile keeps its own library under 'p.<id>.'.
   var PROFILES_MAX = 6, PROFILE_KEYS = ['favorites', 'watchlist', 'progress', 'watched', 'history', 'recentLive', 'hidden', 'reminders', 'prefs', 'chnum',
-    'collections', 'versions', 'chstats', 'sstats', 'epgmap', 'recs', 'chgroups', 'ident'];
+    'collections', 'versions', 'chstats', 'sstats', 'epgmap', 'recs', 'chgroups', 'ident', 'tprefs'];
   var profiles = {
     MAX: PROFILES_MAX,
     list: function (store) {

@@ -148,7 +148,9 @@
         var lang = info.language || info.track_lang || '';
         var active = false;
         for (var c = 0; c < cur.length; c++) if (cur[c].type === type && cur[c].index === all[i].index) active = true;
-        out.push({ index: all[i].index, lang: lang, label: lang ? String(lang).toUpperCase() : type + ' ' + (out.length + 1), active: active });
+        // fourCC is only reported for some audio streams; a track without it simply has no codec to match on.
+        var codec = type === 'AUDIO' && info.fourCC ? String(info.fourCC).replace(/[^\w.\-]/g, '').slice(0, 12) : '';
+        out.push({ index: all[i].index, lang: lang, codec: codec, label: lang ? String(lang).toUpperCase() : type + ' ' + (out.length + 1), active: active });
       }
     } catch (e) { /* not ready */ }
     return out;
