@@ -2042,3 +2042,44 @@ at 80 live favorites; the reason's minutes are computed at build time and do not
 card is focused. No deferred council item rides along: no live preview, sharper backdrop, Ken
 Burns, glass, UHD canvas, WebGL, background video or wide blur. IMPLEMENTED AND VERIFIED (unit,
 `test/decision.test.js`); DEVICE VALIDATION REQUIRED (TEST-MATRIX DH-1).
+
+## Movie Night (2026-12-17, lane E3)
+
+An optional flow that proposes one unwatched or resumable film from real metadata, a chosen time and
+a chosen mood or genre, with the real reason and the real remaining length. Door: Movies > Sort &
+filter > Movie Night (the last row; no existing row, chip or key moves). Four plain menus: time (30 / 60 /
+90 / 120 / 180 minutes or any), mood (six moods, each with the count of unwatched films that carry a
+matching tag, or any mood, or a real genre from the library), the answer, and an honest empty state.
+The answer is a card (title; year, genre, rating; "you left off here, N min left" or "not watched yet";
+the matching genre tag; length and the clock it ends at if started now; whether it fits the chosen
+time) with two "Or this?" alternatives, Open details, Change time or mood and Not tonight.
+
+Extends, does not duplicate: the eligibility gate is `app.recOk()` (hidden, Kids, unavailable, hidden
+series) plus the Top 10's adult rule; one entry per version group (the version with progress, else the
+chosen one, else the first); a title watched on any version is done; finish clock from
+`ticket.finishAt`; meta line from `featured.metaParts`; wording and alternatives behaviour from the
+one-decision hero. Pure logic in `js/core/movienight.js` (no DOM, network, storage, clock or randomness).
+
+Honesty rules: a mood maps to real genre tags only (whole-word match on the provider's tags and TMDB's
+Arabic genre, EN + AR spellings folded like search); no tag, no mood. A length that is missing or
+outside 60 s to 12 h is UNKNOWN: shown as unknown, never estimated, never claimed to fit, ranked last;
+the played length wins over the provider's; a saved position at or past the end is not a resume.
+Remaining minutes round up (the ticket's rule). Order is declared (resumable with known time left,
+not started with known length, resumable unknown, not started unknown; then recency, matching tags,
+rating, year, arrival, slack in the window, normalized title, id, catalog position) and independent of
+input order. A bounded top-8 insertion means a 50,000-film catalog is never fully sorted.
+
+Behaviour: nothing opens by itself, no autoplay (Open details only; an exact version for a started
+title), no toast, no stored choice, Back steps answer -> mood -> time -> out, nothing rotates, private
+session reads the library and writes and fetches nothing. EN + AR strings (`mn.*`, parity pinned);
+counted nouns use the plural engine.
+
+IMPLEMENTED (narrow), unit-verified (`test/movienight.test.js`: missing metadata, overlapping versions,
+duplicates, short and long windows, empty catalog, mixed language, stale enrichment, Kids and adult
+gates, private session, deterministic order, unknown length, real-tag moods, the remote flow against
+stubbed dialogs). DEVICE VALIDATION REQUIRED (TEST-MATRIX MN-1). Not done: series, a Home entry,
+remembered choices, a TMDB request from this flow, a user-visible genre-word list in other languages.
+Known limit: provider list payloads carry no film length, so on a fresh library most unstarted films
+read "length unknown" until their details are opened or they are played; the time chooser is most
+useful on started films until then (see docs/EVOLUTION.md, Movie Night).
+
