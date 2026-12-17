@@ -117,6 +117,140 @@
   }
   ITV.chGroups = { picker: groupPicker, actions: groupActions, create: newGroup };
 
+  /* ---------------- manual guide match (lane C3, js/core/epgmap.js) ---------------- */
+  // Opt-in, local, per profile. Live TV > Sort & filter > "Guide match" on the focused channel: search the guide's channels by
+  // display name, see what the guide really holds for one (now / next, or nothing), then choose to use it. Undo, back to
+  // automatic and reset are always offered. Every step is a remote-navigable menu; each action shows exactly one toast.
+  function epgLtr(s) { return '\u202a' + s + '\u202c'; }
+  function epgLabel(c) {
+    var parts = [c.name, epgLtr(c.id)];
+    if (c.country) { var l = t('lang.' + c.country); parts.push(l === 'lang.' + c.country ? c.country : l); }
+    if (c.quality) parts.push(ITV.titles.qualityLabel(c.quality));
+    if (c.same) parts.push(ITV.i18n.plural('epg.same', c.same));
+    if (!c.hasProgrammes) parts.push(t('epg.noProg'));
+    return parts.join('  \u00B7  ');
+  }
+  function epgGuideReady(app) { return !!(app.guide && ITV.epgmap.hasChannels(app.guide)); }
+  function epgNoGuide(app, ch) {
+    var items = [];
+    if (app.epgUrls && app.epgUrls.length && !app.guideLoading) items.push({ label: t('epg.refreshGuide'), value: 'refresh' });
+    items.push({ label: t('epg.close'), value: 'close' });
+    UI.menu({ title: t('epg.title', { c: ch.title }), text: t('epg.noGuide'), items: items, onPick: function (it) { if (it.value === 'refresh') app.loadGuide(app.epgUrls, false, true); } });
+  }
+  function epgErr(reason) {
+    return t(reason === 'full' ? 'epg.err.full' : reason === 'adult_guide' ? 'epg.err.adult' : reason === 'no_guide' ? 'epg.err.gone' : reason === 'blocked' || reason === 'not_live' ? 'epg.err.blocked' : 'epg.err.other');
+  }
+  // Save the choice. One toast; the guide is fetched again only when the chosen channel's programmes are not loaded.
+  function epgApply(app, ch, id, done) {
+    var r = app.lib.epgMapSet(ch, id, app.epgOpts());
+    if (!r.ok) { app.toast(epgErr(r.reason)); return; }
+    app.epgUndo = { chId: ch.id, prev: r.prev, title: ch.title };
+    var has = ITV.epgmap.preview(app.guide, id, Date.now(), { hideAdult: false }).hasProgrammes;
+    var fetching = app.epgMapChanged(!has);
+    app.toast(t(fetching ? 'epg.savedLoading' : 'epg.saved', { c: ch.title, g: r.rec.n }), fetching ? 4000 : 3200);
+    if (done) done();
+  }
+  function epgPreview(app, ch, id, q, done) {
+    var EM = ITV.epgmap, pv = EM.preview(app.guide, id, Date.now(), app.epgOpts());
+    if (!pv.ok) { app.toast(t('epg.err.gone')); return; }
+    var lines = [t('epg.pv.id', { id: epgLtr(id) })];
+    if (pv.hidden) lines.push(t('epg.pv.hidden'));
+    else if (!pv.hasProgrammes) { lines.push(t('epg.pv.none')); if (app.epgUrls && app.epgUrls.length) lines.push(t('epg.pv.later')); }
+    else {
+      lines.push(pv.now ? t('epg.pv.now', { t: pv.now.title || '-', r: U.timeRange(pv.now.start, pv.now.stop) }) : t('epg.pv.nothingNow'));
+      if (pv.next) lines.push(t('epg.pv.next', { t: pv.next.title || '-', r: U.timeRange(pv.next.start, pv.next.stop) }));
+    }
+    if (!pv.hidden) lines.push(t('epg.pv.ask'));
+    var items = [];
+    if (!pv.hidden) items.push({ label: t('epg.use'), value: 'use' });
+    items.push({ label: t('epg.back'), value: 'back' }, { label: t('epg.close'), value: 'close' });
+    UI.menu({ title: pv.name, text: lines.join('\n'), items: items, focus: pv.hidden ? 0 : 1, tag: 'epgpreview', onPick: function (it) {
+      if (it.value === 'use') epgApply(app, ch, id, done);
+      else if (it.value === 'back') setTimeout(function () { epgResults(app, ch, q, done); }, 0);
+    } });
+  }
+  function epgResults(app, ch, q, done) {
+    var EM = ITV.epgmap, r = EM.search(app.guide, q, app.epgOpts()), items = [{ label: t('epg.searchAgain'), value: '' }];
+    r.items.forEach(function (c) { items.push({ label: epgLabel(c), value: c.id }); });
+    var title = t('epg.results', { q: q }), text = '';
+    if (!r.items.length) text = U.normalize(q).replace(/\s/g, '').length < 2 ? t('epg.tooShort') : t('epg.noResults', { q: q });
+    else if (r.more) text = t('epg.more');
+    UI.menu({ title: title, text: text, items: items, focus: r.items.length ? 1 : 0, tag: 'epgresults', onPick: function (it) {
+      if (!it.value) setTimeout(function () { epgAsk(app, ch, q, done); }, 0);
+      else setTimeout(function () { epgPreview(app, ch, it.value, q, done); }, 0);
+    } });
+  }
+  function epgAsk(app, ch, q, done) {
+    if (!epgGuideReady(app)) { epgNoGuide(app, ch); return; }
+    UI.prompt({ title: t('epg.searchTitle'), value: q || '', maxLen: ITV.epgmap.QUERY_MAX, onDone: function (v) {
+      var s = String(v || '').trim();
+      if (!s) return;
+      setTimeout(function () { epgResults(app, ch, s, done); }, 0);
+    } });
+  }
+  function epgMenu(app, ch, done) {
+    if (!app.epgAllowed(ch)) { app.toast(t('epg.err.blocked')); return; }
+    var EM = ITV.epgmap, L = app.lib, rec = EM.get(L.epgMap(), ch), text, items = [], u = app.epgUndo;
+    if (rec) text = t(EM.check(rec, app.guide, ch, { provider: app.epgProvider }) === 'ok' ? 'epg.cur.manual' : 'epg.cur.bad', { g: rec.n });
+    else {
+      var gid = app.guide ? app.guide.resolve(ch) : '', gc = gid && Object.prototype.hasOwnProperty.call(app.guide.channels, gid) ? app.guide.channels[gid] : null;
+      text = gid ? t('epg.cur.auto', { g: gc && gc.name ? gc.name : gid }) : t('epg.cur.none');
+    }
+    items.push({ label: t('epg.search'), value: 'search' });
+    if (rec) items.push({ label: t('epg.auto'), value: 'auto' });
+    if (u) items.push({ label: t('epg.undo', { c: u.title || '' }), value: 'undo' });
+    if (L.epgMapCount()) items.push({ label: t('epg.reset'), value: 'reset' });
+    items.push({ label: t('epg.close'), value: 'close' });
+    UI.menu({ title: t('epg.title', { c: ch.title }), text: text, items: items, tag: 'epgmenu', onPick: function (it) {
+      var x = it.value;
+      if (x === 'search') setTimeout(function () { epgAsk(app, ch, '', done); }, 0);
+      else if (x === 'auto') {
+        var prev = L.epgMapRemove(ch.id);
+        app.epgUndo = prev ? { chId: ch.id, prev: prev, title: ch.title } : u;
+        app.epgMapChanged(false);
+        app.toast(t('epg.autoDone', { c: ch.title }));
+        if (done) done();
+      } else if (x === 'undo') {
+        var ok = L.epgMapRestore(u.chId, u.prev);
+        if (ok) app.epgMapChanged(!!u.prev && !EM.preview(app.guide, u.prev.g, Date.now(), { hideAdult: false }).hasProgrammes);
+        app.epgUndo = null;
+        app.toast(ok ? t('epg.undone') : t('epg.err.other'));
+        if (done) done();
+      } else if (x === 'reset') setTimeout(function () { epgReset(app, done); }, 0);
+    } });
+  }
+  function epgReset(app, done) {
+    UI.confirm(t('epg.resetConfirm'), function () {
+      app.lib.epgMapReset(); app.epgUndo = null; app.epgMapChanged(false);
+      app.toast(t('epg.resetDone'));
+      if (done) done();
+    }, t('epg.resetYes'), { safe: true });
+  }
+  // Health Center: one manual match that no longer checks out. row: {chId, state, title, guideName, guideCurrent}.
+  function epgReview(app, row, done) {
+    var L = app.lib, ch = app.catalog.get(row.chId), items = [], title = row.title || t('epg.goneTitle');
+    if (row.state === 'renamed') items.push({ label: t('epg.keep', { n: row.guideCurrent }), value: 'keep' });
+    if ((row.state === 'no_programmes' || row.state === 'no_guide' || row.state === 'missing_guide') && app.epgUrls && app.epgUrls.length && !app.guideLoading) items.push({ label: t('epg.refreshGuide'), value: 'refresh' });
+    if (ch && app.epgAllowed(ch)) items.push({ label: t('epg.choose'), value: 'choose' });
+    items.push({ label: t('epg.remove'), value: 'remove' }, { label: t('epg.close'), value: 'close' });
+    UI.menu({ title: t('epg.rv.title', { c: title }), text: t('epg.s.' + row.state, { g: row.guideName, n: row.guideCurrent }), items: items, tag: 'epgreview', onPick: function (it) {
+      var x = it.value;
+      if (x === 'keep') {
+        if (L.epgMapAccept(row.chId, app.guide)) { app.epgMapChanged(false); app.toast(t('epg.keepDone', { n: row.guideCurrent })); }
+        if (done) done();
+      } else if (x === 'refresh') { app.loadGuide(app.epgUrls, false, true); if (done) done(); }
+      else if (x === 'choose') setTimeout(function () { epgAsk(app, ch, row.guideCurrent || row.guideName || '', done); }, 0);
+      else if (x === 'remove') {
+        var prev = L.epgMapRemove(row.chId);
+        if (prev) app.epgUndo = { chId: row.chId, prev: prev, title: row.title || '' };
+        app.epgMapChanged(false);
+        app.toast(t('epg.autoDone', { c: title }));
+        if (done) done();
+      }
+    } });
+  }
+  ITV.epgMapUI = { menu: epgMenu, review: epgReview, reset: epgReset };
+
   ITV.screens.live = function (app) {
     var el = D.h('div', 'scr scr-live');
     var catEl = D.h('div', 'live-cats');
@@ -355,6 +489,7 @@
       }
       if (ch) items.push({ label: t('cg.add', { c: ch.title }), value: 'group' });
       if (ch) items.push({ label: t('live.number') + (ch.num ? ' ' + ch.num : ''), value: 'number' });
+      if (ch && app.epgAllowed(ch)) items.push({ label: t('epg.menu', { c: ch.title }), value: 'epg' });
       // In Favorites: number them 1, 2, 3… in the order shown, so the remote's digits reach them.
       if (c && c.id === 'fav' && channelsOf(c).length) items.push({ label: t('live.numberFavorites', { n: channelsOf(c).length }), value: 'numberFavs' });
       items.push({ label: t('cg.new'), value: 'new' });
@@ -371,6 +506,7 @@
         else if (x === 'altq') pickMenu(t('live.altQTitle'), [0, 4, 3, 2, 1].map(function (q) { return { label: q ? ITV.titles.qualityLabel(q) : t('altq.best'), value: q }; }), v.altQuality, function (q) { app.lib.setPref('altQuality', q); });
         else if (x === 'group') setTimeout(function () { groupPicker(app, ch, refill); }, 0);
         else if (x === 'number') setTimeout(function () { ITV.channelNumberDialog(app, ch); }, 0);
+        else if (x === 'epg') setTimeout(function () { epgMenu(app, ch, function () { chList.render(); showInfo(chList.current()); }); }, 0);
         else if (x === 'numberFavs') setTimeout(function () {
           // The favorites in the order this list shows them (the current sort), filters aside:
           // every favorite is numbered, not only the ones a country / quality filter lets through.

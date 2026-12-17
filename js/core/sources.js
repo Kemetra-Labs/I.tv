@@ -249,12 +249,24 @@
 
   /* ---------- EPG ---------- */
 
+  // Whether a saved guide was made with every id of `extra` (a copy without them would lack those programmes).
+  function covers(saved, extra) {
+    if (!extra.length) return true;
+    if (Object.prototype.toString.call(saved) !== '[object Array]') return false;
+    for (var i = 0; i < extra.length; i++) if (saved.indexOf(extra[i]) < 0) return false;
+    return true;
+  }
+
   // Downloads guides (first that works per URL), keeps only channels present in the catalog.
-  function loadEpg(urls, catalog, cache, maxAgeMs, cb) {
+  function loadEpg(urls, catalog, cache, maxAgeMs, cb, extra) {
+    // extra (lane C3): guide channel ids the viewer matched by hand. Their programmes are kept even when the automatic
+    // matching would not have wanted them, and a saved copy made without them is not reused.
+    extra = extra && extra.length ? extra : [];
     // Keep only guide channels that match a catalog channel: by id (any case) or by one of the name keys
     // the guide matches with (XMLTV.itemKeys / nameKeys: as written, tags stripped, Arabic folded).
     function select(channels) {
       var wanted = {}, ids = Object.create(null), names = Object.create(null);
+      for (var x = 0; x < extra.length; x++) wanted[extra[x]] = true;
       catalog.kinds.live.forEach(function (it) {
         if (it.epgId) { wanted[it.epgId] = true; ids[String(it.epgId).trim().toLowerCase()] = true; }
         var ks = XMLTV.itemKeys(it);
@@ -275,11 +287,11 @@
     // errors: [codes]}. Never holds a URL.
     var info = { ok: false, fromCache: false, urls: urls.length, gzRead: 0, gzSkipped: 0, errors: [] };
     cache.get('epg', function (e, snap) {
-      if (snap && snap.updated && Date.now() - snap.updated < maxAgeMs && snap.key === urls.join('|')) {
+      if (snap && snap.updated && Date.now() - snap.updated < maxAgeMs && snap.key === urls.join('|') && covers(snap.extra, extra)) {
         info.ok = true; info.fromCache = true; info.updated = snap.updated;
         return cb(null, new XMLTV.Guide(snap), true, info);
       }
-      var merged = { channels: {}, programmes: {}, updated: Date.now(), key: urls.join('|') };
+      var merged = { channels: {}, programmes: {}, updated: Date.now(), key: urls.join('|'), extra: extra.slice() };
       var i = 0, got = false;
       (function next() {
         if (i >= urls.length) {

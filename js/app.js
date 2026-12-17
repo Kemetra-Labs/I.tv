@@ -1292,6 +1292,7 @@
     var g0 = Date.now(), key = urls.join('|');
     ITV.sources.loadEpg(urls, app.catalog, app.cache, force ? 0 : cacheFirst ? 24 * 3600000 : 6 * 3600000, function (err, guide, fromCache, info) {
       app.guideLoading = false;
+      bindGuide(guide);
       // A failed fetch still returns the cached or an empty guide: only a real load counts as fresh.
       if (guide) {
         // Never trade a working guide for an empty one from a failed fetch of the same guide links.
@@ -1306,9 +1307,45 @@
         prepareGuideStats(guide);
         refreshScreens(true);
       }
-    });
+    }, app.lib ? ITV.epgmap.wantedIds(app.lib.epgMap()) : []);
   }
   app.loadGuide = loadGuide;
+
+  /* ---------------- manual guide matches (lane C3, js/core/epgmap.js) ---------------- */
+  // Opt-in and per profile. The automatic matching stays the default: an override only decides for its own channel and
+  // only while the guide channel is still there, still has its name and has programmes (otherwise the automatic match
+  // is used and Health Center lists the override as unresolved).
+  // Hash of the source's host, never the host: a mapping stops applying if its source now points at another provider.
+  app.epgProvider = function (ch) {
+    var src = ch && app.sourceOf(ch);
+    return src ? U.hash('p|' + String(ITV.sources.hostOf(src.type === 'xtream' ? src.server : src.url) || '').toLowerCase()) : '';
+  };
+  // Mapping is for a live channel the viewer can see: never hidden, adult or Kids-blocked, never in a Kids profile.
+  app.epgAllowed = function (ch) { return !!ch && ch.kind === 'live' && !app.isKids() && !!app.catalog.get(ch.id) && !app.isBlocked(ch); };
+  app.epgOpts = function () { return { guide: app.guide, allowed: app.epgAllowed, provider: app.epgProvider, hideAdult: !!app.lib.pref('hideAdult') || app.isKids() }; };
+  app.epgResolve = function (item, guide) { return ITV.epgmap.resolve(app.lib.epgMap(), guide, item, { provider: app.epgProvider }); };
+  // Every manual match against this guide and these lists (Health Center); hidden / adult / Kids-blocked channels are not listed.
+  app.epgReport = function () {
+    return ITV.epgmap.report(app.lib.epgMap(), app.guide, function (id) { return app.catalog.get(id) || null; },
+      { allowed: app.epgAllowed, provider: app.epgProvider, hideAdult: !!app.lib.pref('hideAdult') || app.isKids() });
+  };
+  app.epgUnresolved = function () { return app.lib.epgMapCount() ? ITV.epgmap.unresolved(app.epgReport()) : 0; };
+  function bindGuide(g) { if (g && g.setOverrides) g.setOverrides(app.lib && app.lib.epgMapCount() ? app.epgResolve : null); return g; }
+  // The overrides changed: a new Guide over the same loaded data (a new identity drops every cached match: Live TV rows,
+  // On TV search, Sports Center, Health counts). reload: also fetch the guide again, so the programmes of a newly chosen
+  // guide channel are kept (the saved guide only holds channels the automatic matching wanted).
+  app.epgMapChanged = function (reload) {
+    var old = app.guide;
+    if (old) {
+      var g = new ITV.xmltv.Guide(old);
+      app.guide = bindGuide(g);
+      prepareGuideStats(g);
+    }
+    var fetching = !!(reload && app.epgUrls && app.epgUrls.length && !app.guideLoading);
+    if (fetching) loadGuide(app.epgUrls, false, true);
+    refreshScreens(true);
+    return fetching;
+  };
   function hasProgrammes(g) { for (var k in g.programmes) if (g.programmes.hasOwnProperty(k)) return true; return false; }
 
   function refreshScreens(guideOnly) {

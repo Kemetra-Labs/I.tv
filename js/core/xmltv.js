@@ -156,7 +156,15 @@
     for (id in this.programmes) if (this.programmes.hasOwnProperty(id)) { var l = String(id).toLowerCase(); if (!lower[l]) lower[l] = id; }
     this.byName = byName; this.lowerIds = lower;
   };
+  // Lane C3: an optional hook (js/core/epgmap.js, the viewer's own manual matches). fn(item, guide) -> a guide channel
+  // id with programmes, or '' to let the automatic matching below decide. Set again whenever the guide is replaced.
+  Guide.prototype.setOverrides = function (fn) { this._ov = typeof fn === 'function' ? fn : null; this._memo = null; };
   Guide.prototype._resolve = function (item) {
+    if (this._ov) {
+      var o = '';
+      try { o = this._ov(item, this); } catch (e) { o = ''; } // a faulty hook never breaks the automatic match
+      if (o && Object.prototype.hasOwnProperty.call(this.programmes, o) && this.programmes[o] && this.programmes[o].length) return o;
+    }
     if (item.epgId && this.programmes[item.epgId]) return item.epgId;
     this._index();
     if (item.epgId) { var li = this.lowerIds[String(item.epgId).trim().toLowerCase()]; if (li) return li; }

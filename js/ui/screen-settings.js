@@ -405,7 +405,7 @@
       } else if (sec === 'health') {
         // The Health Center is its own screen; this row says whether anything needs a look.
         var probs = [];
-        try { probs = app.health ? app.health.problems({ sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, tmdb: app.tmdbState() }) || [] : []; } catch (e) { probs = []; }
+        try { probs = app.health ? app.health.problems({ sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, tmdb: app.tmdbState(), epgUnresolved: app.epgUnresolved() }) || [] : []; } catch (e) { probs = []; }
         var issues = probs.filter(function (p) { return p.sev !== 'info'; }).length;
         out.push({ label: t('set.healthOpen'), value: issues ? t('set.healthIssues', { n: issues }) : t('set.healthOk'), note: t('set.healthNote'), action: function () { app.go('health'); } });
       } else if (sec === 'library') {

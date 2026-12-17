@@ -73,7 +73,7 @@
       try { caps = ITV.caps.probe(); } catch (e) { caps = {}; }
       return { version: app.version, platform: P.info(), caps: caps, gzip: ITV.sources.gzipSupport(),
         sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, now: Date.now(), tmdb: app.tmdbState ? app.tmdbState() : 'off',
-        visual: app.visualCap ? app.visualCap() : null };
+        visual: app.visualCap ? app.visualCap() : null, epgUnresolved: app.epgUnresolved ? app.epgUnresolved() : 0 };
     }
     function problems() { var h = H(); return (h && h.problems(ctx())) || []; }
     function countFor(sec) {
@@ -94,6 +94,7 @@
       app.loadGuide(app.epgUrls, false, true);
       redraw();
     }
+    function resetEpgMap() { if (ITV.epgMapUI) ITV.epgMapUI.reset(app, redraw); }
     function clearAll() {
       UI.confirm(t('health.clearConfirm'), function () {
         var h = H(); if (h) h.clear();
@@ -133,6 +134,7 @@
         case 'guideGz': r.label = t('health.p.guideGz'); r.note = t('health.a.guideGz'); break;
         case 'guideOld': r.label = I18N.plural('health.p.guideOld', p.params.h, { h: p.params.h }); r.note = t('health.a.refreshGuide'); r.action = refreshGuide; break;
         case 'guideMissing': r.label = t('health.p.guideMissing'); r.note = t('health.a.refreshGuide'); r.action = refreshGuide; break;
+        case 'epgMap': r.label = I18N.plural('health.p.epgMap', p.params.n); r.note = t('health.a.epgMap'); break;
         case 'guideMatch': r.label = t('health.p.guideMatch', { p: p.params.p }); r.note = t('health.a.guideMatch'); break;
         case 'liveFormat': r.label = t('health.p.liveFormat', { s: sname, c: p.params.c, n: p.params.n }); r.note = t('health.a.liveFormat', { f: p.params.f }); r.action = function () { editSource(src); }; break;
         case 'playNetwork': r.label = I18N.plural('health.p.playNetwork', p.params.n); r.note = t('health.a.playNetwork'); break;
@@ -178,6 +180,15 @@
           if (g.gzRead) out.push({ label: t('health.gzRead'), value: ltr(I18N.formatCount(g.gzRead)), info: true });
         }
         if (urls) out.push({ label: '↻ ' + t('health.refreshGuide'), action: refreshGuide });
+        // Lane C3: the viewer's own guide matches. Only the ones that no longer check out get a row of their own.
+        if (app.lib.epgMapCount()) {
+          out.push({ label: t('health.epgManual'), value: t('health.epgManualVal', { n: ltr(I18N.formatCount(app.lib.epgMapCount())) }), note: t('health.epgManualNote'), info: true, action: resetEpgMap });
+          app.epgReport().rows.forEach(function (row) {
+            if (row.state === 'ok') return;
+            out.push({ label: row.title || t('epg.goneTitle'), sev: 'warn', note: t('epg.s.' + row.state, { g: row.guideName, n: row.guideCurrent }),
+              action: function () { ITV.epgMapUI.review(app, row, redraw); } });
+          });
+        }
       } else if (sec === 'playback') {
         var any = false;
         CLASSES.forEach(function (c) { if (s.play.fail[c]) { any = true; out.push({ label: t('health.cls.' + c), value: ltr(String(s.play.fail[c])), info: true }); } });
