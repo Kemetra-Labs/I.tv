@@ -723,6 +723,16 @@
     }
     add(ch, true);
     for (var j = 0; j < others.length; j++) add(others[j]);
+    // Lane C1: backups that worked on this TV go first. The chosen source (index 0) never moves, and a list
+    // with no learned evidence keeps its order. Labels and levels follow their URLs.
+    if (app.lib.pref('smartSources') !== false && urls.length > 2) {
+      var r = ITV.streamlearn.rank(app.lib.sourceStats(), urls, Date.now());
+      if (r.moved) {
+        var l2 = [], q2 = [];
+        for (var k = 0; k < r.order.length; k++) { l2.push(labels[r.order[k]]); q2.push(levels[r.order[k]]); }
+        return { urls: r.urls, labels: l2, levels: q2 };
+      }
+    }
     return { urls: urls, labels: labels, levels: levels };
   };
 
@@ -1728,7 +1738,28 @@
       app.toast(t(key, { q: q }), d.action === 'floor' ? 6000 : 4000);
     });
     app.engine.on('load', function (item, info) { if (starts) { try { startSample(starts.load(item ? item.kind : '', info)); } catch (e) { /* ignore */ } } });
+    // Lane C1 evidence: only the engine's own live session events (stale callbacks never reach here), the source
+    // that is actually playing, and never a Live TV preview. Offline waits are not evidence.
+    var okSeen = {};  // sources that already counted a first picture in this play (a flapping source must not collect one per reconnect)
+    function learn(type) {
+      var E = app.engine;
+      if (!E.item || E.preview || !E.live || !E.urls || !E.urls[E.urlIdx]) return;
+      if (type === 'ok') { if (okSeen[E.urlIdx]) return; okSeen[E.urlIdx] = 1; }
+      app.lib.recordSource(E.urls[E.urlIdx], type, Date.now());
+    }
+    app.engine.on('diag', function (d) { if (d && (d.action === 'next-source' || d.action === 'fail') && d.cls !== 'offline' && !d.capped) learn('bad'); });
+    // A new play starts a new count. A preview promoted to full screen is already playing: that picture counts now.
+    app.engine.on('load', function (item, info) {
+      if (info && info.again) return;
+      if (info && info.promoted) { if (app.engine.state === 'playing') learn('ok'); return; }
+      okSeen = {};
+    });
+    var lastLearn = '';
     app.engine.on('state', function (s) {
+      // A first picture counts once per source and play; a stall only while playing and online.
+      if (s === 'buffering' && lastLearn === 'playing') { if (P.online()) learn('stall'); }
+      else if (s === 'playing' && lastLearn !== 'playing' && lastLearn !== 'buffering' && lastLearn !== 'paused') learn('ok');
+      lastLearn = s;
       if (starts) { try { startSample(starts.state(s)); } catch (e) { /* ignore */ } }
       if (s === 'buffering') hz('buffering');
     });

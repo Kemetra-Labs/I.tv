@@ -18,6 +18,8 @@ at the time (stale statements there are marked); where the two differ, the top h
 
 Also 2026-12-17: Android CI repair (`Ui.res` now maps `Msg.SECRET_BLOCKED`), a TV app CI workflow (`.github/workflows/tv-app.yml`), a Node guard for Msg/string parity, and the lane status page [docs/EVOLUTION.md](EVOLUTION.md). Unit-verified locally; CI and devices pending.
 
+Also 2026-12-17: source learning (lane C1). Live backups that worked on this TV are tried first; the chosen source never moves, nothing is probed, hashed keys only, per profile, off in private sessions, Settings toggle and reset. IMPLEMENTED AND VERIFIED (unit, `test/streamlearn.test.js`); DEVICE VALIDATION REQUIRED (TEST-MATRIX SL-1).
+
 Also 2026-12-16: oldest-platform gate. The ES5 guard (`test/es5.test.js`) no longer depends on acorn being installed: a dependency-free scan (post-ES5 syntax/APIs plus duplicate object keys in every `js/` file, self-tested on synthetic snippets) always runs, acorn remains an extra full ES5 parse when present, and `npm test` now runs the whole suite (`node test/run.js`) instead of one parser file. `appinfo.json` gained `handlesRelaunch: true`, without which webOS never delivers the `webOSRelaunch` event `js/platform.js` listens for, so relaunch-from-launcher was dead; `test/platform.test.js` pins the field and the handler. IMPLEMENTED AND VERIFIED (unit); relaunch on a real LG TV and start on webOS 3 remain DEVICE VALIDATION REQUIRED (TEST-MATRIX rows 26 and FR-1).
 
 Also 2026-12-16: companion secret text locked out (council security fix). The phone link is signed, not

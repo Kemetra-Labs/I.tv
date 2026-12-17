@@ -14,8 +14,10 @@ ticket, one-decision hero, lens bar). Android CI run 49846686172 failed at `:app
 | A2 TV CI | IMPLEMENTED; CI result pending | `.github/workflows/tv-app.yml`: `npm test` (ES5 guard, parity, privacy, package allowlist), stage + content check, informational bench |
 | A3 install candidates | DEFERRED | Needs `ares-package` (not installed here) and the Android SDK; the Android workflow already uploads the debug APK. Samsung .wgt needs the owner's certificate and DUID |
 | B device readiness | DEVICE VALIDATION REQUIRED | `docs/TEST-MATRIX.md` (149 rows) is the owner checklist; no hardware access |
-| C-K features | NOT STARTED | Large feature lanes; each needs its own PR with tests and review. Protocol/security gate D0 comes before any sync or companion expansion |
+| C1 stream learning | IMPLEMENTED, unit-verified; DEVICE VALIDATION REQUIRED (SL-1) | `js/core/streamlearn.js` (hashed keys, decay, min 3 samples, deterministic, bounded 200), Library `sstats`, `app.liveSources` reorders backups only (chosen source stays first), evidence from engine events (no probe streams, previews and offline excluded), Settings toggle + reset, EN/AR. `test/streamlearn.test.js`. Not done: series/film ranking, a per-play reason message, and ranking for a channel whose only backups are its own alternate URLs (liveSources returns nothing without other-channel copies). Review fixes applied: one first-picture count per source per play, promoted previews count, stalls while offline do not count |
+| C2, C3, D-K | NOT STARTED | Large feature lanes; each needs its own PR with tests and review. Protocol/security gate D0 comes before any sync or companion expansion |
 | L quality lab | PARTIAL | New fast parity guard only; fuzz, screenshot and soak work not started |
 
 Not claimed: any C-K capability, any device result, any CI result before it runs on the PR head.
-Next ready slices, in order: A3 candidates from CI artifacts, B smoke checklist, C1 stream learning, G1 identity audit.
+Install candidate: an LG .ipk was built locally from main `71eb14d` (ares-package 3.2.6), sha256 `3dcb710742923ced32d310b26e355ffd5e9c3aae541a9623fac2c56ab9f49839`; unsigned developer-mode package, not installed on any TV.
+Next ready slices: G1 identity audit, C2 Subscription Center, C3 EPG repair.
