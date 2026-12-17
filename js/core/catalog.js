@@ -660,18 +660,56 @@
   /*
    * Sort and filter choices for a list (Movies / Series grids). A sort is offered when at least two
    * titles carry its field; a filter when enough titles carry the field to be reliable (at least
-   * FACET_MIN titles and FACET_SHARE of the list) and it has two or more values.
+   * FACET_MIN titles and FACET_SHARE of the list) and it has two or more values. The live lens bar
+   * (creative council idea 3) reads the same facets: genre / decade / language / quality from the
+   * fields above, plus rating 7+, duration, new and unwatched. A lens whose data covers too little
+   * of the list is not offered at all -- never a chip that silently hides most of the grid on the
+   * strength of a field the provider mostly did not send. Duration is the honest example: list
+   * payloads carry none (a film's arrives with its detail info, a series' with its episodes), so
+   * that lens stays hidden until enough titles actually carry one.
+   * opts: {now (ms, for "new"), started(item) -> the viewer has started/finished it (for
+   * "unwatched"; local library data, complete by construction, so no coverage share applies --
+   * the lens is offered only when it would actually remove something and leave something)}.
    */
   var FACET_MIN = 4, FACET_SHARE = 0.2;
+  var LENS_KEYS = ['genre', 'decade', 'lang', 'res', 'rating', 'duration', 'fresh', 'unwatched'];
+  var RATING_MIN = 7, FRESH_MS = 30 * 86400000;
   function genresOf(it) {
     if (!it.genre) return [];
     var out = [], parts = String(it.genre).split(/\s*[,\/|]\s*/);
     for (var i = 0; i < parts.length; i++) { var g = parts[i].trim(); if (g && g.length <= 30 && out.indexOf(g) < 0) out.push(g); }
     return out;
   }
-  function facets(list) {
-    var n = list.length, cnt = { year: 0, rating: 0, added: 0, quality: 0, genre: 0, lang: 0 };
+  // Seconds the provider stated: a film's own, else a series' first episode's (its typical episode
+  // length). 0 when nobody stated one -- never estimated from the title or the year.
+  function durationOf(it) {
+    if (!it) return 0;
+    if (it.duration > 0) return it.duration;
+    var seasons = it.seasons || [];
+    for (var s = 0; s < seasons.length; s++) {
+      var eps = seasons[s].episodes || [];
+      for (var e = 0; e < eps.length && e < 3; e++) if (eps[e].duration > 0) return eps[e].duration;
+      if (eps.length) return 0; // episodes are loaded and carry none: later seasons will not either
+    }
+    return 0;
+  }
+  function durationBucket(it) {
+    var d = durationOf(it);
+    return !d ? '' : d < 3600 ? 'short' : d <= 7200 ? 'mid' : 'long';
+  }
+  // Added within the last 30 days (a day of provider clock skew forgiven; a date far in the
+  // future is not evidence of newness). added is ms (xtream.secs); 0 = the provider gave none.
+  function isFresh(it, now) {
+    var a = it && it.added;
+    return a > 0 && a >= now - FRESH_MS && a <= now + 86400000;
+  }
+  function facets(list, opts) {
+    opts = opts || {};
+    var now = opts.now || Date.now(), started = opts.started;
+    var n = list.length, cnt = { year: 0, rating: 0, added: 0, quality: 0, genre: 0, lang: 0, duration: 0 };
     var genres = Object.create(null), langs = Object.create(null), res = Object.create(null), decades = Object.create(null);
+    var durations = Object.create(null), cards = Object.create(null);
+    var top = Object.create(null), fresh = Object.create(null), unstarted = Object.create(null), anyStarted = Object.create(null);
     // A value counts the cards it leaves (grids show one card per group of versions): a group counts
     // once per value, however many of its versions carry it.
     var seenG = null;
@@ -683,15 +721,29 @@
       }
       map[v] = (map[v] || 0) + 1;
     }
+    // A version group is started when any of its versions was: the card is that title, whichever
+    // copy stands for it (the screen's predicate already knows; the core does not rely on it).
+    var startedGroups = Object.create(null), startedFlags = null;
+    if (started) {
+      startedFlags = [];
+      for (var si = 0; si < n; si++) {
+        startedFlags[si] = !!started(list[si]);
+        if (startedFlags[si] && list[si]._g) startedGroups[list[si]._g] = 1;
+      }
+    }
     for (var i = 0; i < n; i++) {
       var it = list[i], y = yearOf(it);
+      bump(cards, 1, it, 'c');
       if (y) { cnt.year++; bump(decades, Math.floor(y / 10) * 10, it, 'd'); }
-      if (it.rating > 0) cnt.rating++;
-      if (it.added > 0) cnt.added++;
+      if (it.rating > 0) { cnt.rating++; if (it.rating >= RATING_MIN) bump(top, RATING_MIN, it, 't'); }
+      if (it.added > 0) { cnt.added++; if (isFresh(it, now)) bump(fresh, 1, it, 'f'); }
       if (it._q) { cnt.quality++; bump(res, it._q, it, 'r'); }
+      var bucket = durationBucket(it);
+      if (bucket) { cnt.duration++; bump(durations, bucket, it, 'u'); }
       var gs = genresOf(it);
       if (gs.length) { cnt.genre++; for (var g = 0; g < gs.length; g++) bump(genres, gs[g], it, 'g'); }
       if (it._lang) { cnt.lang++; for (var l = 0; l < it._lang.length; l++) bump(langs, it._lang[l], it, 'l'); }
+      if (started) { var was = startedFlags[i] || (it._g && startedGroups[it._g]); bump(was ? anyStarted : unstarted, 1, it, was ? 's' : 'w'); }
     }
     var sorts = ['default'];
     if (n > 1) sorts.push('title');
@@ -702,7 +754,7 @@
       for (var k in map) out.push({ value: numeric ? +k : k, count: map[k] });
       return out;
     }
-    var filters = {};
+    var filters = {}, cardCount = cards[1] || 0;
     var gv = values(genres).sort(function (a, b) { return b.count - a.count || (a.value < b.value ? -1 : 1); }).slice(0, 30);
     if (enough(cnt.genre) && gv.length >= 2) filters.genre = gv;
     var lv = values(langs).sort(function (a, b) { return b.count - a.count; });
@@ -711,18 +763,65 @@
     if (enough(cnt.quality) && rv.length >= 2) filters.res = rv;
     var dv = values(decades, true).sort(function (a, b) { return b.value - a.value; });
     if (enough(cnt.year) && dv.length >= 2) filters.decade = dv;
+    // Toggle lenses: one value each, offered only when the field is reliable AND switching the
+    // lens on would change the grid (it leaves at least one card and removes at least one).
+    if (enough(cnt.rating) && top[RATING_MIN] > 0 && top[RATING_MIN] < cardCount) {
+      filters.rating = [{ value: RATING_MIN, count: top[RATING_MIN] }];
+    }
+    var uv = ['short', 'mid', 'long'].filter(function (b) { return durations[b]; })
+      .map(function (b) { return { value: b, count: durations[b] }; });
+    if (enough(cnt.duration) && uv.length >= 2) filters.duration = uv;
+    if (enough(cnt.added) && fresh[1] > 0 && fresh[1] < cardCount) filters.fresh = [{ value: 1, count: fresh[1] }];
+    if (started && anyStarted[1] > 0 && unstarted[1] > 0) filters.unwatched = [{ value: 1, count: unstarted[1] }];
     return { sorts: sorts, filters: filters };
   }
-  // f: {genre, lang, res (1-4), decade (e.g. 1990)}; empty fields do not filter.
-  function filter(list, f) {
-    if (!f || !(f.genre || f.lang || f.res || f.decade)) return list;
+  // f: {genre, lang, res (1-4), decade (e.g. 1990), rating (minimum), duration (bucket),
+  // fresh: 1, unwatched: 1}; empty fields do not filter. Lenses combine: every set field must pass.
+  // opts as in facets (now / started); without opts.started an unwatched lens cannot be judged and
+  // is ignored rather than guessed.
+  function filter(list, f, opts) {
+    if (!f || !(f.genre || f.lang || f.res || f.decade || f.rating || f.duration || f.fresh || f.unwatched)) return list;
+    opts = opts || {};
+    var now = opts.now || Date.now(), started = opts.started;
+    var startedGroups = Object.create(null);
+    if (f.unwatched && started) {
+      for (var si = 0; si < list.length; si++) if (list[si]._g && started(list[si])) startedGroups[list[si]._g] = 1;
+    }
     return list.filter(function (it) {
       if (f.genre && genresOf(it).indexOf(f.genre) < 0) return false;
       if (f.lang && !(it._lang && it._lang.indexOf(f.lang) >= 0)) return false;
       if (f.res && it._q !== f.res) return false;
       if (f.decade) { var y = yearOf(it); if (!y || y < f.decade || y > f.decade + 9) return false; }
+      if (f.rating && !(it.rating >= f.rating)) return false;
+      if (f.duration && durationBucket(it) !== f.duration) return false;
+      if (f.fresh && !isFresh(it, now)) return false;
+      if (f.unwatched && started && (started(it) || (it._g && startedGroups[it._g]))) return false;
       return true;
     });
+  }
+  // One OK press on a lens chip: Any -> first value -> ... -> last value -> Any. Mutates filt and
+  // returns the new value ('' when the lens turned off). A current value the list no longer offers
+  // (coverage moved under it) turns off first, so a chip is always an escape from its own lens.
+  function cycleLens(filt, key, values) {
+    var cur = filt[key], idx = -1;
+    for (var i = 0; i < values.length; i++) if (values[i] === cur) idx = i;
+    var next = !cur ? values[0] : idx >= 0 && idx < values.length - 1 ? values[idx + 1] : '';
+    if (next === '' || next == null) { delete filt[key]; return ''; }
+    filt[key] = next;
+    return next;
+  }
+  // Back removes the last lens the viewer switched on (history: lens keys in switch-on order,
+  // maintained by the screen; stale entries are skipped). Without a usable history entry it
+  // removes the last active lens in bar order. Returns the removed key, or null when none is on.
+  function popLens(filt, history) {
+    while (history && history.length) {
+      var k = history.pop();
+      if (filt[k]) { delete filt[k]; return k; }
+    }
+    for (var i = LENS_KEYS.length - 1; i >= 0; i--) {
+      if (filt[LENS_KEYS[i]]) { var key = LENS_KEYS[i]; delete filt[key]; return key; }
+    }
+    return null;
   }
 
   // Recently added only when the provider actually gave timestamps.
@@ -748,7 +847,8 @@
   }
 
   var api = { Catalog: Catalog, BuildJob: BuildJob, isHidden: isHidden, fromM3u: fromM3u, topicsOf: topicsOf, sort: sort, serialize: serialize,
-    facets: facets, filter: filter, yearOf: yearOf, genresOf: genresOf, FACET_MIN: FACET_MIN, FACET_SHARE: FACET_SHARE, TOPICS: TOPICS.map(function (t) { return t[0]; }) };
+    facets: facets, filter: filter, yearOf: yearOf, genresOf: genresOf, durationOf: durationOf, durationBucket: durationBucket, isFresh: isFresh,
+    cycleLens: cycleLens, popLens: popLens, LENS_KEYS: LENS_KEYS.slice(), RATING_MIN: RATING_MIN, FRESH_MS: FRESH_MS, FACET_MIN: FACET_MIN, FACET_SHARE: FACET_SHARE, TOPICS: TOPICS.map(function (t) { return t[0]; }) };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.catalog = api; }
 })(this);

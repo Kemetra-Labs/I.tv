@@ -29,6 +29,14 @@ My List, and text into non-secret fields (search, names, the source name and ser
 code, the companion address). Full encryption is deferred until after the real-device gate, as a designed
 session-key scheme. DEVICE VALIDATION REQUIRED (TEST-MATRIX CP-10).
 
+Also 2026-12-17: one-decision hero (creative council idea 2; see "One-decision hero" at the end
+of this file). Home's spotlight proposes one title with a written reason, a big Play and two named
+"Or this?" alternatives when an honest signal exists (reminder or favorite-channel programme soon,
+almost finished, next/new episode, continue watching), graded by the pure `js/core/decision.js`
+with a declared priority; no signal keeps the plain spotlight, and nothing rotates while the hero
+has the focus. IMPLEMENTED AND VERIFIED (unit, `test/decision.test.js`); the card on a real panel
+and whether the decision is trusted are DEVICE VALIDATION REQUIRED (TEST-MATRIX DH-1).
+
 Also 2026-12-16: visual freeze and drift guards (UX/UI council recommendations 4-5; see "Visual
 freeze" below). The three 22 px texts are at the 24 px floor, amber #ffb347 means favorite or next
 episode only, the focus exceptions carry the one 4 px ring, Arabic letter-spacing is reset, safe
@@ -79,6 +87,8 @@ js/core/   util · xtream (API client + normalizers) · xmltv (parser, Guide, EP
            autoq     (auto quality) step-down / climb-back decisions over known-quality copies (pure logic)
            homebg    (live Home background) adopt / start / hand-over / stop decisions over the one engine
            homeart   (Home artwork background) which picture, settle-then-load timing, live suspension
+           decision  (one-decision hero) declared priority over honest signals only (pure logic)
+           posterdoor ("the poster opens the door") shared-element card -> detail FLIP geometry + gates (pure logic)
 js/m3u.js       M3U parser (HLS-manifest detection, catch-up attributes behind one cheap test: final TV-3)
 js/storage.js   Store (localStorage JSON) + Cache (IndexedDB, memory fallback)
 js/player/ engine (state machine, retries, offline wait, diag events, suspend/restore) · subs (R4: subtitle look,
@@ -89,7 +99,8 @@ js/ui/     i18n (en/ar, plural forms) · dom · a11y (R11: live-region announcer
            launch intro) · components (Rows, Grid, VList,
            Buttons, Keyboard incl. code/key layouts, prompt, menu, dialogs with ARIA) · screens-browse (Home,
            Movies, Series, Search, My List, Sports, similar) · screen-detail · screen-live · screen-player ·
-           screen-settings · screen-profiles · screen-health (R8, lazy) · screen-transfer (R10, lazy)
+           screen-settings · screen-profiles · screen-health (R8, lazy) · screen-transfer (R10, lazy) ·
+           poster-door (the poster-door overlay: capture, flight, Back reversal, interruption)
 js/app.js  shell: navigation stack, nav rail, key dispatch, data loading, playback glue, lazy loader `app.need`,
            `app.applyPrefs()` (final F4), idle jobs (search index, rec index, Sports, alternatives, guide stats),
            upkeep (background refresh)
@@ -143,7 +154,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Library (R5) | Title parser; Clean titles option (off by default) | IMPLEMENTED AND VERIFIED (unit) / IMPLEMENTED (option) | test/titles.test.js |
 | Library (R5) | Quality version grouping, Versions menu, played version becomes the card (final F1), saved groups on cold start (final TV-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | catalog-r5, library-r5, r5.js, final.js |
 | Library (R5) | Custom collections | IMPLEMENTED AND VERIFIED (unit, desktop) | r5.js |
-| Library (R5) | Sort and filter in Movies / Series (only options the data supports) | IMPLEMENTED AND VERIFIED (desktop) | r5.js |
+| Library (R5) | Sort and filter in Movies / Series (only options the data supports), plus the live lens bar above the grid (genre / decade / language / quality / rating 7+ / duration / new / unwatched chips, OK cycles, lenses combine, live count, Back removes the last lens; a lens with too little data is not offered) | IMPLEMENTED AND VERIFIED (unit); look and keys on a TV DEVICE VALIDATION REQUIRED | r5.js; test/lens-bar.test.js; TEST-MATRIX LENS-1 to LENS-3 |
 | Library (R5) | TMDB enrichment with the user's key | EXPERIMENTAL (off by default); IMPLEMENTED AND VERIFIED (unit, desktop with a stubbed API); real API never reached here, DEVICE VALIDATION REQUIRED | test/tmdb.test.js |
 | Library | Arabic synopses: in an Arabic UI, a TMDB overview that really is Arabic (language=ar) is shown instead of the provider's English plot for films and series (detail page and Home hero), and episode plots are fetched one season at a time (tv/{id}/season/{n}, 350 ms settle, one request per season viewed) into ep.plotAr; the provider plot is never overwritten and stays when TMDB has no Arabic overview (no machine translation invented), an English UI is unchanged, answers are cached per language (no-Arabic season answers only 7 days), private sessions use the cache only. Needs TMDB on with the user's own key (off by default); without a key nothing changes | IMPLEMENTED AND VERIFIED (unit, stubbed API); real Arabic overviews on a TV DEVICE VALIDATION REQUIRED | test/tmdb.test.js; TEST-MATRIX R5-7 |
 | Library (R5) | Intro / recap / credits skip | NOT SUPPORTED (no source supplies markers) | round 5 notes |
@@ -194,6 +205,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Look | Visual freeze (declared system in the css/app.css header: no new colour/size/radius outside it until after the device session; amber = favorite/next only; one 4 px focus ring; 24 px floor; Arabic letter-spacing reset; 40/44 px safe edges; widened Large-text and High-contrast coverage) | IMPLEMENTED AND VERIFIED (unit); panel look and reference screenshots DEVICE VALIDATION REQUIRED | test/visual-freeze.test.js; TEST-MATRIX VG-1 |
 | Look | Live Home background (last / current channel, with sound, behind Home while browsing; same one engine as preview and full screen, adopted without a reload, handed over to the player / Live TV, stopped anywhere else; badge names the channel; hidden / adult / Kids channels never play; per profile, Settings > Playback) | EXPERIMENTAL (off by default: it spends the subscription's one connection on the first screen); IMPLEMENTED AND VERIFIED (unit, incl. the real engine never holding two loads); picture, sound and AVPlay rect behaviour on a TV DEVICE VALIDATION REQUIRED | test/homebg.test.js; TEST-MATRIX HB-1 to HB-3 |
 | Look | Home artwork background (the focused title's backdrop / poster behind the whole Home screen while browsing, dimmed under reading-side and bottom scrims so row and card text stays readable; the hero's own picture stretched full-frame, so no extra download or decode; 400 ms settle + load-before-show + 450 ms opacity crossfade, hidden layer emptied at rest; channels / chips without a backdrop fall back to the brand backdrop; suspended while the live channel background plays -- the channel wins; per profile, Settings > Display, on by default) | IMPLEMENTED AND VERIFIED (unit); the dimmed look, crossfade smoothness and browsing speed on an old TV DEVICE VALIDATION REQUIRED | test/homeart.test.js; TEST-MATRIX HA-1 to HA-3 |
+| Look | "The poster opens the door" (creative council idea 1: OK on a focused movie / series card flies its already-decoded picture from the card to the detail poster, or into the full-screen series backdrop with the crop morphing and the picture never stretched, while the rows fade and withdraw and the detail content rises in a short stagger; Back reverses it to the card, including Back pressed mid-flight from the poster's current position; navigation and focus are never delayed, every key / click / wheel / hover cancels the overlay in the same turn and acts underneath, and a hard timer removes it regardless; transform and opacity only, 420 ms forward / 360 ms back, modern visual tier only -- the compatibility tier, Reduce motion and High contrast keep the instant swap; no new text, colour, size or radius) | IMPLEMENTED AND VERIFIED (unit); the flight, frame rate and feel on the 56-inch panel DEVICE VALIDATION REQUIRED | test/poster-door.test.js; TEST-MATRIX PD-1 to PD-3 |
 | Look | Visual calibration (Settings > Display, last row: safe-area / overscan frames at the panel edge, 2.5% and 5%, the declared type scale 72-24 with Arabic + English on each line, a fully vocalised Arabic paragraph, the focus ring on a real button and a list row, the semantic palette with hex values, a near-black ramp for panel black, and fine lines + caption text over a gradient for backdrop sharpness; existing classes and declared values only, nothing stored) and the INFO panel "What can I do here?" (one hint registry, js/core/keyhelp.js, feeding both the hint bars and the panel: where you are, what the colours do on this screen -- including the conditional meanings, Green searching the category in Movies / Series / Live TV and Red's row meanings -- and where Back goes; INFO opens it wherever INFO was unhandled, incl. the side menu; Live TV / guide / live player keep INFO for the programme card and a second INFO from that card opens the panel, with no programme the panel opens at once; a film / episode keeps INFO for show / hide OSD and the panel is not wired there, nor in dialogs other than the programme card, nor over the source form's TV keyboard while typing) | IMPLEMENTED AND VERIFIED (unit); look, overscan reading and the INFO key on a TV DEVICE VALIDATION REQUIRED | test/calibration-info.test.js; TEST-MATRIX CAL-1 to CAL-2, INFO-1 to INFO-2 |
 | Look | Arabic + RTL (incl. High contrast marker: final RTL-1; LTR code and key keyboards: R10, final RTL-2) | IMPLEMENTED AND VERIFIED (unit, desktop) | i18n.test.js, every e2e suite in ar |
 | Look | Home, Movies, Series, Search, My List, Settings, Sports/Kids, detail pages; Home rows on/off; Magic Remote pointer | IMPLEMENTED AND VERIFIED (desktop); pointer on a Magic Remote DEVICE VALIDATION REQUIRED | walkthrough.js, council-r2.js |
@@ -454,7 +466,8 @@ oldest supported platform (webOS 3 / Chromium 38) as the floor.
   goes Home or to the rail, and only Home's rail asks to exit (Cancel focused). Named
   exceptions that predate the contract and stay: the live banner's first Back right after
   zapping only hides the banner; Back in Live / Movies with an in-category search typed
-  clears the search first; Settings opened from the Health Center returns there; Back stops
+  clears the search first, and in Movies / Series it then removes the last filter lens
+  (the lens bar below) before the zone step; Settings opened from the Health Center returns there; Back stops
   voice listening in Search. Dispatch order is frozen with it: dialog, player, rail, screen,
   Back, rail edge, Green search.
 - **The colour-key map is frozen as it is; the teaching now matches it.** The tips no longer
@@ -1891,3 +1904,51 @@ panel). Search folding already treated ؤ / ئ as و / ي (`titles.searchKey`, n
 `U.normalize` is deliberately unchanged because content ids derive from it and must never move.
 IMPLEMENTED AND VERIFIED (unit, `test/arabic-daily.test.js`); reading the meta lines and the
 cross-language keyboard on a real TV is DEVICE VALIDATION REQUIRED (TEST-MATRIX AR-1 to AR-3).
+
+## Live lens bar (2026-12-16, creative council idea 3)
+
+IMPLEMENTED AND VERIFIED (unit, `test/lens-bar.test.js`); the look, chip overflow and keys on
+a real remote are DEVICE VALIDATION REQUIRED (TEST-MATRIX LENS-1 to LENS-3). Above the Movies /
+Series grid sits a persistent chip bar: genre / decade / language / quality from the existing
+`catalog.facets`, plus rating 7+, duration (under 1h / 1-2h / over 2h), new (added within
+30 days) and unwatched (no watched mark, progress or history for the title or any of its
+versions; an episode names its series). Up from the grid's first row reaches the bar, Left /
+Right move between chips (mirrored in Arabic), OK cycles a lens Any -> values -> Any and the
+grid and the count beside the chips update at once, lenses combine, Down returns to the grid,
+Up reaches Sort & filter, and Back removes the last lens switched on before it leaves the
+screen (the Sort & filter menu offers the same lenses; one filter set, two doors). Honesty
+rules, same as the facets they extend: a lens needs >=4 titles and >=20% of the category
+carrying its field, and a toggle (7+ / new / unwatched) is offered only when it would remove
+something and leave something. Duration is the expected casualty: list payloads carry none
+(a film's arrives with its detail info, a series' with its episodes), so that chip stays
+hidden until enough titles actually carry one -- never estimated. With no chips the bar hides
+and the grid takes its height back. Facets are cached per category / hidden set / started set
+/ day (entering the screen drops the cache, so detail enrichment and watched state are picked
+up on return), so cycling a lens never rescans a 50k "All" list for its chips. Chips carry
+aria-label / aria-pressed / position for the spoken focus and reading bar, follow the visual
+freeze (palette, 24 px floor, 4 px ring, brand active marker, themes, Large text, Reduce
+motion), and the INFO panel teaches the bar (`help.lens`).
+
+## One-decision hero (2026-12-17, creative council idea 2)
+
+Home's featured spotlight now proposes one decision when an honest signal exists: a huge card
+with the reason written under the title, a big Play/Resume (Watch channel for a programme), two
+named "Or this?" alternatives and More info. Choosing an alternative makes it the card; the
+previous title takes its place among the alternatives. Nothing rotates or changes while the hero
+has the focus (a rebuild keeps the shown title; past the last button the card stays put), a fresh
+visit to Home proposes the decision itself, and with no signal the plain five-title spotlight
+with dots stands unchanged.
+
+Priority is declared in `js/core/decision.js` (pure, unit-tested): reminder within the hour,
+favorite-channel programme within 30 minutes, almost finished (30 minutes or less left), next
+episode ready, new episode of a followed series (episode list loaded and the episode Play opens
+is the one that arrived within 14 days), continue watching, followed series updated within
+14 days (no new-episode claim when episodes are not loaded), favorite-channel programme
+31-60 minutes away, then spotlight picks as alternative filler only. Candidates whose facts do
+not support the claim are dropped (programme too far away, stale or future-dated episode, title
+never started, unavailable, hidden/adult/Kids-blocked via the same `recOk` gate as the
+spotlight). One entry per title/series/version group. The favorite-channel guide scan is capped
+at 80 live favorites; the reason's minutes are computed at build time and do not tick while the
+card is focused. No deferred council item rides along: no live preview, sharper backdrop, Ken
+Burns, glass, UHD canvas, WebGL, background video or wide blur. IMPLEMENTED AND VERIFIED (unit,
+`test/decision.test.js`); DEVICE VALIDATION REQUIRED (TEST-MATRIX DH-1).
