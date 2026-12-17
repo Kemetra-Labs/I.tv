@@ -23,7 +23,6 @@ const shots = process.env.SHOTS || os.tmpdir();
   const top = () => ev(() => ITV.app.top().name);
   const home = () => ev(() => ITV.app.screens.home);
   const zone = () => ev(() => ITV.app.screens.home.zone());
-  const dotOn = () => ev(() => Array.prototype.indexOf.call(document.querySelectorAll('.scr-home .hero-feat .hero-dot'), document.querySelector('.scr-home .hero-feat .hero-dot.on')));
   const shot = (n) => p.screenshot({ path: shots + '/r6-' + lang + '-' + n + '.png' });
   // Elements showing text smaller than the 24 px floor (visible ones only).
   const smallText = () => ev(() => {
@@ -59,33 +58,44 @@ const shots = process.env.SHOTS || os.tmpdir();
   check('heroZone', (await zone()) === 'hero' && await ev(() => /hero-on/.test(document.querySelector('.scr-home').className)));
   const acts = await ev(() => Array.prototype.map.call(document.querySelectorAll('.scr-home .hero-feat .hero-actions .btn'), x => ({ t: x.textContent, p: /btn-primary/.test(x.className), f: /focused/.test(x.className) })));
   r.actions = acts.map(a => a.t);
-  check('heroActions', acts.length === 2 && acts[0].p && acts[0].f && acts[1].t === await t('feat.info'));
+  // One-decision hero: the half-watched film is the decision, with a written reason, a big
+  // Resume, two named alternatives and More info; no position dots.
+  check('heroActions', acts.length === 4 && acts[0].p && acts[0].f && acts[3].t === await t('feat.info'));
+  check('heroAlternatives', acts[1].t.indexOf(await t('decision.orThis')) === 0 && acts[2].t.indexOf(await t('decision.orThis')) === 0);
+  check('heroSignal', ['continue', 'almostDone'].indexOf(await ev(() => ITV.app.screens.home.decisionSignal())) >= 0);
+  check('heroReason', await ev(() => { const x = document.querySelector('.scr-home .hero-feat .hero-reason'); return !!x && x.textContent.length > 3; }));
   // The half-watched film comes first (Continue Watching) and offers Resume at its position.
   check('heroResume', acts[0].t.indexOf(await t('common.resume')) === 0 && /30:34/.test(acts[0].t));
   check('heroMeta', await ev(() => { const m = document.querySelector('.scr-home .hero-feat .hero-meta'); return !!m && /4K/.test(m.textContent) && /2021/.test(m.textContent) && /★/.test(m.textContent); }));
-  check('heroDots', (await ev(() => document.querySelectorAll('.scr-home .hero-feat .hero-dot').length)) === feat.length && (await dotOn()) === 0);
+  check('heroDots', (await ev(() => document.querySelectorAll('.scr-home .hero-feat .hero-dot').length)) === 0);
   await p.waitForTimeout(500); await shot('home-featured');
   // Focus treatment: a white ring on the focused button.
   check('ringOnButton', /255, 255, 255/.test(await ev(() => getComputedStyle(document.querySelector('.scr-home .hero-actions .btn.focused')).boxShadow)));
 
-  // No idle rotation: while the spotlight has the focus, its title stays put past the old 9 s.
+  // No idle rotation: while the decision has the focus, its title stays put past the old 9 s.
+  const heroTitle = () => ev(() => document.querySelector('.scr-home .hero-feat .hero-title').textContent);
+  const title0 = await heroTitle();
   await p.waitForTimeout(9600);
-  check('noIdleRotation', (await dotOn()) === 0);
-  await press(END); // to "More info"
-  // Past the last action: the next title, by hand, and the chosen button is not reset.
-  await press(END); await p.waitForTimeout(500); // the outgoing title fades out first
-  check('manualNext', (await dotOn()) === 1);
-  check('heroButtonKept', await ev(() => { const b = document.querySelectorAll('.scr-home .hero-actions .btn'); return b.length === 2 && /focused/.test(b[1].className); }));
-  // More info opens the title; Back returns to the spotlight.
-  await press('OK'); await p.waitForTimeout(500);
+  check('noIdleRotation', (await heroTitle()) === title0);
+  await press(END, 3); // to "More info", past both alternatives
+  // Past the last action the card stays put: alternatives are chosen by name, never by cycling.
+  await press(END); await p.waitForTimeout(500);
+  check('noCyclePastLast', (await heroTitle()) === title0);
+  check('heroButtonKept', await ev(() => { const b = document.querySelectorAll('.scr-home .hero-actions .btn'); return b.length === 4 && /focused/.test(b[3].className); }));
+  // Choosing an alternative makes it the decision, with Play focused again.
+  await press(START, 2); await press('OK'); await p.waitForTimeout(500);
+  check('alternativeChosen', (await heroTitle()) !== title0 &&
+    await ev(() => { const b = document.querySelectorAll('.scr-home .hero-actions .btn'); return /focused/.test(b[0].className); }));
+  // More info opens the title; Back returns to the hero.
+  await press(END, 3); await press('OK'); await p.waitForTimeout(500);
   check('moreInfo', (await top()) === 'detail');
   await press('BACK'); await p.waitForTimeout(300);
   check('backToHero', (await top()) === 'home' && (await zone()) === 'hero');
   // The rail open: no rotation.
   await press(START, 3); await p.waitForTimeout(200);
-  const railDot = await dotOn(), railOpen = await ev(() => ITV.app.zone === 'rail');
+  const railTitle = await heroTitle(), railOpen = await ev(() => ITV.app.zone === 'rail');
   await p.waitForTimeout(2000);
-  check('noRotationWithRail', railOpen && (await dotOn()) === railDot);
+  check('noRotationWithRail', railOpen && (await heroTitle()) === railTitle);
   await press(END); await p.waitForTimeout(200);
   check('backFromRail', (await zone()) === 'hero' && await ev(() => ITV.app.zone === 'content'));
   await press('DOWN');
