@@ -652,8 +652,13 @@
     rows.push({ id: 'movies', title: t('row.movies'), type: 'poster', items: firstShown(app, C.kinds.movie, 40) });
     rows.push({ id: 'series', title: t('row.series'), type: 'poster', items: firstShown(app, C.kinds.series, 40) });
     rows.push({ id: 'live', title: t('row.live'), type: 'wide', items: visible(app, C.kinds.live).slice(0, 40), sub: sub });
-    return rows.filter(function (r) { return !L.isHomeRowHidden(r.id); });
+    rows = rows.filter(function (r) { return !L.isHomeRowHidden(r.id); });
+    // Lane K: the viewer's own order, or (opt-in, no saved order) the time-of-day nudge. The daypart is
+    // fixed per Home visit (see homeDaypart), so nothing moves while the viewer browses.
+    return ITV.homeorder.apply(rows, { order: L.pref('homeOrder'), daypart: L.pref('homeContext') ? homeDaypart() : '' });
   }
+  var homeDay = null;
+  function homeDaypart() { if (homeDay === null) homeDay = ITV.homeorder.daypart(new Date().getHours()); return homeDay; }
   // The spotlight: a few titles from the rows Home shows (hidden rows give none), artwork first.
   var FEATURE_ROWS = [['continue', 'continue'], ['upNext', 'upNext'], ['because-0', 'because'], ['because-1', 'because'], ['suggest', 'suggest'],
     ['newMovies', 'new'], ['newSeries', 'new'], ['movies', ''], ['series', '']];
@@ -785,6 +790,7 @@
     };
     var enter0 = s.enter, leave0 = s.leave, data0 = s.dataChanged, click0 = s.click;
     s.enter = function (params, isBack) {
+      if (!isBack) homeDay = null; // a new visit to Home reads the clock again; a return keeps the layout
       enter0.call(this, params, isBack); app.homeBgEnter();
       // Turning the live background off in Settings notifies nobody on return (nothing was
       // running), so the artwork's return is decided here, not only in setLiveBg.
