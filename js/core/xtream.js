@@ -89,7 +89,7 @@
       // Which account fields the panel actually sent (a missing field and a sent 0 look alike above, and a missing
       // status reads as Active once auth succeeded).
       // Subscription Center (js/core/subscription.js) uses this to say "not provided" instead of guessing.
-      has: { exp: sent(u.exp_date), max: sent(u.max_connections), active: sent(u.active_cons), status: sent(u.status) }
+      has: { exp: sent(u.exp_date), max: sent(u.max_connections), active: sent(u.active_cons) && parseFloat(u.active_cons) >= 0, status: sent(u.status) }
     };
     if (!auth) return { ok: false, error: 'auth_failed', info: info };
     if (status && !/^active$/i.test(status)) return { ok: false, error: 'account_' + status.toLowerCase(), info: info };

@@ -55,7 +55,7 @@
     if (!isObj(raw) || !isObj(raw.s)) return out;
     var n = 0;
     for (var id in raw.s) {
-      if (!own(raw.s, id) || !/^[\w\-]{1,24}$/.test(id) || n >= MAX_SOURCES) continue;
+      if (!own(raw.s, id) || id === '__proto__' || !/^[\w\-]{1,24}$/.test(id) || n >= MAX_SOURCES) continue;
       var r = raw.s[id];
       if (!isObj(r)) continue;
       n++;
@@ -79,7 +79,7 @@
     if (!status.ok && (!status.error || status.error === 'none')) return false;
     now = fin(now);
     var id = String(source.id);
-    if (!/^[\w\-]{1,24}$/.test(id)) return false;
+    if (id === '__proto__' || !/^[\w\-]{1,24}$/.test(id)) return false;
     if (!own(state.s, id) && Object.keys(state.s).length >= MAX_SOURCES) return false;
     var prev = own(state.s, id) ? state.s[id] : null;
     var rec = prev ? { t: prev.t, at: prev.at, st: prev.st, ex: prev.ex, mx: prev.mx, ac: prev.ac, h: prev.h, sk: prev.sk, e: prev.e, ea: prev.ea, ne: prev.ne, nr: prev.nr }
@@ -148,7 +148,7 @@
     if (!errCode || errCode === 'none') return '';
     if (errCode === 'auth_failed') return 'auth';
     if (errCode === 'account_expired') return 'expired';
-    if (/^account_/.test(errCode)) return 'disabled';
+    if (/^account_(disabled|banned)$/.test(errCode)) return 'disabled';
     if (errCode === 'forbidden') return 'forbidden';
     if (errCode === 'network' || errCode === 'timeout') return online === false ? 'offline' : 'network';
     if (errCode === 'not_found' || errCode === 'invalid_url' || errCode === 'bad_url') return 'link';

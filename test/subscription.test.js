@@ -241,7 +241,7 @@ test('offline: the last answer stays, guidance says offline, nothing is invented
 test('guidance is a short fixed list, never provider text', function () {
   var g = SUB.guidance;
   assert.strictEqual(g('auth_failed'), 'auth'); assert.strictEqual(g('account_expired'), 'expired');
-  assert.strictEqual(g('account_banned'), 'disabled'); assert.strictEqual(g('account_whatever'), 'disabled');
+  assert.strictEqual(g('account_banned'), 'disabled'); assert.strictEqual(g('account_whatever'), 'other');
   assert.strictEqual(g('forbidden'), 'forbidden'); assert.strictEqual(g('timeout', true), 'network');
   assert.strictEqual(g('timeout', false), 'offline'); assert.strictEqual(g('not_found'), 'link');
   assert.strictEqual(g('bad_json'), 'server'); assert.strictEqual(g('zzz'), 'other');
@@ -528,4 +528,19 @@ test('wiring: script in index.html, setting default on, i18n parity, PIN-guarded
   var body = app.slice(k, app.indexOf('// refresh({cacheOnly', k));
   assert(/expiryReminder/.test(body) && /isKids\(\)/.test(body) && /'player'/.test(body));
   assert(/subTrack\(res, !!opts\.cacheOnly\)/.test(app) && (app.match(/subTrack\(/g) || []).length === 2, 'fed only from the refresh');
+});
+
+test('review fixes: guidance only calls disabled/banned "disabled", __proto__ ids refused, unusable active_cons is not provided', function () {
+  assert.strictEqual(SUB.guidance('account_disabled'), 'disabled');
+  assert.strictEqual(SUB.guidance('account_banned'), 'disabled');
+  assert.strictEqual(SUB.guidance('account_trial'), 'other');
+  assert.strictEqual(SUB.guidance('account_expired'), 'expired');
+  var st = SUB.clean(JSON.parse('{"v":1,"s":{"__proto__":{"t":"x","at":5}}}'));
+  assert.strictEqual(Object.keys(st.s).length, 0);
+  assert.strictEqual(SUB.record(SUB.empty(), { id: '__proto__', type: 'xtream' }, { ok: true, info: {} }, 1000), false);
+  var base = { user_info: { auth: 1, status: 'Active', exp_date: '4102444800', max_connections: '2' }, server_info: {} };
+  [['x', false], ['-3', false], ['', false], ['0', true], ['1', true]].forEach(function (c) {
+    var r = XT.normalizeAuth({ user_info: Object.assign({}, base.user_info, { active_cons: c[0] }), server_info: {} });
+    assert.strictEqual(r.info.has.active, c[1], 'active_cons ' + JSON.stringify(c[0]));
+  });
 });
