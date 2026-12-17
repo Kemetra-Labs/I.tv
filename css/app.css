@@ -181,6 +181,21 @@ html .prof-name[dir=auto] { text-align: center; }
 .pbar-fill { height: 100%; background: #ff3d6e; }
 /* The fill grows from the reading start: left in English, right in Arabic. */
 [dir=rtl] .pbar-fill { margin-left: auto; }
+/* Poster halo (creative council idea 6; js/core/posterhalo.js): the focused card's own
+   artwork again behind it, enlarged (the enlargement softens it) and feathered by a
+   radial mask -- no blur filter, no colour extraction, no extra download (the exact
+   URL the card loaded). Modern tier only, after focus settles; opacity only, capped
+   at .28 (posterhalo.MAX_OPACITY) so it stays a glow, never a second poster. The
+   guards below are the CSS twin of the JS ones: High contrast, cinema, Reduce motion
+   and the live Home background never show it, even for one frame. */
+.card-halo { position: absolute; left: -36px; right: -36px; top: -28px; height: 416px; z-index: -1;
+  border-radius: 20px; background-size: cover; background-position: center; opacity: 0; pointer-events: none;
+  -webkit-transition: opacity .45s; transition: opacity .45s;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 52%, transparent 76%);
+  mask-image: radial-gradient(ellipse at center, #000 52%, transparent 76%); }
+.card-wide .card-halo { left: -44px; right: -44px; height: 272px; }
+.card-halo-on { opacity: .28; }
+.theme-contrast .card-halo, .reduce-motion .card-halo, .cinema .card-halo, .live-bg .card-halo { display: none; }
 
 /* ---------- hints ---------- */
 .hints { position: absolute; left: 160px; right: 0; bottom: 0; height: 96px; padding: 24px 0 0 20px; z-index: 4; background: #000; color: #9aa3b5; font-size: 24px; white-space: nowrap; }

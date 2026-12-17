@@ -328,8 +328,8 @@
         out.push({ label: t('set.homeAmbientBg'), value: pref('homeAmbientBg') !== false ? t('common.on') : t('common.off'), note: t('set.homeAmbientBgNote'), action: function () {
           setPref('homeAmbientBg', pref('homeAmbientBg') === false);
         } });
-        // Visual capability (appended last): auto/modern/compat classification and measurement
-        // only; no artwork ceiling moves in any mode yet (js/core/visualcap.js).
+        // Visual capability (appended last): auto/modern/compat classification and measurement;
+        // modern also enables the poster halo, no artwork ceiling moves (js/core/visualcap.js).
         var vc = app.visualCap ? app.visualCap() : { override: 'auto', tier: 'compat' };
         out.push({ label: t('set.visualMode'),
           value: vc.override === 'auto' ? t('visual.auto') + ' (' + t('visual.' + vc.tier) + ')' : t('visual.' + vc.override),
