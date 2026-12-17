@@ -234,7 +234,7 @@
       if (!j) return;
       var P = ITV.i18n.plural, parts = [P('journey.seasons', j.seasons.length)];
       parts.push(j.watched ? P('journey.watchedOf', j.total, { w: ITV.i18n.formatCount(j.watched) }) : P('journey.listed', j.total));
-      if (j.currentIndex >= 0 && j.seasons.length > 1) parts.push(t('journey.at', { s: j.currentIndex + 1, m: j.seasons.length }));
+      if (j.currentIndex >= 0 && j.seasons.length > 1 && !j.restart) parts.push(t('journey.at', { s: j.seasons[j.currentIndex].season, m: j.seasons.length }));
       if (j.doneSeasons) parts.push(t('journey.doneSeasons', { n: j.doneSeasons }));
       var gaps = 0, known = false;
       j.seasons.forEach(function (r) { if (r.gaps) { known = true; gaps += r.gaps.length; } });
@@ -303,7 +303,7 @@
           var lbl = target.resume ? t('common.resume') + ' ' + short + (rpos ? ' \u00B7 ' + U.formatDuration(rpos) : '')
             : !target.restart && all.indexOf(ep) > 0 ? t('feat.nextEp', { e: short }) : t('common.play') + ' ' + short;
           list.push({ label: lbl, primary: true, action: function () { app.play(ep, target.resume ? { askResume: true } : { restart: true }); } });
-          // Fast action: while resuming one episode, jump to the listed episode after it (never past an unwatched gap's end; nothing is fetched).
+          // Fast action: while resuming one episode, jump to the listed episode after it (nothing is fetched).
           var nx = JR ? JR.nextAction(JR.build(seasons, L, target), target, L) : null;
           if (nx) list.push({ label: t('feat.nextEp', { e: t('detail.epShort', { s: nx.season, e: nx.episode }) }), action: function () { app.play(nx, { restart: true }); } });
         }

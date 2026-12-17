@@ -39,7 +39,7 @@
   //   the flat list (or null), the "Next episode" fast action.
   function build(seasons, lib, target) {
     if (!seasons || !seasons.length || !lib) return null;
-    var out = { seasons: [], total: 0, watched: 0, doneSeasons: 0, currentIndex: -1, next: null };
+    var out = { seasons: [], total: 0, watched: 0, doneSeasons: 0, currentIndex: -1, next: null, restart: !!(target && target.restart) };
     var flat = [], s, e, ep, row;
     for (s = 0; s < seasons.length; s++) {
       var list = (seasons[s] && seasons[s].episodes) || [];
