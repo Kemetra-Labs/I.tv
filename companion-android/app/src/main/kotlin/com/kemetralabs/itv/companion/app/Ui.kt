@@ -20,6 +20,7 @@ object Ui {
         Msg.KIDS_BLOCKED -> R.string.err_kids_blocked
         Msg.PIN_REQUIRED -> R.string.err_pin_required
         Msg.NO_FIELD -> R.string.err_no_field
+        Msg.SECRET_BLOCKED -> R.string.err_secret_blocked
         Msg.CONFIRM_ON_TV -> R.string.err_confirm_on_tv
         Msg.DECLINED -> R.string.err_declined
         Msg.BUSY -> R.string.err_busy
