@@ -687,11 +687,13 @@
     // fixed per Home visit (see homeDaypart), so nothing moves while the viewer browses.
     return ITV.homeorder.apply(rows, { order: L.pref('homeOrder'), daypart: L.pref('homeContext') ? homeDaypart() : '' });
   }
-  // Recently added (provider dates). A provider that sends no dates (M3U) leaves it empty: it then lists what this TV
-  // first saw at a whole refresh (lane G1b, js/core/catchanges.js), under that name, never as "new" or "recently added".
+  // Recently added (provider dates). Only a catalog whose provider sends no dates at all (M3U) lists instead what this
+  // TV first saw at a whole refresh (lane G1b, js/core/catchanges.js), under that name, never as "new" or "recently
+  // added". The choice reads the catalog, not this profile's view of it: a Kids or Hide adult profile that sees none
+  // of the dated titles keeps Xtream's row as it was.
   function newRow(app, id, kind, titleKey, seenKey) {
-    var items = shown(app, app.catalog.recentlyAdded(kind, 30));
-    if (!items.length && app.firstSeen) {
+    var dated = app.catalog.recentlyAdded(kind, 30), items = shown(app, dated);
+    if (!dated.length && app.firstSeen) {
       var seen = unblocked(app, app.firstSeen(kind));
       if (app.isKids()) seen = seen.filter(function (it) { return !it.adult; });
       seen = app.collapse(seen).slice(0, 30);

@@ -1321,6 +1321,16 @@
       return bad.indexOf(kind) < 0;
     };
   }
+  // Does the source not offer this kind at all (an Xtream provider without series)? Then there is nothing to compare
+  // and nothing went wrong: the catalog changes say nothing about it.
+  function naKind(res) {
+    return function (sid, kind) {
+      var st = res.status[sid];
+      if (!st || !st.ok || st.fromCache) return false;
+      var bad = [].concat(st.failed || [], st.degraded || [], st.carried || []);
+      return (st.unsupported || []).indexOf(kind) >= 0 && bad.indexOf(kind) < 0;
+    };
+  }
 
   // Catalog changes (lane G1b; js/core/catchanges.js): the lists held before this network refresh against the new ones,
   // for the sources and kinds answered whole. A small device-wide state in the cache (catalog facts, no viewing data);
@@ -1336,9 +1346,11 @@
     // After the refresh has published (its done callback and screens first): the compare never delays them.
     setTimeout(function () { loadChanges(function () {
       try {
-        var r = ITV.catchanges.run(chgState, prevCat, curCat, { now: Date.now(), whole: wholeKind(res),
+        var r = ITV.catchanges.run(chgState, prevCat, curCat, { now: Date.now(), whole: wholeKind(res), na: naKind(res),
           sources: app.sources.map(function (s) { return { id: s.id, fp: ITV.sources.fingerprint(s) }; }) });
         if (r.changed) app.cache.set('catchg', chgState); // a refused write keeps the state in memory; the next refresh saves it
+        // The screens drew before the compare ran (Home's first-seen row, the Health Center): show what it found.
+        if (r.shown) refreshScreens();
       } catch (e) { /* catalog changes never break a refresh */ }
     }); }, 0);
   }

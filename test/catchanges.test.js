@@ -223,13 +223,158 @@ test('a source edited to another server, or removed, loses its records; the edit
   assert.deepStrictEqual([st2.ch.length, st2.gone.length, Object.keys(st2.fp).length, Object.keys(st2.seen).length], [0, 0, 0, 0]);
 });
 
-test('bounded: at most CH_MAX changes and GONE_MAX records, and the summary says when the count is capped', function () {
-  var prev = films('sA', 2000), st = primed(prev);
-  CH.run(st, cat(prev), cat(prev.slice(450).concat(films('sA', 600, 50000))), ctx());
+test('bounded: at most CH_MAX changes and GONE_MAX records, and the summary says when either count is capped', function () {
+  var list = films('sA', 2000), st = primed(list), t;
+  // Five ordinary refreshes, each with 100 arrivals and 100 departures: 500 of each, more than either cap.
+  for (t = 0; t < 5; t++) {
+    var next = list.slice(100).concat(films('sA', 100, 50000 + t * 100));
+    CH.run(st, cat(list), cat(next), ctx({ now: NOW + t }));
+    list = next;
+  }
   assert.strictEqual(st.ch.length, CH.CH_MAX); assert.strictEqual(st.gone.length, CH.GONE_MAX);
   assert.ok(JSON.stringify(st).length < 120 * 1024, JSON.stringify(st).length);
-  var c = CH.summary(st, { now: NOW, get: function (id) { return { id: id }; }, allowed: whole, allowedGone: whole, saved: function () { return false; } });
+  var sumOpts = { now: NOW + 9, get: function (id) { return { id: id }; }, allowed: whole, allowedGone: whole, saved: function () { return false; } };
+  var c = CH.summary(st, sumOpts);
   assert.strictEqual(c.capped, true); assert.strictEqual(c.counts.n, CH.CH_MAX);
+  assert.strictEqual(c.goneCapped, true, 'records were cut for room: the count is a lower bound');
+  assert.strictEqual(CH.clean(JSON.parse(JSON.stringify(st))).gc, 1, 'the flag survives a save');
+  assert.ok(/x\[0\] === 'g' \? c\.goneCapped : c\.capped\) \? '\+'/.test(read('js/ui/screen-health.js')), 'Health shows "+" on a capped record count');
+  // Fewer records than the cap after the old ones expire: the flag goes.
+  for (t = 0; t < CH.GONE_KEEP + 1; t++) CH.run(st, cat(list), cat(list), ctx({ now: NOW + 20 + t }));
+  assert.strictEqual(st.gone.length, 0);
+  assert.strictEqual(CH.summary(st, sumOpts).goneCapped, false);
+});
+
+test('review 1: a whole list after a refresh that lost more than GONE_MAX (under a quarter) brings no burst of "first seen"', function () {
+  var full = films('sA', 10000), st = primed(full), cut = full.slice(2000);
+  var r = CH.run(st, cat(full), cat(cut), ctx());
+  assert.deepStrictEqual(r.skipped, ['sA|movie'], 'more departures than can be recorded: not trusted');
+  assert.strictEqual(st.skip['sA|movie'].w, 'suspect');
+  assert.deepStrictEqual([st.ch.length, st.gone.length], [0, 0]);
+  CH.run(st, cat(cut), cat(full), ctx({ now: NOW + 1 }));
+  assert.deepStrictEqual([st.ch.length, st.gone.length], [0, 0], 'the whole list returning is a silent starting point');
+  CH.run(st, cat(full), cat(full.concat([m('sA', 99999, 'Real Arrival (2026)')])), ctx({ now: NOW + 2 }));
+  assert.deepStrictEqual(sts(st), { 'sA:m:99999': 'n' }, 'and the next refresh compares again');
+});
+
+test('review 2: a truncated starting point followed by the whole list is not a burst of "first seen"', function () {
+  var full = films('sA', 20000), st = CH.empty();
+  CH.run(st, null, cat(full.slice(0, 1000)), ctx({ now: NOW - 2 })); // the first whole refresh came cut short
+  var r = CH.run(st, cat(full.slice(0, 1000)), cat(full), ctx({ now: NOW - 1 }));
+  assert.deepStrictEqual(r.skipped, ['sA|movie']);
+  assert.strictEqual(st.skip['sA|movie'].w, 'arrivals');
+  assert.deepStrictEqual([st.ch.length, st.gone.length, st.at], [0, 0, 0], 'nothing reported, Health still reads Not compared');
+  var c = CH.summary(st, { now: NOW, get: function () { return null; }, allowed: whole, allowedGone: whole, saved: function () { return false; } });
+  assert.deepStrictEqual(c.skipped.map(function (k) { return k.w; }), ['arrivals']);
+  I.setLang('en'); assert.ok(/gained many titles/.test(I.t('chg.arrivals')));
+  // The whole list is the new starting point: the next refresh compares against it.
+  CH.run(st, cat(full), cat(full.concat([m('sA', 77777, 'Next (2026)')])), ctx());
+  assert.deepStrictEqual(sts(st), { 'sA:m:77777': 'n' });
+  assert.strictEqual(st.skip['sA|movie'], undefined);
+  // A modest number of arrivals (up to a quarter, or 50) is still an ordinary comparison.
+  var st2 = primed(films('sA', 100));
+  CH.run(st2, cat(films('sA', 100)), cat(films('sA', 150)), ctx());
+  assert.strictEqual(st2.ch.length, 50);
+});
+
+test('a guarded restart drops the records of titles that are back, silently; stale records never linger', function () {
+  var base = films('sA', 100), st = primed(base), less = base.slice(5);
+  CH.run(st, cat(base), cat(less), ctx());
+  assert.strictEqual(st.gone.length, 5);
+  CH.run(st, cat(less), cat(base.concat(films('sA', 200, 5000))), ctx({ now: NOW + 1 }));
+  assert.strictEqual(st.skip['sA|movie'].w, 'arrivals');
+  assert.deepStrictEqual([st.ch.length, st.gone.length], [0, 0], 'no "back again", no record left for a title that is here');
+  // A record whose title sits in both lists (left behind by a silent start) goes at the next comparison.
+  var st2 = primed(base);
+  st2.gone.push({ id: 'sA:m:3', k: 'movie', s: 'sA', t: 'Film 3', y: 1953, g: 'Films', gh: '', a: 0, tk: '', at: NOW - 5, m: 1 });
+  CH.run(st2, cat(base), cat(base), ctx());
+  assert.deepStrictEqual(st2.gone, []);
+});
+
+test('mass "updated": a provider touching every series date reports nothing; a few real updates still show', function () {
+  var prev = [], cur = [], i;
+  for (i = 0; i < 200; i++) { prev.push(s('sA', i, 'Show ' + i + ' (2010)', { added: NOW - 9e8 })); cur.push(s('sA', i, 'Show ' + i + ' (2010)', { added: NOW - 1000 })); }
+  var st = primed(prev);
+  CH.run(st, cat(prev), cat(cur), ctx());
+  assert.deepStrictEqual(st.ch, [], 'no 200 "updated by the provider"');
+  var cur2 = cur.map(function (x, j) { return j < 3 ? s('sA', j, x.title, { added: NOW }) : x; });
+  CH.run(st, cat(cur), cat(cur2), ctx({ now: NOW + 1 }));
+  assert.deepStrictEqual(sts(st), { 'sA:s:0': 'u', 'sA:s:1': 'u', 'sA:s:2': 'u' });
+});
+
+test('a kind the provider does not offer (Xtream without series) is not applicable: no note, no write', function () {
+  var prev = films('sA', 10), st = primed(prev);
+  var noSeries = { whole: function (sid, kind) { return kind === 'movie'; }, na: function (sid, kind) { return kind === 'series'; } };
+  CH.run(st, cat(prev), cat(prev), ctx(noSeries));
+  assert.strictEqual(st.skip['sA|series'], undefined, 'no "did not arrive whole" for a kind that does not exist');
+  // With the films list failing twice, the second refresh changes nothing that would need saving.
+  var failing = { whole: function () { return false; }, na: noSeries.na };
+  CH.run(st, cat(prev), cat(prev), ctx(failing));
+  assert.strictEqual(st.skip['sA|movie'].w, 'partial');
+  var r = CH.run(st, cat(prev), cat(prev), ctx({ whole: failing.whole, na: failing.na, now: NOW + 5 }));
+  assert.strictEqual(r.changed, false, 'catchg is not rewritten at every refresh');
+  var app = read('js/app.js');
+  assert.ok(app.indexOf('na: naKind(res)') > 0);
+  assert.ok(/function naKind\(res\)[\s\S]{0,400}st\.unsupported[\s\S]{0,80}indexOf\(kind\) >= 0/.test(app));
+});
+
+test('saved states use own-property checks: "constructor" or "__proto__" is no state', function () {
+  var raw = JSON.parse('{"v":1,"ch":[{"id":"a","k":"movie","s":"sA","st":"constructor","at":' + NOW + '},{"id":"b","k":"movie","s":"sA","st":"__proto__","at":' + NOW + '},' +
+    '{"id":"c","k":"movie","s":"sA","st":"toString","at":' + NOW + '},{"id":"d","k":"movie","s":"sA","st":"n","at":' + NOW + '}],' +
+    '"skip":{"sA|movie":{"w":"constructor","at":1},"sA|series":{"w":"partial","at":1}}}');
+  var st = CH.clean(raw);
+  assert.deepStrictEqual(st.ch.map(function (e) { return e.id; }), ['d']);
+  assert.deepStrictEqual(Object.keys(st.skip), ['sA|series']);
+  var c = CH.summary(st, { now: NOW, get: function (id) { return { id: id }; }, allowed: whole, allowedGone: whole, saved: function () { return false; } });
+  assert.strictEqual(c.counts.n, 1);
+  assert.ok(!own(c.counts, 'constructor'));
+});
+function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+
+test('a title that left from a hidden category with a name longer than the kept text is still hidden', function () {
+  var longGroup = 'VOD | ' + 'Private collection '.repeat(6) + 'end';
+  assert.ok(longGroup.length > 80);
+  var prev = films('sA', 10).concat([m('sA', 500, 'Secret Film (2001)', { group: longGroup })]), st = primed(prev);
+  CH.run(st, cat(prev), cat(prev.slice(0, 10)), ctx());
+  var rec = st.gone[0];
+  assert.strictEqual(rec.g.length, 80, 'only the first 80 characters are kept for display');
+  var hidden = {}; hidden['movie|' + longGroup] = 1;
+  assert.strictEqual(CH.goneAllowed(rec, hidden, false, false), false, 'gated on the full hidden-map key');
+  assert.strictEqual(CH.goneAllowed(rec, { 'movie|Films': 1 }, false, false), true);
+  var other = {}; other['series|' + longGroup] = 1;
+  assert.strictEqual(CH.goneAllowed(rec, other, false, false), true, 'the kind is part of the key');
+  assert.strictEqual(CH.goneAllowed(CH.clean(JSON.parse(JSON.stringify(st))).gone[0], hidden, false, false), false, 'after a save too');
+});
+
+test('Home: the first-seen fallback is chosen on whether the catalog has provider dates, not on this profile\'s view', function () {
+  var br = read('js/ui/screens-browse.js');
+  var src = br.slice(br.indexOf('  function newRow('), br.indexOf('\n  }\n', br.indexOf('  function newRow(')) + 4);
+  function mk(dated, seen, visible) {
+    var app = { catalog: { recentlyAdded: function () { return dated; } }, firstSeen: function () { return seen; },
+      isKids: function () { return true; }, collapse: function (l) { return l; } };
+    var newRow = new Function('shown', 'unblocked', 't', src + '\nreturn newRow;')(
+      function (a, l) { return l.filter(visible); }, function (a, l) { return l.filter(visible); }, function (k) { return k; });
+    return newRow(app, 'newMovies', 'movie', 'row.recentMovies', 'row.firstSeenMovies');
+  }
+  var dated = [{ id: 'x1', adult: 0, group: 'Adults only' }, { id: 'x2', group: 'Adults only' }, { id: 'x3', group: 'Adults only' }];
+  var seen = [{ id: 'y1', group: 'Kids' }];
+  // A Kids profile on Xtream sees none of the dated titles: the row keeps its name and stays as before.
+  var r = mk(dated, seen, function (it) { return it.group === 'Kids'; });
+  assert.strictEqual(r.title, 'row.recentMovies'); assert.ok(!r.firstSeen); assert.deepStrictEqual(r.items, []);
+  // A catalog with no provider dates (M3U): first seen, under its own name.
+  var r2 = mk([], seen, function () { return true; });
+  assert.strictEqual(r2.title, 'row.firstSeenMovies'); assert.strictEqual(r2.firstSeen, true);
+  // Dated and visible: unchanged.
+  var r3 = mk(dated, seen, function () { return true; });
+  assert.strictEqual(r3.title, 'row.recentMovies'); assert.strictEqual(r3.items.length, 3);
+});
+
+test('the screens drawn before the deferred compare are refreshed when it changed what they show', function () {
+  var app = read('js/app.js');
+  assert.ok(/if \(r\.changed\) app\.cache\.set\('catchg', chgState\);[\s\S]{0,200}if \(r\.shown\) refreshScreens\(\);/.test(app));
+  var prev = films('sA', 10), st = primed(prev);
+  assert.strictEqual(CH.run(st, cat(prev), cat(prev), ctx()).shown, false, 'an unchanged compare redraws nothing');
+  assert.strictEqual(CH.run(st, cat(prev), cat(prev.concat([m('sA', 70, 'More (2026)')])), ctx()).shown, true);
 });
 
 test('summary gates: hidden, adult and Kids titles are neither counted nor named; saved titles are named', function () {
@@ -256,23 +401,35 @@ test('summary gates: hidden, adult and Kids titles are neither counted nor named
   assert.strictEqual(open.counts.n, 3);
 });
 
-test('large catalog: comparing 100k titles with churn stays inside a time budget', function () {
-  var n = 100000, prev = [], cur = [], i;
+function bigRun(n, leave, arrive, renum) {
+  var prev = [], cur = [], i;
   for (i = 0; i < n; i++) prev.push(m('sA', i, 'Title ' + i + ' (' + (1950 + i % 70) + ')'));
-  for (i = 0; i < n; i++) if (i % 100) cur.push(prev[i]);                 // 1% leave
-  for (i = 0; i < 1000; i++) cur.push(m('sA', n + i, 'Arrival ' + i + ' (2026)')); // 1000 arrive
-  for (i = 0; i < 300; i++) cur.push(m('sA', 2 * n + i, 'Title ' + (i * 100) + ' (' + (1950 + (i * 100) % 70) + ')')); // renumbered
+  for (i = 0; i < n; i++) if (i >= leave) cur.push(prev[i]);
+  for (i = 0; i < arrive; i++) cur.push(m('sA', n + i, 'Arrival ' + i + ' (2026)'));
+  for (i = 0; i < renum; i++) cur.push(m('sA', 2 * n + i, 'Title ' + i + ' (' + (1950 + i % 70) + ')'));
   var pc = cat(prev), cc = cat(cur), st = primed([prev[1]]);
   st.seen['sA|movie'] = NOW - 1;
   var t0 = Date.now();
-  CH.run(st, pc, cc, ctx());
-  var ms = Date.now() - t0;
-  assert.ok(ms < 1500, 'took ' + ms + ' ms');
-  var c = sts(st), byState = { n: 0, b: 0, v: 0 };
+  var r = CH.run(st, pc, cc, ctx());
+  return { ms: Date.now() - t0, st: st, r: r };
+}
+
+test('large catalog: 100k titles with every arrival a quarter allows stays linear and inside a time budget', function () {
+  // 24,000 arrivals (just under a quarter) and 300 departures, 100 of them renumbered: every arrival is classified.
+  var x = bigRun(100000, 300, 24000, 100);
+  assert.ok(x.ms < 700, 'took ' + x.ms + ' ms (the old per-change scan took seconds)');
+  var c = sts(x.st), byState = { n: 0, b: 0, v: 0 };
   for (var k in c) byState[c[k]]++;
-  assert.strictEqual(byState.n, CH.CH_MAX, 'bounded');
-  assert.ok(st.gone.length <= CH.GONE_MAX);
+  assert.strictEqual(byState.n, CH.CH_MAX, 'bounded: nothing collected past the cap');
+  assert.strictEqual(x.st.gone.length, 200);
   assert.ok(!c['sA:m:200000'], 'a renumbered title is not first seen');
+});
+
+test('large catalog: 30% churn at 100k is refused before any per-title work, inside a time budget', function () {
+  var x = bigRun(100000, 30000, 30000, 0);
+  assert.ok(x.ms < 300, 'took ' + x.ms + ' ms');
+  assert.deepStrictEqual(x.r.skipped, ['sA|movie']);
+  assert.deepStrictEqual([x.st.ch.length, x.st.gone.length], [0, 0]);
 });
 
 test('transfer compatibility: the state is device-wide, outside every profile, transfer code and backup', function () {
@@ -292,7 +449,7 @@ test('wiring: script order, only after a network refresh, Home fallback, Health 
   assert.ok(app.indexOf('fresh: wholeKind(res)') > 0, 'the same whole-answer rule as the identity repair');
   var br = read('js/ui/screens-browse.js');
   assert.ok(br.indexOf("newRow(app, 'newMovies', 'movie', 'row.recentMovies', 'row.firstSeenMovies')") > 0);
-  assert.ok(/if \(!items\.length && app\.firstSeen\)/.test(br), 'provider dates first; first seen only when they are absent');
+  assert.ok(/if \(!dated\.length && app\.firstSeen\)/.test(br), 'provider dates first; first seen only when the catalog has none');
   assert.ok(br.indexOf("x.why === 'seen' ? t('chg.firstSeen')") > 0, 'the spotlight never calls a first-seen title "recently added"');
   assert.ok(read('js/ui/screen-health.js').indexOf('changeRows(out)') > 0);
   assert.ok(!/toast[^\n]*chg\./.test(app + br), 'no notification');
@@ -300,7 +457,7 @@ test('wiring: script order, only after a network refresh, Home fallback, Health 
 
 test('i18n: every key in EN and AR, Arabic is Arabic, never "new release"', function () {
   var keys = ['row.firstSeenMovies', 'row.firstSeenSeries', 'chg.title', 'chg.note', 'chg.notYet', 'chg.notYetNote', 'chg.firstSeen', 'chg.back', 'chg.updated',
-    'chg.version', 'chg.gone', 'chg.goneNote', 'chg.savedBack', 'chg.savedGone', 'chg.partial', 'chg.suspect', 'chg.kind.movie', 'chg.kind.series'];
+    'chg.version', 'chg.gone', 'chg.goneNote', 'chg.savedBack', 'chg.savedGone', 'chg.partial', 'chg.suspect', 'chg.arrivals', 'chg.kind.movie', 'chg.kind.series'];
   keys.forEach(function (k) {
     I.setLang('en'); var en = I.t(k);
     I.setLang('ar'); var ar = I.t(k);
