@@ -1,6 +1,8 @@
 package com.kemetralabs.itv.companion.app
 
+import com.kemetralabs.itv.companion.R
 import com.kemetralabs.itv.companion.logic.Msg
+import com.kemetralabs.itv.companion.protocol.ErrorCodes
 import com.kemetralabs.itv.companion.protocol.Kinds
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +14,11 @@ class UiTest {
         val ids = Msg.entries.map { Ui.res(it) }
         assertTrue(ids.all { it != 0 })
         assertEquals(ids.size, ids.toSet().size)
+    }
+
+    @Test fun blockedSecretEntryHasItsOwnSafeMessage() {
+        assertEquals(R.string.err_secret_blocked, Ui.res(Msg.SECRET_BLOCKED))
+        assertEquals(Msg.SECRET_BLOCKED, Msg.ofCode(ErrorCodes.SECRET_BLOCKED))
     }
 
     @Test fun kindsAndFields() {
