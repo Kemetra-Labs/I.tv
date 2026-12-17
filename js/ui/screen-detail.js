@@ -285,6 +285,13 @@
         } });
     }
 
+    function choosePerson() {
+      var ppl = ITV.people.of(item);
+      if (!ppl.length) return;
+      UI.menu({ title: t('people.title'), items: ppl.map(function (p, i) { return { label: p.name + (p.role === 'dir' ? ' \u00B7 ' + t('people.dir') : ''), value: i }; }),
+        onPick: function (it) { var p = ppl[it.value]; if (p) app.go('person', { name: p.name, id: p.id }); } });
+    }
+
     function renderButtons(keep) {
       var list = [], L = app.lib;
       if (item.kind === 'movie') {
@@ -316,6 +323,8 @@
       list.push({ label: (L.collectionsOf(item.id).length ? '✓ ' : '+ ') + t('detail.collections'), action: function () { ITV.collections.picker(app, item, function () { renderButtons(true); }); } });
       // More like this (round 9): only when there is something to show.
       if (similarCount() > 0) list.push({ label: t('detail.moreLike'), action: function () { app.go('similar', { item: item }); } });
+      // Cast & crew (lane E1): only when the page has a name to open (TMDB credits or the provider's own text).
+      if (ITV.people && ITV.people.of(item).length) list.push({ label: t('detail.people'), action: choosePerson });
       buttons.set(list, keep);
       buttons.setFocused(zone === 'buttons');
       renderTicket(); // watched / progress changes move the remaining count with the buttons
@@ -441,7 +450,7 @@
       var my = reqId, it = item;
       app.enrich(it, function (changed) {
         if (my !== reqId || it !== item) return;
-        if (changed) renderInfo();
+        if (changed) { renderInfo(); renderButtons(true); } // TMDB credits can add the Cast & crew button
         maybeArabicPlots(); // the TMDB id may have just arrived with the series lookup
       });
     }
