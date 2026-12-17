@@ -85,11 +85,14 @@
     for (var i = 0; i < ks.length; i++) out.push(ks[i].slice(PREFIX.length));
     return out;
   }
+  // Plain code-unit order (same as the default sort, spelled out: deterministic and explicit).
+  function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+
   // Guide channel ids the overrides point at (the guide download keeps their programmes).
   function wantedIds(st) {
     var out = [], seen = Object.create(null), ks = st && isObj(st.m) ? Object.keys(st.m) : [];
     for (var i = 0; i < ks.length; i++) { var g = st.m[ks[i]].g; if (!seen[g]) { seen[g] = 1; out.push(g); } }
-    return out.sort();
+    return out.sort(cmp);
   }
 
   function eligible(ch, opts) {
@@ -192,7 +195,7 @@
    */
   function report(st, guide, lookup, opts) {
     opts = opts || {};
-    var rows = [], hidden = 0, all = ids(st).sort();
+    var rows = [], hidden = 0, all = ids(st).sort(cmp);
     for (var i = 0; i < all.length; i++) {
       var chId = all[i], r = getById(st, chId), ch = lookup ? lookup(chId) : null, state, title;
       if (ch) {
