@@ -255,7 +255,7 @@ test('the Guide hook: an override wins for its channel, the automatic matching i
   assert.strictEqual(g.nowNext(b, NOW).now, null);
   var st = EM.empty();
   EM.set(st, a, 'other.id', opts(g)); EM.set(st, b, 'other.id', opts(g));
-  g.setOverrides(function (item, guide) { return EM.resolve(st, guide, item, { provider: function () { return 'p1'; } }); });
+  g.setOverrides(function (item, guide) { return EM.resolve(st, guide, item, { provider: function () { return 'p1'; }, allowed: function () { return true; } }); });
   assert.strictEqual(g.nowNext(a, NOW).now.title, 'Manual show', 'the override wins over the automatic name match');
   assert.strictEqual(g.nowNext(b, NOW).now.title, 'Manual show', 'and gives a channel the automatic matching could not match');
   assert.strictEqual(g.resolve({ _ch: b }), 'other.id', 'a programme card stands for its channel');
@@ -347,7 +347,7 @@ test('prototype keys are plain data', function () {
   var r = EM.set(st, ch, '__proto__', { guide: gj, allowed: function () { return true; } });
   assert.strictEqual(r.ok, true, 'a real own guide channel called __proto__ is just a name');
   assert.strictEqual(EM.get(st, ch).g, '__proto__');
-  assert.strictEqual(EM.resolve(st, gj, ch, {}), '__proto__');
+  assert.strictEqual(EM.resolve(st, gj, ch, { allowed: function () { return true; } }), '__proto__');
   assert.strictEqual({}.g, undefined);
   assert.strictEqual(Object.keys(st.m).length, 1);
   assert.strictEqual(EM.set(st, live(1), 'constructor', { guide: gj, allowed: function () { return true; } }).ok, true);
@@ -481,7 +481,7 @@ test('wiring: script is loaded before the library, i18n keys exist in both langu
   assert.ok(epgFn.indexOf('toast') < 0, 'the guide change path itself never toasts');
   // the entry is offered only for an allowed channel; the helper refuses Kids profiles, blocked and unknown channels
   assert.ok(/ch && app\.epgAllowed\(ch\)\) items\.push\(\{ label: t\('epg\.menu'/.test(live));
-  assert.ok(/app\.epgAllowed = function \(ch\) \{ return !!ch && ch\.kind === 'live' && !app\.isKids\(\) && !!app\.catalog\.get\(ch\.id\) && !app\.isBlocked\(ch\); \}/.test(app));
+  assert.ok(/app\.epgAllowed = function \(ch, h\) \{ return !!ch && ch\.kind === 'live' && !app\.isKids\(\) && !!app\.catalog\.get\(ch\.id\) && !app\.isBlocked\(ch, h\); \}/.test(app));
   assert.ok(/if \(!app\.epgAllowed\(ch\)\) \{ app\.toast\(t\('epg\.err\.blocked'\)\); return; \}/.test(live), 'the menu re-checks');
   // the manual id list rides along with every guide download
   assert.ok(/ITV\.epgmap\.wantedIds\(app\.lib\.epgMap\(\)\)/.test(app));
@@ -518,7 +518,7 @@ test('flow: search, preview, use, undo, back to automatic, reset, review; exactl
     loadGuide: function () { app.loads++; },
     epgMapChanged: function (reload) {
       var g = new X.Guide(app.guide);
-      g.setOverrides(lib.epgMapCount() ? function (item, gg) { return EM.resolve(lib.epgMap(), gg, item, { provider: app.epgProvider }); } : null);
+      g.setOverrides(lib.epgMapCount() ? function (item, gg) { return EM.resolve(lib.epgMap(), gg, item, { provider: app.epgProvider, allowed: app.epgAllowed, hideAdult: true }); } : null);
       app.guide = g; app.changed.push(!!reload);
       return !!(reload && app.epgUrls.length && !app.guideLoading);
     } };
@@ -563,7 +563,7 @@ test('flow: search, preview, use, undo, back to automatic, reset, review; exactl
   assert.strictEqual(vals(), JSON.stringify(['search', 'auto', 'undo', 'reset', 'close']));
   assert.ok(/Matched by you/.test(last().o.text));
   pick('search'); last().o.onDone('mbc'); flush(); pick('mbc1');
-  assert.ok(/no programmes/.test(last().o.text) && /refreshes the guide/.test(last().o.text), 'preview says the truth');
+  assert.ok(/not loaded on this TV yet/.test(last().o.text) && /refreshes the guide/.test(last().o.text) && !/no programmes/.test(last().o.text), 'preview says only that they are not loaded yet');
   pick('use');
   assert.strictEqual(toasts.length, 1); assert.ok(/Loading/.test(toasts[0]));
   assert.deepStrictEqual(app.changed.slice(-1), [true], 'the guide is fetched again for the new channel');
@@ -592,9 +592,16 @@ test('flow: search, preview, use, undo, back to automatic, reset, review; exactl
   assert.strictEqual(last().kind, 'menu'); assert.ok(/No guide is loaded/.test(last().o.text));
   assert.strictEqual(vals(), JSON.stringify(['refresh', 'close']));
   pick('refresh'); assert.strictEqual(app.loads, 1);
+  assert.deepStrictEqual(toasts, [I.t('epg.refreshing')], 'the refresh from the no-guide menu says so, once');
+  toasts.length = 0;
   app.guide = keep;
 
   // reset all: asks first (safe), then one toast
+  // a Kids profile never gets the reset (Health Center hides the row too)
+  app.isKids = function () { return true; };
+  var nd = dialogs.length; UIX.reset(app, function () {});
+  assert.strictEqual(dialogs.length, nd, 'no confirmation in a Kids profile'); assert.deepStrictEqual(toasts, [I.t('epg.err.blocked')]);
+  toasts.length = 0; app.isKids = function () { return false; };
   UIX.menu(app, ch1, null); flush(); pick('reset');
   assert.strictEqual(last().kind, 'confirm');
   assert.strictEqual(lib.epgMapCount(), 1, 'nothing before the confirmation');
@@ -613,7 +620,25 @@ test('flow: search, preview, use, undo, back to automatic, reset, review; exactl
   assert.ok(/now called "Sky News"/.test(last().o.text));
   pick('keep');
   assert.strictEqual(toasts.length, 1); assert.strictEqual(doneN, 1);
-  assert.strictEqual(EM.resolve(lib.epgMap(), app.guide, ch1, { provider: app.epgProvider }), 'news.uk');
+  assert.strictEqual(EM.resolve(lib.epgMap(), app.guide, ch1, { provider: app.epgProvider, allowed: app.epgAllowed, hideAdult: true }), 'news.uk');
+  toasts.length = 0;
+  // a Keep that cannot be done (the match is gone, or the renamed channel reads as adult) says so, once, and changes nothing
+  UIX.review(app, { chId: 's1:l:404', state: 'renamed', title: 'X', guideName: 'a', guideCurrent: 'b' }, function () {}); flush();
+  pick('keep');
+  assert.deepStrictEqual(toasts, [I.t('epg.err.keep')]);
+  toasts.length = 0;
+  var adultRen = mkGuide({ 'news.uk': ['XXX Sky News', [prog('Other', -5, 5)]] });
+  var keepG = app.guide; app.guide = adultRen;
+  UIX.review(app, { chId: ch1.id, state: 'renamed', title: 'My News', guideName: 'Sky News', guideCurrent: 'XXX Sky News' }, function () {}); flush();
+  pick('keep');
+  assert.deepStrictEqual(toasts, [I.t('epg.err.keep')]);
+  assert.strictEqual(lib.epgMap().m['c:' + ch1.id].n, 'Sky News', 'the adult-looking name was not adopted');
+  app.guide = keepG; toasts.length = 0;
+  // a refresh offered by the review says so, once
+  var loadsBefore = app.loads;
+  UIX.review(app, { chId: ch1.id, state: 'no_programmes', title: 'My News', guideName: 'Sky News', guideCurrent: 'Sky News' }, function () {}); flush();
+  pick('refresh');
+  assert.strictEqual(app.loads, loadsBefore + 1); assert.deepStrictEqual(toasts, [I.t('epg.refreshing')]);
   toasts.length = 0;
   lib.epgMapSet(live(7, { title: 'Gone' }), 'news.uk', { guide: app.guide, allowed: function () { return true; }, provider: app.epgProvider });
   var rep2 = EM.report(lib.epgMap(), app.guide, function (id) { return catalog.get(id); }, { allowed: app.epgAllowed, provider: app.epgProvider, hideAdult: true });
@@ -623,4 +648,178 @@ test('flow: search, preview, use, undo, back to automatic, reset, review; exactl
   pick('remove');
   assert.strictEqual(toasts.length, 1);
   assert.strictEqual(lib.epgMapCount(), 1);
+});
+
+
+/* ---------- review round: gate and adult rule at apply time, preview wording, rename after truncation, load follow-up, shared copy ---------- */
+
+test('apply time: a saved match stops applying (and is not listed) when the gate or Hide adult begins; accept refuses an adult-looking rename', function () {
+  var g = mkGuide({ 'news.uk': ['BBC News', [prog('H', -5, 30)]], 'x.1': ['XXX Night', [prog('Z', -5, 30)]] });
+  var st = EM.empty(), ch = live(1), ch2 = live(2);
+  assert.strictEqual(EM.set(st, ch, 'news.uk', opts(g)).ok, true);
+  assert.strictEqual(EM.set(st, ch2, 'x.1', opts(g, { hideAdult: false })).ok, true, 'saved while adult was not hidden');
+  var o = opts(g, { hideAdult: false });
+  assert.strictEqual(EM.resolve(st, g, ch2, o), 'x.1', 'adult not hidden: applies');
+  // Hide adult turned on later: the adult-named guide channel no longer applies and is not listed anywhere
+  var on = opts(g, { hideAdult: true }), chans = { 's1:l:1': ch, 's1:l:2': ch2 };
+  assert.strictEqual(EM.resolve(st, g, ch2, on), '');
+  assert.strictEqual(EM.check(EM.get(st, ch2), g, ch2, on), 'adult_guide');
+  assert.strictEqual(EM.resolve(st, g, ch2, { allowed: o.allowed, provider: o.provider }), '', 'hideAdult defaults to on');
+  var rep = EM.report(st, g, function (id) { return chans[id] || null; }, on);
+  assert.deepStrictEqual(rep.rows.map(function (r) { return r.chId; }), ['s1:l:1']);
+  assert.strictEqual(rep.hidden, 1);
+  assert.ok(!/XXX/.test(JSON.stringify(rep)), 'no adult guide name in the report');
+  var gone = EM.report(st, g, function () { return null; }, on);
+  assert.ok(!/XXX/.test(JSON.stringify(gone)), 'not even for a channel that left the lists');
+  assert.strictEqual(EM.report(st, g, function (id) { return chans[id] || null; }, opts(g, { hideAdult: false })).rows.length, 2, 'adult not hidden: listed');
+  // the channel becomes hidden / Kids-blocked after the match was saved
+  assert.strictEqual(EM.resolve(st, g, ch, opts(g, { allowed: function () { return false; } })), '');
+  assert.strictEqual(EM.check(EM.get(st, ch), g, ch, opts(g, { allowed: function () { return false; } })), 'blocked');
+  assert.strictEqual(EM.resolve(st, g, ch, { provider: o.provider }), '', 'no gate: nothing applies (fail closed)');
+  assert.strictEqual(EM.resolve(st, g, ch, o), 'news.uk', 'allowed and not adult: applies');
+  var kids = EM.report(st, g, function (id) { return chans[id] || null; }, opts(g, { allowed: function () { return false; } }));
+  assert.deepStrictEqual([kids.rows.length, kids.hidden], [0, 2], 'a Kids profile (nothing allowed) lists no live channel');
+  // Keep on a renamed guide channel that now reads as adult
+  var ren = mkGuide({ 'news.uk': ['XXX BBC News', [prog('H', -5, 30)]] });
+  assert.strictEqual(EM.accept(st, ch.id, ren, { hideAdult: true }), false);
+  assert.strictEqual(EM.accept(st, ch.id, ren), false, 'hiding adult is the default');
+  assert.strictEqual(EM.get(st, ch).n, 'BBC News', 'nothing adopted');
+  assert.strictEqual(EM.accept(st, ch.id, ren, { hideAdult: false }), true);
+});
+
+test('a very long guide name is compared after the same cleanup and cut, so it is not flagged renamed forever', function () {
+  var long = new Array(40).join('Very Long Name ') + ' \u0001 end';
+  var g = mkGuide({ 'l.1': [long, [prog('A', -5, 30)]] }), st = EM.empty(), ch = live(1), o = opts(g);
+  assert.strictEqual(EM.set(st, ch, 'l.1', o).ok, true);
+  assert.ok(EM.get(st, ch).n.length <= 100);
+  assert.strictEqual(EM.check(EM.get(st, ch), g, ch, o), 'ok');
+  assert.strictEqual(EM.resolve(st, g, ch, o), 'l.1');
+  assert.strictEqual(EM.check(EM.get(st, ch), mkGuide({ 'l.1': [long.replace('Very', 'Quite'), [prog('A', -5, 30)]] }), ch, o), 'renamed', 'a real change is still a rename');
+  // after a reload through clean() the stored name is cut the same way
+  var again = EM.clean(JSON.parse(JSON.stringify(st)));
+  assert.strictEqual(EM.check(EM.get(again, ch), g, ch, o), 'ok');
+});
+
+test('preview: "not loaded yet" is told apart from "known empty"; uncovered lists wanted ids the guide was not made with', function () {
+  var g = mkGuide({ a: ['A', null], b: ['B', [prog('x', -5, 5)]] });
+  var p = EM.preview(g, 'a', NOW, {});
+  assert.deepStrictEqual([p.hasProgrammes, p.loaded], [false, false], 'a channel the saved programme set does not hold is simply not loaded');
+  assert.strictEqual(EM.preview(g, 'b', NOW, {}).loaded, true);
+  g.extra = ['a'];
+  assert.strictEqual(EM.preview(g, 'a', NOW, {}).loaded, true, 'the download asked for it and it still has none: known empty');
+  var g2 = mkGuide({ a: ['A', null] }); g2.programmes.a = [];
+  assert.strictEqual(EM.preview(g2, 'a', NOW, {}).loaded, true, 'an empty programme list the guide holds');
+  assert.strictEqual(EM.preview(g, 'a', NOW, { hideAdult: true }).hasProgrammes, false);
+  // uncovered
+  var st = EM.empty();
+  EM.set(st, live(1), 'a', opts(g)); EM.set(st, live(2), 'b', opts(g));
+  var g3 = mkGuide({ a: ['A', null], b: ['B', [prog('x', -5, 5)]] });
+  assert.deepStrictEqual(EM.uncovered(st, g3), ['a'], 'b has programmes, a was never asked for');
+  g3.extra = ['a'];
+  assert.deepStrictEqual(EM.uncovered(st, g3), []);
+  assert.deepStrictEqual(EM.uncovered(st, null), ['a', 'b']);
+  assert.deepStrictEqual(EM.uncovered(EM.empty(), g3), []);
+});
+
+test('preview wording: only "not loaded yet" when not loaded, "no programmes" only when known empty (EN and AR, screen code)', function () {
+  var vm = require('vm'), CH = require('../js/core/channels.js'), TT = require('../js/core/titles.js'), U = require('../js/core/util.js');
+  var dialogs = [], queue = [];
+  var ui = { menu: function (o) { dialogs.push(o); }, prompt: function (o) { dialogs.push(o); }, confirm: function () {} };
+  var sandbox = { ITV: { dom: {}, ui: ui, util: U, i18n: I, screens: {}, titles: TT, channels: CH, xmltv: X, epgmap: EM }, document: {}, setTimeout: function (fn) { queue.push(fn); return 0; }, clearTimeout: function () {}, console: console };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js/ui/screen-live.js'), 'utf8'), sandbox);
+  var store = S.makeStore(S.memoryLs()), lib = new L.Library(store, 'pvw'), ch = live(1);
+  function run(guide, urls) {
+    var app = { lib: lib, guide: guide, epgUrls: urls, toast: function () {}, epgAllowed: function () { return true; }, epgProvider: function () { return 'p1'; },
+      epgOpts: function () { return { guide: guide, allowed: app.epgAllowed, provider: app.epgProvider, hideAdult: true }; }, loadGuide: function () {}, epgMapChanged: function () { return false; } };
+    dialogs.length = 0; queue.length = 0;
+    sandbox.ITV.epgMapUI.menu(app, ch, null);
+    dialogs.pop().onPick({ value: 'search' }); queue.shift()();
+    dialogs.pop().onDone('sky'); queue.shift()();
+    dialogs.pop().onPick({ value: 'sky.1' }); queue.shift()();
+    return dialogs.pop().text;
+  }
+  ['en', 'ar'].forEach(function (lang) {
+    I.setLang(lang);
+    var notLoaded = mkGuide({ 'sky.1': ['Sky One', null] });
+    var tx = run(notLoaded, ['https://epg.example/x.xml']);
+    assert.ok(tx.indexOf(I.t('epg.pv.later')) >= 0 && tx.indexOf(I.t('epg.pv.none')) < 0, lang + ': not loaded yet, never "no programmes": ' + tx);
+    tx = run(notLoaded, []);
+    assert.ok(tx.indexOf(I.t('epg.pv.notLoaded')) >= 0 && tx.indexOf(I.t('epg.pv.none')) < 0 && tx.indexOf(I.t('epg.pv.later')) < 0, lang + ': no link, only not loaded: ' + tx);
+    var empty = mkGuide({ 'sky.1': ['Sky One', null] }); empty.extra = ['sky.1'];
+    tx = run(empty, ['https://epg.example/x.xml']);
+    assert.ok(tx.indexOf(I.t('epg.pv.none')) >= 0 && tx.indexOf(I.t('epg.pv.later')) < 0 && tx.indexOf(I.t('epg.pv.notLoaded')) < 0, lang + ': known empty: ' + tx);
+  });
+  I.setLang('en');
+  assert.notStrictEqual(I.strings.en['epg.pv.notLoaded'], I.strings.ar['epg.pv.notLoaded']);
+});
+
+test('sources.loadEpg: a copy that already holds an id serves it; profiles with different matches share one copy (union recorded)', function () {
+  var routes = {}, hits = 0;
+  global.XMLHttpRequest = function () {};
+  global.XMLHttpRequest.prototype.open = function (m, url) { this.url = url; };
+  global.XMLHttpRequest.prototype.abort = function () {};
+  global.XMLHttpRequest.prototype.send = function () {
+    var self = this; hits++;
+    setTimeout(function () { var r = routes[self.url]; if (!r) { self.onerror(); return; } self.status = 200; self.responseText = r; self.onload(); }, 1);
+  };
+  var SRC = require('../js/core/sources.js'), CAT = require('../js/core/catalog.js');
+  var f = function (d) { return d.toISOString().replace(/[-:T]/g, '').slice(0, 14) + ' +0000'; }, n = Date.now();
+  var st = f(new Date(n - 600000)), sp = f(new Date(n + 3000000));
+  function pr(c) { return '<programme start="' + st + '" stop="' + sp + '" channel="' + c + '"><title>T ' + c + '</title></programme>'; }
+  routes['https://epg.example/u.xml'] = '<tv><channel id="mine"><display-name>Mine</display-name></channel><channel id="pa"><display-name>Alpha</display-name></channel><channel id="pb"><display-name>Beta</display-name></channel>' + pr('mine') + pr('pa') + pr('pb') + '</tv>';
+  var cat = new CAT.Catalog([{ id: 's1:l:1', sourceId: 's1', kind: 'live', title: 'Mine', group: 'G', epgId: 'mine', url: 'http://h/1.ts' }]);
+  var cache = new S.Cache('epgunion' + Math.random());
+  function load(extra) { return new Promise(function (resolve) { SRC.loadEpg(['https://epg.example/u.xml'], cat, cache, 3600000, function (err, guide, fromCache) { resolve({ guide: guide, fromCache: fromCache }); }, extra); }); }
+  return load(['pa']).then(function (r) {
+    assert.deepStrictEqual(r.guide.extra, ['pa']);
+    var h0 = hits;
+    return load(['pb']).then(function (r2) {
+      assert.strictEqual(r2.fromCache, false, 'the second profile\'s id is new: one download');
+      assert.deepStrictEqual(r2.guide.extra.sort(), ['pa', 'pb'], 'the record is the union');
+      assert.ok(r2.guide.programmes.pa && r2.guide.programmes.pb, 'both profiles\' programmes are kept');
+      var h1 = hits;
+      return load(['pa']).then(function (r3) {
+        assert.strictEqual(r3.fromCache, true, 'the first profile\'s copy was not invalidated by the second');
+        return load(['pb']).then(function (r4) {
+          assert.strictEqual(r4.fromCache, true);
+          return load(['pa', 'pb']).then(function (r5) {
+            assert.strictEqual(r5.fromCache, true); assert.strictEqual(hits, h1, 'no download on later starts or profile switches');
+            assert.ok(h1 > h0);
+          });
+        });
+      });
+    });
+  }).then(function () {
+    // a saved copy with no record of extras but already holding the programmes serves the id (older copies)
+    var c2 = new S.Cache('epgold' + Math.random()), progs = { mine: [{ start: n - 1000, stop: n + 1000, title: 'x', desc: '', category: '' }], pa: [{ start: n - 1000, stop: n + 1000, title: 'y', desc: '', category: '' }] };
+    return new Promise(function (resolve) {
+      c2.set('epg', { channels: { mine: { name: 'Mine' }, pa: { name: 'Alpha' } }, programmes: progs, updated: Date.now(), key: 'https://epg.example/u.xml' }, function () {
+        var before = hits;
+        SRC.loadEpg(['https://epg.example/u.xml'], cat, c2, 3600000, function (err, guide, fromCache) { assert.strictEqual(fromCache, true); assert.strictEqual(hits, before); resolve(); }, ['pa']);
+      });
+    });
+  });
+});
+
+test('wiring: one follow-up guide load when a match is made during a load, memoized report, Kids hides the Health rows, adult rule re-applied', function () {
+  var root = path.join(__dirname, '..');
+  var app = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8'), health = fs.readFileSync(path.join(root, 'js/ui/screen-health.js'), 'utf8'), live = fs.readFileSync(path.join(root, 'js/ui/screen-live.js'), 'utf8');
+  var mc = app.slice(app.indexOf('app.epgMapChanged = function'), app.indexOf('function hasProgrammes(g)'));
+  assert.ok(/!app\.guideLoading/.test(mc) && /app\.guideRefetch = true/.test(mc) && /P\.online\(\)/.test(mc), 'queued only while a load runs, and only online');
+  var lg = app.slice(app.indexOf('function loadGuide('), app.indexOf('app.loadGuide = loadGuide'));
+  var at = lg.indexOf('if (app.guideRefetch)');
+  assert.ok(at > lg.indexOf('refreshScreens(true)'), 'after the finished load is applied');
+  var blk = lg.slice(at);
+  assert.ok(blk.indexOf('app.guideRefetch = false') < blk.indexOf('loadGuide(app.epgUrls'), 'the flag is cleared before the single follow-up: no loop');
+  assert.ok(/P\.online\(\)/.test(blk) && /epgmap\.uncovered\(/.test(blk), 'never offline, only while a wanted id is still not covered');
+  assert.strictEqual(blk.split('app.guideRefetch = true').length, 1, 'the follow-up never queues itself');
+  // the hook and the report decide at apply time and compute the hidden map once
+  var rs = app.slice(app.indexOf('app.epgResolve = function'), app.indexOf('app.epgUnresolved'));
+  assert.ok(/allowed: function \(ch\) \{ return app\.epgAllowed\(ch, h\); \}/.test(rs) && /hideAdult: epgHide\(\)/.test(rs));
+  assert.strictEqual((rs.match(/app\.hidden\(\)/g) || []).length, 2, 'once for the hook (per guide memo), once for the report');
+  assert.ok(/epgRep = \{/.test(rs) && /c\.guide === key/.test(rs) && /c\.rev === app\.lib\.rev/.test(rs), 'report memoized per guide and library revision');
+  assert.ok(/app\.epgUnresolved = function \(\) \{ return app\.lib\.epgMapCount\(\) && !app\.isKids\(\)/.test(app));
+  assert.ok(/if \(app\.lib\.epgMapCount\(\) && !app\.isKids\(\)\) \{\s*out\.push\(\{ label: t\('health\.epgManual'\)/.test(health), 'Kids: no manual-matches row, no reset action');
+  assert.ok(/epgmap\.accept|epgMapAccept\(row\.chId, app\.guide, app\.epgOpts\(\)\)/.test(live));
 });

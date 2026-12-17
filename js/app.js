@@ -1307,6 +1307,12 @@
         prepareGuideStats(guide);
         refreshScreens(true);
       }
+      // Lane C3: a manual match was made while this download ran with the older id list. One follow-up, only when the
+      // loaded guide still lacks a wanted guide channel and the TV is online (never a loop: the flag is cleared first).
+      if (app.guideRefetch) {
+        app.guideRefetch = false;
+        if (app.guide && app.lib && app.epgUrls && app.epgUrls.length && P.online() && ITV.epgmap.uncovered(app.lib.epgMap(), app.guide).length) loadGuide(app.epgUrls, false, true);
+      }
     }, app.lib ? ITV.epgmap.wantedIds(app.lib.epgMap()) : []);
   }
   app.loadGuide = loadGuide;
@@ -1321,15 +1327,34 @@
     return src ? U.hash('p|' + String(ITV.sources.hostOf(src.type === 'xtream' ? src.server : src.url) || '').toLowerCase()) : '';
   };
   // Mapping is for a live channel the viewer can see: never hidden, adult or Kids-blocked, never in a Kids profile.
-  app.epgAllowed = function (ch) { return !!ch && ch.kind === 'live' && !app.isKids() && !!app.catalog.get(ch.id) && !app.isBlocked(ch); };
-  app.epgOpts = function () { return { guide: app.guide, allowed: app.epgAllowed, provider: app.epgProvider, hideAdult: !!app.lib.pref('hideAdult') || app.isKids() }; };
-  app.epgResolve = function (item, guide) { return ITV.epgmap.resolve(app.lib.epgMap(), guide, item, { provider: app.epgProvider }); };
-  // Every manual match against this guide and these lists (Health Center); hidden / adult / Kids-blocked channels are not listed.
-  app.epgReport = function () {
-    return ITV.epgmap.report(app.lib.epgMap(), app.guide, function (id) { return app.catalog.get(id) || null; },
-      { allowed: app.epgAllowed, provider: app.epgProvider, hideAdult: !!app.lib.pref('hideAdult') || app.isKids() });
+  // h: the app.hidden() map when the caller already has it (one per call, not one per mapped channel).
+  app.epgAllowed = function (ch, h) { return !!ch && ch.kind === 'live' && !app.isKids() && !!app.catalog.get(ch.id) && !app.isBlocked(ch, h); };
+  function epgHide() { return !!app.lib.pref('hideAdult') || app.isKids(); }
+  app.epgOpts = function () { return { guide: app.guide, allowed: app.epgAllowed, provider: app.epgProvider, hideAdult: epgHide() }; };
+  // The hook the guide calls for every channel it resolves. The gate and the adult rule are decided here, at apply time
+  // (a match saved earlier stops applying when Hide adult or a Kids profile begins). The hidden map is worked out once
+  // per guide memo (a new memo starts whenever the guide, the lists or the visibility rules change).
+  var epgHid = { memo: null, h: null };
+  app.epgResolve = function (item, guide) {
+    var memo = guide && guide._memo || null, h;
+    if (memo && epgHid.memo === memo) h = epgHid.h;
+    else { h = app.hidden(); epgHid = { memo: memo, h: h }; }
+    return ITV.epgmap.resolve(app.lib.epgMap(), guide, item, { provider: app.epgProvider, allowed: function (ch) { return app.epgAllowed(ch, h); }, hideAdult: epgHide() });
   };
-  app.epgUnresolved = function () { return app.lib.epgMapCount() ? ITV.epgmap.unresolved(app.epgReport()) : 0; };
+  // Every manual match against this guide and these lists (Health Center); hidden / adult / Kids-blocked channels are not
+  // listed. Worked out once per guide, list, library change and visibility rule: Health redraws reuse it.
+  var epgRep = null;
+  app.epgReport = function () {
+    var hide = epgHide(), key = app.guide, c = epgRep;
+    if (c && c.guide === key && c.cat === app.catalog && c.rev === app.lib.rev && c.hide === hide && c.src === app.sources) return c.val;
+    var h = app.hidden();
+    var val = ITV.epgmap.report(app.lib.epgMap(), app.guide, function (id) { return app.catalog.get(id) || null; },
+      { allowed: function (ch) { return app.epgAllowed(ch, h); }, provider: app.epgProvider, hideAdult: hide });
+    epgRep = { guide: key, cat: app.catalog, rev: app.lib.rev, hide: hide, src: app.sources, val: val };
+    return val;
+  };
+  // A Kids profile has no manual matches to show or fix.
+  app.epgUnresolved = function () { return app.lib.epgMapCount() && !app.isKids() ? ITV.epgmap.unresolved(app.epgReport()) : 0; };
   function bindGuide(g) { if (g && g.setOverrides) g.setOverrides(app.lib && app.lib.epgMapCount() ? app.epgResolve : null); return g; }
   // The overrides changed: a new Guide over the same loaded data (a new identity drops every cached match: Live TV rows,
   // On TV search, Sports Center, Health counts). reload: also fetch the guide again, so the programmes of a newly chosen
@@ -1341,14 +1366,18 @@
       app.guide = bindGuide(g);
       prepareGuideStats(g);
     }
-    var fetching = !!(reload && app.epgUrls && app.epgUrls.length && !app.guideLoading);
+    var want = !!(reload && app.epgUrls && app.epgUrls.length), fetching = want && !app.guideLoading;
     if (fetching) loadGuide(app.epgUrls, false, true);
+    // A download is already running with the older id list: when it ends, loadGuide fetches once more if still needed.
+    else if (want && P.online()) { app.guideRefetch = true; fetching = true; }
     refreshScreens(true);
     return fetching;
   };
   function hasProgrammes(g) { for (var k in g.programmes) if (g.programmes.hasOwnProperty(k)) return true; return false; }
 
   function refreshScreens(guideOnly) {
+    // Visibility rules (Hide adult, hidden categories) may have changed: manual guide matches are decided again.
+    if (!guideOnly && app.guide && app.guide.clearMemo && app.lib && app.lib.epgMapCount()) app.guide.clearMemo();
     for (var k in app.screens) if (app.screens.hasOwnProperty(k) && app.screens[k].dataChanged) {
       if (!guideOnly || app.screens[k].guideAware) app.screens[k].dataChanged(guideOnly);
     }

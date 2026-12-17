@@ -181,7 +181,7 @@
         }
         if (urls) out.push({ label: '↻ ' + t('health.refreshGuide'), action: refreshGuide });
         // Lane C3: the viewer's own guide matches. Only the ones that no longer check out get a row of their own.
-        if (app.lib.epgMapCount()) {
+        if (app.lib.epgMapCount() && !app.isKids()) {
           out.push({ label: t('health.epgManual'), value: t('health.epgManualVal', { n: ltr(I18N.formatCount(app.lib.epgMapCount())) }), note: t('health.epgManualNote'), info: true, action: resetEpgMap });
           app.epgReport().rows.forEach(function (row) {
             if (row.state === 'ok') return;

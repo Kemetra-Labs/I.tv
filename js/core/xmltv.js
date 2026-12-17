@@ -94,6 +94,8 @@
     this.lowerIds = null;
     this._memo = null;
     this.updated = (data && data.updated) || 0;
+    // Lane C3: guide channel ids the download was asked to keep programmes for (sources.loadEpg), so "not loaded yet" and "empty" can be told apart.
+    this.extra = data && Object.prototype.toString.call(data.extra) === '[object Array]' ? data.extra : [];
   }
 
   /*

@@ -249,12 +249,30 @@
 
   /* ---------- EPG ---------- */
 
-  // Whether a saved guide was made with every id of `extra` (a copy without them would lack those programmes).
-  function covers(saved, extra) {
+  var EXTRA_MAX = 600; // ids a saved guide records as asked for (the union over profiles, newest requests first)
+  function isArr(v) { return Object.prototype.toString.call(v) === '[object Array]'; }
+  // Whether a saved guide can serve every id of `extra`: it was made asking for it, or it already holds its programmes
+  // (a copy without them would lack those programmes).
+  function covers(snap, extra) {
     if (!extra.length) return true;
-    if (Object.prototype.toString.call(saved) !== '[object Array]') return false;
-    for (var i = 0; i < extra.length; i++) if (saved.indexOf(extra[i]) < 0) return false;
+    var saved = snap && snap.extra, progs = snap && snap.programmes && typeof snap.programmes === 'object' ? snap.programmes : null;
+    for (var i = 0; i < extra.length; i++) {
+      if (isArr(saved) && saved.indexOf(extra[i]) >= 0) continue;
+      if (progs && Object.prototype.hasOwnProperty.call(progs, extra[i]) && progs[extra[i]] && progs[extra[i]].length) continue;
+      return false;
+    }
     return true;
+  }
+  // This request's ids first, then the ones the saved copy was already made with (so profiles with different manual
+  // matches do not keep invalidating each other's copy), bounded and deduplicated.
+  function unionExtra(extra, saved) {
+    var out = [], seen = Object.create(null), src = extra.concat(isArr(saved) ? saved : []);
+    for (var i = 0; i < src.length && out.length < EXTRA_MAX; i++) {
+      var id = src[i];
+      if (typeof id !== 'string' || !id || id.length > 160 || seen[id]) continue;
+      seen[id] = 1; out.push(id);
+    }
+    return out;
   }
 
   // Downloads guides (first that works per URL), keeps only channels present in the catalog.
@@ -262,11 +280,12 @@
     // extra (lane C3): guide channel ids the viewer matched by hand. Their programmes are kept even when the automatic
     // matching would not have wanted them, and a saved copy made without them is not reused.
     extra = extra && extra.length ? extra : [];
+    var union = extra; // set below: this request's ids plus the saved copy's, when its guide links are the same
     // Keep only guide channels that match a catalog channel: by id (any case) or by one of the name keys
     // the guide matches with (XMLTV.itemKeys / nameKeys: as written, tags stripped, Arabic folded).
     function select(channels) {
       var wanted = {}, ids = Object.create(null), names = Object.create(null);
-      for (var x = 0; x < extra.length; x++) wanted[extra[x]] = true;
+      for (var x = 0; x < union.length; x++) wanted[union[x]] = true;
       catalog.kinds.live.forEach(function (it) {
         if (it.epgId) { wanted[it.epgId] = true; ids[String(it.epgId).trim().toLowerCase()] = true; }
         var ks = XMLTV.itemKeys(it);
@@ -287,11 +306,14 @@
     // errors: [codes]}. Never holds a URL.
     var info = { ok: false, fromCache: false, urls: urls.length, gzRead: 0, gzSkipped: 0, errors: [] };
     cache.get('epg', function (e, snap) {
-      if (snap && snap.updated && Date.now() - snap.updated < maxAgeMs && snap.key === urls.join('|') && covers(snap.extra, extra)) {
+      if (snap && snap.updated && Date.now() - snap.updated < maxAgeMs && snap.key === urls.join('|') && covers(snap, extra)) {
         info.ok = true; info.fromCache = true; info.updated = snap.updated;
         return cb(null, new XMLTV.Guide(snap), true, info);
       }
-      var merged = { channels: {}, programmes: {}, updated: Date.now(), key: urls.join('|'), extra: extra.slice() };
+      // A fetch keeps the programmes of every id it records, so the record is the union of the saved copy's ids (same
+      // guide links only) and this request's: no profile's matches are dropped by another profile's download.
+      union = unionExtra(extra, snap && snap.key === urls.join('|') ? snap.extra : null);
+      var merged = { channels: {}, programmes: {}, updated: Date.now(), key: urls.join('|'), extra: union };
       var i = 0, got = false;
       (function next() {
         if (i >= urls.length) {

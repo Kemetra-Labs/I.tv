@@ -359,8 +359,8 @@
     if (ok) this.touch('epgmap', true);
     return ok;
   };
-  Library.prototype.epgMapAccept = function (chId, guide) {
-    var ok = EM.accept(this.data.epgmap, chId, guide);
+  Library.prototype.epgMapAccept = function (chId, guide, opts) {
+    var ok = EM.accept(this.data.epgmap, chId, guide, opts);
     if (ok) this.touch('epgmap', true);
     return ok;
   };

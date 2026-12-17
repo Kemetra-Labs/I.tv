@@ -13,7 +13,9 @@
  *    no `allowed` function nothing is allowed. Guide channels and programmes that read as adult are not offered
  *    while adult content is hidden.
  *  - An override applies only when its guide channel is still in the guide, still carries the name it had when
- *    it was chosen, and has programmes. Otherwise the channel simply falls back to the automatic match and the
+ *    it was chosen, and has programmes. The `allowed` gate and the adult-name rule are checked again every time
+ *    an override is applied or listed (not only when it was saved), so a mapping saved earlier stops applying
+ *    after Hide adult is turned on, the channel becomes hidden / Kids-blocked, or the profile becomes Kids. Otherwise the channel simply falls back to the automatic match and the
  *    override is reported as unresolved (Health Center) so the viewer can fix, keep or remove it.
  *  - Stored per profile as {v: 1, m: {'c:<channel id>': {g, n, s, p, t, ts}}}: the guide channel id and display
  *    name (guide data), the channel's source id and provider hash, a short channel title for the Health Center
@@ -138,11 +140,13 @@
   }
   function reset(st) { var n = count(st); st.m = {}; return n; }
   // The viewer reviewed a renamed guide channel and keeps it: adopt its current name.
-  function accept(st, chId, guide) {
+  // opts.hideAdult (default true): a renamed guide channel that reads as adult is refused.
+  function accept(st, chId, guide, opts) {
     var r = getById(st, chId);
     if (!r || !guide || !isObj(guide.channels) || !own(guide.channels, r.g) || !guide.channels[r.g]) return false;
     var n = sane(guide.channels[r.g].name, NAME_MAX);
     if (!n) return false;
+    if (!opts || opts.hideAdult !== false) { if (adultName(n)) return false; }
     r.n = n;
     return true;
   }
@@ -156,15 +160,21 @@
   }
   function sameName(a, b) { return U.normalize(a) === U.normalize(b); }
   /*
-   * check(rec, guide, ch, opts) -> 'ok' | 'no_guide' | 'missing_guide' | 'renamed' | 'no_programmes' | 'other_provider'
-   * Only 'ok' is applied. ch may be null (the channel left the list; the caller reports that itself).
+   * check(rec, guide, ch, opts) -> 'ok' | 'blocked' | 'adult_guide' | 'no_guide' | 'missing_guide' | 'renamed' | 'no_programmes' | 'other_provider'
+   * Only 'ok' is applied. ch may be null (the channel left the list; the caller reports that itself). With a channel,
+   * opts.allowed(ch) must say yes (fail closed) and, unless opts.hideAdult === false, neither the saved nor the current
+   * guide name may read as adult: both are decided now, not when the match was saved.
    */
   function check(rec, guide, ch, opts) {
+    if (ch && (!opts || typeof opts.allowed !== 'function' || !opts.allowed(ch))) return 'blocked';
+    if ((!opts || opts.hideAdult !== false) && adultName(rec.n)) return 'adult_guide';
     if (ch && rec.p && providerOf(ch, opts) !== rec.p) return 'other_provider';
     if (!guide || !isObj(guide.channels)) return 'no_guide';
     if (!hasChannels(guide)) return 'no_guide';
     if (!own(guide.channels, rec.g) || !guide.channels[rec.g]) return 'missing_guide';
-    if (rec.n && !sameName(rec.n, guide.channels[rec.g].name)) return 'renamed';
+    var cur = sane(guide.channels[rec.g].name, NAME_MAX);
+    if ((!opts || opts.hideAdult !== false) && adultName(cur)) return 'adult_guide';
+    if (rec.n && !sameName(sane(rec.n, NAME_MAX), cur)) return 'renamed';
     return hasProgrammes(guide, rec.g) ? 'ok' : 'no_programmes';
   }
   // The guide channel id to use for this channel, or '' (the automatic match decides).
@@ -178,7 +188,7 @@
    * report(st, guide, lookup, opts) -> {rows: [{chId, state, title, guideName, guideCurrent}], hidden: n}
    * lookup(chId) -> the live channel or null (removed from the lists). states: ok, no_guide, missing_guide, renamed,
    * no_programmes, other_provider, channel_gone. A channel that exists but is not allowed (hidden, adult, Kids) is
-   * left out entirely and only counted in `hidden`; a removed channel shows its saved title unless that reads as adult.
+   * left out entirely and only counted in `hidden`, and so is a match with an adult-looking guide name while adult is hidden; a removed channel shows its saved title unless that reads as adult.
    */
   function report(st, guide, lookup, opts) {
     opts = opts || {};
@@ -195,9 +205,18 @@
         title = r.t && !adultName(r.t) && opts.hideAdult !== false ? r.t : '';
       }
       var gc = guide && isObj(guide.channels) && own(guide.channels, r.g) && guide.channels[r.g] ? sane(guide.channels[r.g].name, NAME_MAX) : '';
+      // A match whose guide name reads as adult (saved or now) is not listed while adult is hidden.
+      if (state === 'adult_guide' || (opts.hideAdult !== false && (adultName(r.n) || adultName(gc)))) { hidden++; continue; }
       rows.push({ chId: chId, state: state, title: title, guideName: r.n, guideCurrent: gc });
     }
     return { rows: rows, hidden: hidden };
+  }
+  // Guide channel ids the overrides point at that the loaded guide was not made with: no programmes kept for them and
+  // not recorded as asked for (guide.extra, set by sources.loadEpg). A guide download would be needed for these.
+  function uncovered(st, guide) {
+    var w = wantedIds(st), ex = guide && Object.prototype.toString.call(guide.extra) === '[object Array]' ? guide.extra : [], out = [];
+    for (var i = 0; i < w.length; i++) if (!hasProgrammes(guide, w[i]) && ex.indexOf(w[i]) < 0) out.push(w[i]);
+    return out;
   }
   // Rows that need the viewer. A guide that is not loaded is not counted: the guide problems already say so.
   function unresolved(rep) { var n = 0; for (var i = 0; i < rep.rows.length; i++) if (rep.rows[i].state !== 'ok' && rep.rows[i].state !== 'no_guide') n++; return n; }
@@ -268,7 +287,9 @@
   }
 
   /*
-   * preview(guide, id, at, opts) -> {ok, id, name, hasProgrammes, programmes, now, next, hidden}
+   * preview(guide, id, at, opts) -> {ok, id, name, hasProgrammes, loaded, programmes, now, next, hidden}
+   * loaded: the guide really answered for this channel (it holds a programme list for it, or was downloaded asking for
+   * it); a channel without programmes that is not loaded is "not loaded yet", only a loaded one is known to be empty.
    * What the guide really holds for that channel: the programme on at `at` and the next one (titles and times as
    * written in the guide), or nothing. With adult hiding on, a channel whose name or programme reads as adult
    * returns hidden: true and no titles. Never reads another channel, never fills a gap.
@@ -277,9 +298,13 @@
     opts = opts || {};
     var hide = opts.hideAdult !== false;
     if (!guide || !isObj(guide.channels) || !guideIdOk(id) || !own(guide.channels, id) || !guide.channels[id]) return { ok: false };
-    var name = sane(guide.channels[id].name, NAME_MAX), out = { ok: true, id: id, name: name, hasProgrammes: false, programmes: 0, now: null, next: null, hidden: false };
+    var name = sane(guide.channels[id].name, NAME_MAX), out = { ok: true, id: id, name: name, hasProgrammes: false, loaded: false, programmes: 0, now: null, next: null, hidden: false };
     if (hide && adultName(name)) { out.hidden = true; return out; }
-    if (!hasProgrammes(guide, id)) return out;
+    if (!hasProgrammes(guide, id)) {
+      out.loaded = (isObj(guide.programmes) && own(guide.programmes, id)) || (Object.prototype.toString.call(guide.extra) === '[object Array]' && guide.extra.indexOf(id) >= 0);
+      return out;
+    }
+    out.loaded = true;
     var list = guide.programmes[id];
     out.hasProgrammes = true; out.programmes = list.length;
     at = at || Date.now();
@@ -299,7 +324,7 @@
 
   var api = { MAX: MAX, QUERY_MAX: QUERY_MAX, RESULTS_MAX: RESULTS_MAX, empty: empty, clean: clean, count: count, get: get, getById: getById, ids: ids,
     wantedIds: wantedIds, set: set, remove: remove, restore: restore, reset: reset, accept: accept, check: check, resolve: resolve, report: report,
-    unresolved: unresolved, hasChannels: hasChannels, search: search, preview: preview, adultName: adultName, sane: sane };
+    unresolved: unresolved, uncovered: uncovered, hasChannels: hasChannels, search: search, preview: preview, adultName: adultName, sane: sane };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.epgmap = api; }
 })(this);

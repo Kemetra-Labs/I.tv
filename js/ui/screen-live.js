@@ -135,7 +135,9 @@
     var items = [];
     if (app.epgUrls && app.epgUrls.length && !app.guideLoading) items.push({ label: t('epg.refreshGuide'), value: 'refresh' });
     items.push({ label: t('epg.close'), value: 'close' });
-    UI.menu({ title: t('epg.title', { c: ch.title }), text: t('epg.noGuide'), items: items, onPick: function (it) { if (it.value === 'refresh') app.loadGuide(app.epgUrls, false, true); } });
+    UI.menu({ title: t('epg.title', { c: ch.title }), text: t('epg.noGuide'), items: items, onPick: function (it) {
+      if (it.value === 'refresh') { app.loadGuide(app.epgUrls, false, true); app.toast(t('epg.refreshing')); }
+    } });
   }
   function epgErr(reason) {
     return t(reason === 'full' ? 'epg.err.full' : reason === 'adult_guide' ? 'epg.err.adult' : reason === 'no_guide' ? 'epg.err.gone' : reason === 'blocked' || reason === 'not_live' ? 'epg.err.blocked' : 'epg.err.other');
@@ -155,7 +157,8 @@
     if (!pv.ok) { app.toast(t('epg.err.gone')); return; }
     var lines = [t('epg.pv.id', { id: epgLtr(id) })];
     if (pv.hidden) lines.push(t('epg.pv.hidden'));
-    else if (!pv.hasProgrammes) { lines.push(t('epg.pv.none')); if (app.epgUrls && app.epgUrls.length) lines.push(t('epg.pv.later')); }
+    // "No programmes" only when the guide really answered for this channel; otherwise they are simply not loaded yet.
+    else if (!pv.hasProgrammes) lines.push(pv.loaded ? t('epg.pv.none') : t(app.epgUrls && app.epgUrls.length ? 'epg.pv.later' : 'epg.pv.notLoaded'));
     else {
       lines.push(pv.now ? t('epg.pv.now', { t: pv.now.title || '-', r: U.timeRange(pv.now.start, pv.now.stop) }) : t('epg.pv.nothingNow'));
       if (pv.next) lines.push(t('epg.pv.next', { t: pv.next.title || '-', r: U.timeRange(pv.next.start, pv.next.stop) }));
@@ -191,7 +194,10 @@
   function epgMenu(app, ch, done) {
     if (!app.epgAllowed(ch)) { app.toast(t('epg.err.blocked')); return; }
     var EM = ITV.epgmap, L = app.lib, rec = EM.get(L.epgMap(), ch), text, items = [], u = app.epgUndo;
-    if (rec) text = t(EM.check(rec, app.guide, ch, { provider: app.epgProvider }) === 'ok' ? 'epg.cur.manual' : 'epg.cur.bad', { g: rec.n });
+    if (rec) {
+      var cs = EM.check(rec, app.guide, ch, app.epgOpts());
+      text = cs === 'adult_guide' ? t('epg.cur.adult') : t(cs === 'ok' ? 'epg.cur.manual' : 'epg.cur.bad', { g: rec.n });
+    }
     else {
       var gid = app.guide ? app.guide.resolve(ch) : '', gc = gid && Object.prototype.hasOwnProperty.call(app.guide.channels, gid) ? app.guide.channels[gid] : null;
       text = gid ? t('epg.cur.auto', { g: gc && gc.name ? gc.name : gid }) : t('epg.cur.none');
@@ -220,6 +226,7 @@
     } });
   }
   function epgReset(app, done) {
+    if (app.isKids && app.isKids()) { app.toast(t('epg.err.blocked')); return; }
     UI.confirm(t('epg.resetConfirm'), function () {
       app.lib.epgMapReset(); app.epgUndo = null; app.epgMapChanged(false);
       app.toast(t('epg.resetDone'));
@@ -236,9 +243,10 @@
     UI.menu({ title: t('epg.rv.title', { c: title }), text: t('epg.s.' + row.state, { g: row.guideName, n: row.guideCurrent }), items: items, tag: 'epgreview', onPick: function (it) {
       var x = it.value;
       if (x === 'keep') {
-        if (L.epgMapAccept(row.chId, app.guide)) { app.epgMapChanged(false); app.toast(t('epg.keepDone', { n: row.guideCurrent })); }
+        if (L.epgMapAccept(row.chId, app.guide, app.epgOpts())) { app.epgMapChanged(false); app.toast(t('epg.keepDone', { n: row.guideCurrent })); }
+        else app.toast(t('epg.err.keep'));
         if (done) done();
-      } else if (x === 'refresh') { app.loadGuide(app.epgUrls, false, true); if (done) done(); }
+      } else if (x === 'refresh') { app.loadGuide(app.epgUrls, false, true); app.toast(t('epg.refreshing')); if (done) done(); }
       else if (x === 'choose') setTimeout(function () { epgAsk(app, ch, row.guideCurrent || row.guideName || '', done); }, 0);
       else if (x === 'remove') {
         var prev = L.epgMapRemove(row.chId);
