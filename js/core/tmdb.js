@@ -15,7 +15,7 @@
  *    when a year is known; without a year, only when exactly one result has that title. No guessing.
  *  - Results are cached (cache.get/set: the app's IndexedDB Cache) for POS_TTL, misses for NEG_TTL.
  *  - At most one request every MIN_GAP ms (4 per second); a bounded queue; callers only ask for titles
- *    being opened, never the whole catalog.
+ *    being opened, or the one title the focus has rested on (js/core/focusmeta.js), never the whole catalog.
  *  - 401 stops every request until the key changes; 429 pauses (Retry-After, else 60 s); a network
  *    failure answers 'network' and caches nothing. state(): 'ok' | 'auth' | 'rate' | 'offline'.
  *  - Cast and crew (lane E1): the same details answer carries the credits, so the top cast and the
