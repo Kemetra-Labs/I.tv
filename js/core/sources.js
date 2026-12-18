@@ -372,6 +372,9 @@
         if (i >= urls.length) {
           if (!got) {
             info.ok = !!snap; info.fromCache = !!snap; if (snap) info.updated = snap.updated;
+            // The Health Center names why, never 'other': the first fetch error, else only compressed guides that this TV
+            // cannot read, else guides that downloaded but held no programme for a channel of this catalog.
+            if (!snap) info.error = info.errors.length ? info.errors[0] : (info.gzSkipped && info.gzSkipped >= urls.length ? 'epg_gz_skipped' : 'no_programmes');
             return cb(snap ? null : httpError('epg_unavailable'), snap ? new XMLTV.Guide(snap) : new XMLTV.Guide(null), true, info);
           }
           info.ok = true;
