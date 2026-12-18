@@ -12,8 +12,9 @@
  *     title). Never matched: a title alone, a series, a film whose own collection id names another
  *     collection, a film whose TMDB id differs from every part.
  * Order: release year ascending (the provider's year, else the matched part's; a film without either goes last), then TMDB's release date, then the
- * normalized title, then the id: deterministic whatever the catalog order. One entry per version group:
- * the seed for its own group, otherwise the first of the group in that order.
+ * normalized title, then the id: deterministic whatever the catalog order (an undated film goes after
+ * the dated ones of its year). One entry per version group: the seed for its own group, otherwise the
+ * viewer's chosen version (opts.pick) when listed, else the first of the group in that order.
  * The caller's gate (opts.ok: hidden, Kids, adult, unavailable) decides what may be listed at all.
  */
 (function (root) {
@@ -32,7 +33,7 @@
    * of(items, seed, parts, opts): items are the catalog's movies; seed is the film being viewed (it
    * must carry tmdbCollection); parts as tmdb.collection() answers (or null: own collection ids only).
    * opts.ok(item) is the viewer's gate; opts.titleKey(item) is the catalog's title key (normalized
-   * "base year", '' without a year).
+   * "base year", '' without a year); opts.pick(groupId) is the viewer's chosen version id of a group.
    * -> {id, name, items (ordered, one per version group, at most LIST_MAX), extra: parts not in the catalog}.
    */
   function of(items, seed, parts, opts) {
@@ -76,17 +77,26 @@
     found.sort(function (a, b) {
       var ya = year[a.id], yb = year[b.id];
       if (ya !== yb) return !ya ? 1 : !yb ? -1 : ya - yb;
+      // A film without TMDB's date goes after the dated ones of its year: a total order (a date compared
+      // only when both had one, else the title, was not transitive with mixed dates in one year).
       var da = date[a.id], db = date[b.id];
-      if (da && db && da !== db) return cmp(da, db);
+      if (da !== db) return !da ? 1 : !db ? -1 : cmp(da, db);
       return cmp(U.normalize(a.title), U.normalize(b.title)) || cmp(String(a.id), String(b.id));
     });
-    var groups = Object.create(null), sg = seed._g || '';
+    // The viewer's chosen version of a group (opts.pick(groupId) -> item id, the Versions menu's memory)
+    // stands for the group when the list holds it; otherwise the group's first film in this order.
+    var groups = Object.create(null), chosen = Object.create(null), sg = seed._g || '', seedIn = found.indexOf(seed) >= 0;
+    if (opts.pick) for (i = 0; i < found.length; i++) {
+      var pg = found[i]._g || '';
+      if (pg && pg !== sg && !chosen[pg]) { var want = opts.pick(pg); if (want && String(want) === String(found[i].id)) chosen[pg] = found[i]; }
+    }
     for (i = 0; i < found.length && out.items.length < LIST_MAX; i++) {
       var f = found[i], g = f._g || '';
       if (g) {
-        if (g === sg && f !== seed && found.indexOf(seed) >= 0) continue; // the seed stands for its own group
+        if (g === sg && f !== seed && seedIn) continue; // the seed stands for its own group
         if (groups[g]) continue;
         groups[g] = 1;
+        if (chosen[g]) f = chosen[g];
       }
       out.items.push(f);
     }
@@ -98,7 +108,42 @@
   // True when the collection page has something to show: the seed and at least one other film.
   function worthShowing(res) { return !!res && res.items.length >= MIN_SHOWN; }
 
-  var api = { of: of, worthShowing: worthShowing, LIST_MAX: LIST_MAX, MIN_SHOWN: MIN_SHOWN };
+  function isArray(v) { return Object.prototype.toString.call(v) === '[object Array]'; }
+  /*
+   * page(app, params): the collection page's state. params.item is the film; params.parts, when the
+   * detail page already had TMDB's answer, is used as it is (no second request). Otherwise the parts
+   * are asked once (app.collectionParts, coalesced per collection id by the TMDB client) and the screen
+   * redraws through app.refreshScreens. While they are pending, and when the request fails, the films
+   * already tied to the collection by their own ids are listed; the empty text while pending is the
+   * loading note, never "none" (that answer is not known yet).
+   * -> {res (app.franchiseOf), wait, show, empty: i18n key of the empty-state text}.
+   */
+  function page(app, params) {
+    params = params || {};
+    var item = params.item, c = item && item.tmdbCollection;
+    if (!c || !c.id) return { res: null, wait: false, show: false, empty: 'franchise.none' };
+    var ps = params._parts;
+    if (!ps) {
+      if (isArray(params.parts)) ps = params._parts = { state: 'done', list: params.parts };
+      else {
+        params._parts = { state: 'wait' };
+        app.collectionParts(c, function (err, data) {
+          params._parts = { state: 'done', list: !err && data && isArray(data.parts) ? data.parts : null };
+          if (app.refreshScreens) app.refreshScreens();
+        });
+        ps = params._parts; // a synchronous answer (no key) is already stored
+      }
+    }
+    var wait = ps.state === 'wait';
+    var res = app.franchiseOf(item, ps.list || null);
+    return { res: res, wait: wait, show: worthShowing(res), empty: wait ? 'franchise.loading' : 'franchise.none' };
+  }
+
+  // stale(state, catalog, gateSig): the detail page's last answer no longer holds (another catalog, or
+  // the viewer's gate changed: hidden categories, Hide adult, a Kids profile).
+  function stale(st, catalog, sig) { return !st || st.cat !== catalog || st.sig !== sig; }
+
+  var api = { of: of, worthShowing: worthShowing, page: page, stale: stale, LIST_MAX: LIST_MAX, MIN_SHOWN: MIN_SHOWN };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.franchise = api; }
 })(this);

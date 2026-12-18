@@ -281,12 +281,22 @@
       if (cacheOnly) return cb(err('skipped'));
       var s = self.state();
       if (s === 'auth' || s === 'rate') return cb(err(s));
+      // At most one request per collection in flight: a second asker (the collection page opened while
+      // the film page's request is pending) waits for the same answer.
+      var waiting = self.collWait || (self.collWait = Object.create(null));
+      if (waiting[key]) { waiting[key].push(cb); return; }
+      waiting[key] = [cb];
+      var answer = function (e3, v) {
+        var list = waiting[key] || [];
+        delete waiting[key];
+        for (var i = 0; i < list.length; i++) list[i](e3, v);
+      };
       self.request('collection/' + id + '?language=' + encodeURIComponent(self.lang), function (e2, d) {
-        if (e2) return cb(e2);
-        if (!d || typeof d !== 'object') { self.stats.misses++; self.put(key, { ts: self.now(), miss: true }); return cb(null, null); }
+        if (e2) return answer(e2);
+        if (!d || typeof d !== 'object') { self.stats.misses++; self.put(key, { ts: self.now(), miss: true }); return answer(null, null); }
         var data = { id: +id, name: typeof d.name === 'string' ? d.name.trim().slice(0, 120) : '', parts: partsOf(d.parts) };
         self.put(key, { ts: self.now(), data: data });
-        cb(null, data);
+        answer(null, data);
       });
     });
   };

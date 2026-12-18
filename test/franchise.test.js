@@ -242,3 +242,164 @@ test('wiring: script, button, screen, help and EN/AR strings', function () {
     } else assert.ok(read('js/ui/i18n.js').split("'" + k + "'").length === 3, k + ' in EN and AR');
   });
 });
+
+// ---- Review fixes (round 2) ----
+
+test('collection(): an identical request in flight is not sent twice; every asker gets the answer', function () {
+  var sent = [], held = [], now = 0;
+  var xhr = function () {
+    var x = { headers: {}, status: 0, responseText: '' };
+    x.open = function (m, url) { x.url = url; };
+    x.setRequestHeader = function () {};
+    x.getResponseHeader = function () { return null; };
+    x.send = function () { sent.push(x.url); held.push(x); };
+    return x;
+  };
+  var cache = { m: {}, get: function (k, cb) { cb(null, cache.m[k] || null); }, set: function (k, v, cb) { cache.m[k] = v; if (cb) cb(null); } };
+  var c = new TM.Client({ key: V3, cache: cache, xhr: xhr, now: function () { return now; }, setTimeout: function (fn, ms) { now += ms; fn(); } });
+  var got = [];
+  c.collection(119, function (e, d) { got.push(['detail', e, d]); });
+  c.collection(119, function (e, d) { got.push(['page', e, d]); });
+  c.collection('119', function (e, d) { got.push(['again', e, d]); });
+  assert.strictEqual(sent.length, 1, 'one request for one collection id while it is in flight');
+  held[0].status = 200; held[0].responseText = JSON.stringify(PARTS); held[0].onload();
+  assert.deepStrictEqual(got.map(function (g) { return g[0]; }), ['detail', 'page', 'again']);
+  got.forEach(function (g) { assert.strictEqual(g[1], null); assert.strictEqual(g[2].parts.length, 4); });
+  // After the answer: served from the cache, nothing new sent.
+  c.collection(119, function () {});
+  assert.strictEqual(sent.length, 1);
+  // A failure reaches every waiting asker, and the next ask may try again.
+  var errs = [];
+  c.collection(77, function (e) { errs.push(e && e.code); });
+  c.collection(77, function (e) { errs.push(e && e.code); });
+  assert.strictEqual(sent.length, 2);
+  held[1].status = 500; held[1].responseText = '{}'; held[1].onload();
+  assert.strictEqual(errs.length, 2);
+  assert.ok(errs[0] && errs[0] === errs[1]);
+  c.collection(77, function () {});
+  assert.strictEqual(sent.length, 3, 'nothing stays stuck after a failure');
+});
+
+function pageApp(cat, ask) {
+  var a = { asked: 0, refreshed: 0, pending: null };
+  a.collectionParts = function (coll, done) { a.asked++; if (ask) ask(done); else a.pending = done; };
+  a.refreshScreens = function () { a.refreshed++; };
+  a.franchiseOf = function (item, parts) { return F.of(cat.kinds.movie, item, parts, { ok: yes, titleKey: tk }); };
+  return a;
+}
+var PAGE_PARTS = [{ id: 1, title: 'Saga One', year: 2001, date: '2001-05-01' }, { id: 2, title: 'Saga Two', year: 2003, date: '2003-05-01' }];
+
+test('collection page: the parts the film page had are reused, no second request', function () {
+  var cat = catalog([
+    { id: 'a', kind: 'movie', title: 'Saga One (2001)', tmdbCollection: COL },
+    { id: 'b', kind: 'movie', title: 'Saga Two (2003)' } // matched by title + year: only the parts know it
+  ]);
+  var a = pageApp(cat), params = { item: cat.get('a'), parts: PAGE_PARTS };
+  var pg = F.page(a, params);
+  assert.strictEqual(a.asked, 0, 'no request: the detail page passed its parts');
+  assert.ok(pg.show && !pg.wait);
+  assert.deepStrictEqual(ids(pg.res), ['a', 'b']);
+  F.page(a, params); // a rebuild asks nothing either
+  assert.strictEqual(a.asked, 0);
+  // The film page passes them on (its own request's answer).
+  assert.ok(/app\.go\('franchise', \{ item: item, parts: frState\.item === item \? frState\.parts : null \}\)/.test(fs.readFileSync(path.join(__dirname, '../js/ui/screen-detail.js'), 'utf8')));
+});
+
+test('collection page: pending parts never read "none"; a failed request falls back to the films known by id', function () {
+  var cat = catalog([
+    { id: 'a', kind: 'movie', title: 'Saga One (2001)', tmdbCollection: COL },
+    { id: 'b', kind: 'movie', title: 'Saga Two (2003)', tmdbCollection: COL },
+    { id: 'c', kind: 'movie', title: 'Saga Three (2005)' }
+  ]);
+  // Only the seed known while pending: no row, and the empty text is the loading note.
+  var solo = catalog([{ id: 'a', kind: 'movie', title: 'Saga One (2001)', tmdbCollection: COL }, { id: 'b', kind: 'movie', title: 'Saga Two (2003)' }]);
+  var a0 = pageApp(solo), p0 = { item: solo.get('a') };
+  var pg0 = F.page(a0, p0);
+  assert.strictEqual(a0.asked, 1);
+  assert.ok(pg0.wait && !pg0.show);
+  assert.strictEqual(pg0.empty, 'franchise.loading', 'not "No other film of this collection" while the answer is pending');
+  a0.pending(null, { id: 119, name: 'S', parts: PAGE_PARTS });
+  assert.strictEqual(a0.refreshed, 1);
+  var pg0b = F.page(a0, p0);
+  assert.ok(pg0b.show && !pg0b.wait);
+  assert.deepStrictEqual(ids(pg0b.res), ['a', 'b']);
+  // The detail page showed two films (their own collection ids) and its request was still pending:
+  // the page asks (coalesced in the client), shows them meanwhile, and keeps them when the request fails.
+  var a = pageApp(cat), params = { item: cat.get('a'), parts: null };
+  var pg = F.page(a, params);
+  assert.ok(pg.wait && pg.show);
+  assert.deepStrictEqual(ids(pg.res), ['a', 'b']);
+  a.pending({ code: 'net' });
+  pg = F.page(a, params);
+  assert.ok(!pg.wait && pg.show, 'a failure keeps the films known by id');
+  assert.deepStrictEqual(ids(pg.res), ['a', 'b']);
+  assert.strictEqual(a.asked, 1);
+  // No key: the answer comes at once, nothing is pending.
+  var a2 = pageApp(cat, function (done) { done({ code: 'off' }); }), p2 = { item: cat.get('a') };
+  var pg2 = F.page(a2, p2);
+  assert.ok(!pg2.wait && pg2.show);
+  // No collection: nothing asked.
+  var a3 = pageApp(cat);
+  assert.strictEqual(F.page(a3, { item: cat.get('c') }).show, false);
+  assert.strictEqual(a3.asked, 0);
+  // The screen uses page() and its empty text.
+  var br = fs.readFileSync(path.join(__dirname, '../js/ui/screens-browse.js'), 'utf8');
+  var scr = br.slice(br.indexOf('ITV.screens.franchise = function'), br.indexOf('ITV.screens.person = function'));
+  assert.ok(/ITV\.franchise\.page\(a, params\)/.test(scr) && /empty = pg\.empty/.test(scr) && /empty: function \(\) \{ return t\(empty\); \}/.test(scr));
+  assert.ok(scr.indexOf('collectionParts') < 0, 'the screen never asks TMDB itself');
+});
+
+test('same year, mixed dates: a total order whatever the catalog order (A/B/C)', function () {
+  // A and C carry TMDB dates, B has none. Comparing dates only when both exist (else titles) made a
+  // cycle: A < B (title), B < C (title), C < A (date). Undated films now go after the dated ones.
+  var base = [
+    { id: 'A', kind: 'movie', title: 'Alpha', year: 2010, tmdb: '11', tmdbCollection: COL },
+    { id: 'B', kind: 'movie', title: 'Beta', year: 2010, tmdb: '12' },
+    { id: 'C', kind: 'movie', title: 'Gamma', year: 2010, tmdb: '13' }
+  ];
+  var parts = [{ id: 11, title: 'Alpha', year: 2010, date: '2010-11-01' }, { id: 12, title: 'Beta', year: 2010, date: '' },
+    { id: 13, title: 'Gamma', year: 2010, date: '2010-03-01' }];
+  var perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  perms.forEach(function (pm) {
+    var list = pm.map(function (i) { var o = {}; for (var k in base[i]) o[k] = base[i][k]; return o; });
+    var cat = catalog(list);
+    assert.deepStrictEqual(ids(F.of(cat.kinds.movie, cat.get('A'), parts, { ok: yes, titleKey: tk })), ['C', 'A', 'B'], 'order ' + pm.join(''));
+  });
+});
+
+test("a version group's card is the viewer's chosen version (opts.pick), the seed still stands for its own", function () {
+  var cat = catalog([
+    { id: 'a1', kind: 'movie', title: 'Saga One (2001)', tmdb: '1', tmdbCollection: COL },
+    { id: 'b1', kind: 'movie', title: 'Saga Two (2003)', tmdb: '2', tmdbCollection: COL },
+    { id: 'b2', kind: 'movie', title: 'Saga Two 4K (2003)', tmdb: '2', tmdbCollection: COL }
+  ]);
+  var g = cat.get('b1')._g;
+  assert.ok(g && g === cat.get('b2')._g, 'fixture: grouped');
+  var pick = function (gid) { return gid === g ? 'b2' : ''; };
+  assert.deepStrictEqual(ids(F.of(cat.kinds.movie, cat.get('a1'), null, { ok: yes, titleKey: tk })), ['a1', 'b1'], 'no choice: first in order');
+  assert.deepStrictEqual(ids(F.of(cat.kinds.movie, cat.get('a1'), null, { ok: yes, titleKey: tk, pick: pick })), ['a1', 'b2']);
+  // A chosen version the gate keeps off is not shown: the group's first listed film stands in.
+  var gate = function (it) { return it.id !== 'b2'; };
+  assert.deepStrictEqual(ids(F.of(cat.kinds.movie, cat.get('a1'), null, { ok: gate, titleKey: tk, pick: pick })), ['a1', 'b1']);
+  // Opened from b1, the page's own film stands for its group even when b2 is the chosen one.
+  assert.deepStrictEqual(ids(F.of(cat.kinds.movie, cat.get('b1'), null, { ok: yes, titleKey: tk, pick: pick })), ['a1', 'b1']);
+  var app = fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8');
+  var fn = app.slice(app.indexOf('app.franchiseOf = function'), app.indexOf('app.franchiseOf = function') + 700);
+  assert.ok(/pick: function \(g\) \{ return app\.lib\.versionFor\(g\); \}/.test(fn));
+});
+
+test('detail button: a changed gate (Hide adult, hidden categories) or catalog recomputes the answer', function () {
+  var C1 = {}, C2 = {};
+  assert.strictEqual(F.stale(null, C1, 's'), true);
+  assert.strictEqual(F.stale({ cat: C1, sig: 's' }, C1, 's'), false);
+  assert.strictEqual(F.stale({ cat: C1, sig: 's' }, C2, 's'), true, 'another catalog');
+  assert.strictEqual(F.stale({ cat: C1, sig: '{}' }, C1, '{"movie|Adult":1}'), true, 'Hide adult turned on');
+  var d = fs.readFileSync(path.join(__dirname, '../js/ui/screen-detail.js'), 'utf8');
+  assert.ok(/ITV\.franchise\.stale\(st, app\.catalog, app\.gateSig\(\)\)/.test(d), 'the check includes the gate');
+  assert.ok(/st\.cat = app\.catalog; st\.sig = app\.gateSig\(\);/.test(d));
+  var open = d.slice(d.indexOf('function open(params)'), d.indexOf('function open(params)') + 300);
+  assert.ok(/frState\.res = null; frState\.cat = null; frState\.sig = null;/.test(open), 'a new visit recomputes; the parts are kept');
+  assert.ok(!/frState\.parts = null/.test(open));
+  var app = fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8');
+  assert.ok(/app\.gateSig = function \(\) \{ return JSON\.stringify\(app\.hidden\(\)\); \};/.test(app));
+});

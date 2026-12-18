@@ -327,7 +327,7 @@
       if (ITV.people && ITV.people.of(item).length) list.push({ label: t('detail.people'), action: choosePerson });
       // Part of <collection> (lane E1b): only when the catalog holds this film and at least one other of its collection.
       var fr = franchise();
-      if (fr) list.push({ label: t('detail.franchise', { c: fr.name || t('detail.franchiseNoName') }), action: function () { app.go('franchise', { item: item }); } });
+      if (fr) list.push({ label: t('detail.franchise', { c: fr.name || t('detail.franchiseNoName') }), action: function () { app.go('franchise', { item: item, parts: frState.item === item ? frState.parts : null }); } });
       buttons.set(list, keep);
       buttons.setFocused(zone === 'buttons');
       renderTicket(); // watched / progress changes move the remaining count with the buttons
@@ -364,13 +364,13 @@
     // page (the viewer's key, one cached request, saved answers only in a private session); without them
     // the films enrichment already tied to the collection still count. The catalog is scanned once per
     // title, catalog and answer, never on the way in: the button is added when the result is known.
-    var frState = { item: null, cid: 0, asked: false, parts: null, cat: null, res: null, timer: null };
+    var frState = { item: null, cid: 0, asked: false, parts: null, cat: null, sig: null, res: null, timer: null };
     function franchise() {
       var c = item.tmdbCollection;
       if (!ITV.franchise || item.kind !== 'movie' || item.unavailable || !c || !c.id) return null;
       if (frState.item !== item || frState.cid !== c.id) {
         clearTimeout(frState.timer);
-        frState = { item: item, cid: c.id, asked: false, parts: null, cat: null, res: null, timer: null };
+        frState = { item: item, cid: c.id, asked: false, parts: null, cat: null, sig: null, res: null, timer: null };
       }
       var st = frState, it = item;
       var redraw = function () {
@@ -379,7 +379,7 @@
           st.timer = null;
           if (st !== frState || it !== item || /hidden/.test(el.className)) return;
           var had = ITV.franchise.worthShowing(st.res);
-          st.res = app.franchiseOf(it, st.parts); st.cat = app.catalog;
+          st.res = app.franchiseOf(it, st.parts); st.cat = app.catalog; st.sig = app.gateSig();
           if (ITV.franchise.worthShowing(st.res) !== had) renderButtons(true);
         }, 0);
       };
@@ -390,7 +390,7 @@
           st.parts = !err && data ? data.parts : null;
           redraw();
         });
-      } else if (st.cat !== app.catalog && !st.timer) redraw();
+      } else if (!st.timer && ITV.franchise.stale(st, app.catalog, app.gateSig())) redraw(); // another catalog, or Hide adult / hidden categories changed
       return ITV.franchise.worthShowing(st.res) ? st.res : null;
     }
 
@@ -529,6 +529,8 @@
 
     function open(params) {
       item = params.item;
+      // A new visit recomputes the "Part of ..." answer (the gate may have changed since); TMDB's parts are kept.
+      frState.res = null; frState.cat = null; frState.sig = null;
       el.className = el.className.replace(/ ?is-\w+/g, '') + ' is-' + item.kind;
       seasonEl.style.display = epEl.style.display = item.kind === 'series' ? '' : 'none';
       synEl.className = 'detail-synopsis hidden';

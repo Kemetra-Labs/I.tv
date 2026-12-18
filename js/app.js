@@ -533,9 +533,13 @@
     var ok = app.recOk();
     return ITV.people.titlesFor(app.catalog.kinds.movie.concat(app.catalog.kinds.series), person, {
       ok: function (it) { return ok(it) && !ADULT_GROUP.test(it.group || ''); },
-      titleKey: function (it) { return ITV.catalog.titleKey(it).title; }
+      titleKey: function (it) { return ITV.catalog.titleKey(it).title; },
+      pick: function (g) { return app.lib.versionFor(g); } // the version the viewer chose stands for its group
     });
   };
+  // The viewer's gate as a string (hidden categories, Hide adult, a Kids profile): a cached answer made
+  // under another gate is recomputed (the detail page's "Part of ..." button).
+  app.gateSig = function () { return JSON.stringify(app.hidden()); };
 
   /*
    * Collections / franchises (lane E1b, js/core/franchise.js). collectionParts asks TMDB for the films of
@@ -553,9 +557,13 @@
     var ok = app.recOk();
     return ITV.franchise.of(app.catalog.kinds.movie, item, parts, {
       ok: function (it) { return ok(it) && !ADULT_GROUP.test(it.group || ''); },
-      titleKey: function (it) { return ITV.catalog.titleKey(it).title; }
+      titleKey: function (it) { return ITV.catalog.titleKey(it).title; },
+      pick: function (g) { return app.lib.versionFor(g); } // the version the viewer chose stands for its group
     });
   };
+  // The viewer's gate as a string (hidden categories, Hide adult, a Kids profile): a cached answer made
+  // under another gate is recomputed (the detail page's "Part of ..." button).
+  app.gateSig = function () { return JSON.stringify(app.hidden()); };
 
   /*
    * The honest Top 10 (js/core/top10.js): Home asks, this answers from a cache and, when the

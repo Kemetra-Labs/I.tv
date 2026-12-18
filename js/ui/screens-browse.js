@@ -720,26 +720,19 @@
   // collection, in release order (js/core/franchise.js), one card per version group, through the same
   // gate as the Cast & crew page. Parts TMDB lists that the catalog does not hold are only counted.
   ITV.screens.franchise = function (app) {
+    var empty = 'franchise.none';
     return rowsScreen(app, 'scr-franchise', function (a, params) {
       var item = params.item, rows = [];
-      if (!item || !item.tmdbCollection || !item.tmdbCollection.id) return rows;
-      var parts = params._parts;
-      if (!parts) {
-        params._parts = parts = { state: 'wait' };
-        a.collectionParts(item.tmdbCollection, function (err, data) {
-          params._parts = { state: 'done', list: !err && data ? data.parts : null };
-          app.refreshScreens();
-        });
-        parts = params._parts; // a synchronous answer (no key) is already stored
-      }
-      var r = a.franchiseOf(item, parts.list || null), n = r.items.length;
-      var name = r.name || item.tmdbCollection.name || t('detail.franchiseNoName');
-      var note = parts.state === 'wait' ? t('franchise.loading') : r.extra > 0 ? t('franchise.extra', { c: r.extra }) : '';
-      if (!ITV.franchise.worthShowing(r)) return rows;
+      // The parts the film page already had are reused; otherwise one (coalesced) request (js/core/franchise.js page()).
+      var pg = ITV.franchise.page(a, params), r = pg.res;
+      empty = pg.empty; // while the parts are pending: the loading note, never "none"
+      if (!pg.show) return rows;
+      var n = r.items.length, name = r.name || item.tmdbCollection.name || t('detail.franchiseNoName');
+      var note = pg.wait ? t('franchise.loading') : r.extra > 0 ? t('franchise.extra', { c: r.extra }) : '';
       rows.push({ id: 'franchise', title: t('row.franchise', { c: name }), type: 'poster', items: unblocked(a, r.items),
         heroNote: function (it) { var i = r.items.indexOf(it); return i < 0 ? null : t('franchise.order', { i: i + 1, n: n }) + (note ? '  \u00B7  ' + note : ''); } });
       return rows;
-    }, { help: 'franchise', empty: function () { return t('franchise.none'); } });
+    }, { help: 'franchise', empty: function () { return t(empty); } });
   };
 
   /* ---------------- Cast and crew (lane E1) ---------------- */
