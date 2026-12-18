@@ -64,7 +64,7 @@ as do Magic Remote pointer behaviour and screen-reader output.
 
 | job | command | time budget (this sandbox, 4 cores) | artifacts | fails on |
 |---|---|---|---|---|
-| visual + focus | `npm run visual -- [--out=dir] [--only=regex]` | about 8 min for 80 screens and 10 x 31 focus steps; `--only='^en-1080'` about 1 min | `<out>/report.md`, `report.json`, `actual/*.png` (full size), `diff/*.png` (changed pixels red) | a screen over the diff tolerance, a missing baseline, a focus step, a raw string key, a page error |
+| visual + focus | `npm run visual -- [--out=dir] [--only=regex]` | about 8 min for 80 screens and 8 x 31 focus steps (the 720p variants are screenshots only); `--only='^en-1080'` about 1 min | `<out>/report.md`, `report.json`, `actual/*.png` (full size), `diff/*.png` (changed pixels red) | a screen over the diff tolerance, a missing baseline, a focus step, a raw string key, a page error |
 | soak simulation | `npm run soak -- [--minutes=10] [--sample=20] [--lang=en\|ar]` | the minutes asked + about 20 s | `<out>/soak-report.md`, `soak-report.json` (every sample) | a page error, or a metric still growing after the warm-up |
 | both, on GitHub | Actions > `quality-lab` > Run workflow (manual only) | soak minutes + about 10 min | the `quality-lab` artifact | soak as above; the visual step is informational there (see below) |
 
