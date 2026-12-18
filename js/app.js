@@ -1220,6 +1220,7 @@
     if (!opts.quiet) app.busy(true, t('setup.loading'));
     var loadStart = Date.now();
     var hadCatalog = app.catalog.count() > 0; // a refresh keeps the old catalog until the new one is whole
+    var prevCat = hadCatalog ? app.catalog : null; // the lists held before this refresh, for catalog changes (lane G1b)
     var carried = carriedSeries();
     var published = false; // a stage of this load is on screen
     function stageToast(kind) {
@@ -1280,6 +1281,7 @@
           if (!opts.cacheOnly) app.sources.forEach(function (s) { hz('sourceResult', s, res.status[s.id]); });
           subTrack(res, !!opts.cacheOnly);
           if (!opts.cacheOnly) reconcileIdentity(res);
+          if (!opts.cacheOnly) catalogChanges(prevCat, app.catalog, res); // without a previous catalog: the starting point
           loadGuide(res.epgUrls, !!opts.cacheOnly, !!opts.forceGuide && !opts.cacheOnly);
           if (!opts.quiet && !opts.cacheOnly) app.toast(I18N.plural('toast.loaded', app.catalog.count()));
           app.subRemind();
@@ -1302,18 +1304,84 @@
       app.sources.forEach(function (s) { present[s.id] = 1; });
       var r = app.lib.reconcileIdentity(app.catalog, {
         present: function (sid) { return !!present[sid]; },
-        fresh: function (sid, kind) {
-          var st = res.status[sid];
-          if (!st || !st.ok || st.fromCache) return false;
-          var bad = [].concat(st.unsupported || [], st.failed || [], st.degraded || [], st.carried || []);
-          return bad.indexOf(kind) < 0;
-        },
+        fresh: wholeKind(res),
         allowed: function (it) { return !app.isBlocked(it, h) && !(app.isKids() && it.adult); }
       });
       // A moved own channel number applies to the catalog now, not at the next refresh.
       if (r && r.changed && r.changed.indexOf('chnum') >= 0) app.catalog.renumber(app.lib.data.chnum);
     } catch (e) { /* identity repair never breaks a refresh */ }
   }
+
+  // Did this refresh answer the kind of this source whole (not failed, partial, unsupported, carried, nor the saved copy)?
+  function wholeKind(res) {
+    return function (sid, kind) {
+      var st = res.status[sid];
+      if (!st || !st.ok || st.fromCache) return false;
+      var bad = [].concat(st.unsupported || [], st.failed || [], st.degraded || [], st.carried || []);
+      return bad.indexOf(kind) < 0;
+    };
+  }
+  // Does the source not offer this kind at all (an Xtream provider without series)? Then there is nothing to compare
+  // and nothing went wrong: the catalog changes say nothing about it.
+  function naKind(res) {
+    return function (sid, kind) {
+      var st = res.status[sid];
+      if (!st || !st.ok || st.fromCache) return false;
+      var bad = [].concat(st.failed || [], st.degraded || [], st.carried || []);
+      return (st.unsupported || []).indexOf(kind) >= 0 && bad.indexOf(kind) < 0;
+    };
+  }
+
+  // Catalog changes (lane G1b; js/core/catchanges.js): the lists held before this network refresh against the new ones,
+  // for the sources and kinds answered whole. A small device-wide state in the cache (catalog facts, no viewing data);
+  // each profile's gates apply where it is shown (Health Center, Home). Never breaks a refresh, never deletes a title.
+  var chgState = null;
+  app.catChanges = function () { return chgState; };
+  function loadChanges(then) {
+    if (chgState) return then && then();
+    app.cache.get('catchg', function (e, v) { if (!chgState) chgState = ITV.catchanges.clean(v); if (then) then(); });
+  }
+  app.loadCatChanges = loadChanges;
+  function catalogChanges(prevCat, curCat, res) {
+    // After the refresh has published (its done callback and screens first): the compare never delays them.
+    setTimeout(function () { loadChanges(function () {
+      try {
+        var r = ITV.catchanges.run(chgState, prevCat, curCat, { now: Date.now(), whole: wholeKind(res), na: naKind(res),
+          sources: app.sources.map(function (s) { return { id: s.id, fp: ITV.sources.fingerprint(s) }; }) });
+        if (r.changed) app.cache.set('catchg', chgState); // a refused write keeps the state in memory; the next refresh saves it
+        // The screens drew before the compare ran (Home's first-seen row, the Health Center): show what it found.
+        if (r.shown) changeScreens();
+      } catch (e) { /* catalog changes never break a refresh */ }
+    }); }, 0);
+  }
+  // The only screens that show catalog changes: Home (first-seen row) and the Health Center.
+  function changeScreens() {
+    ['home', 'health'].forEach(function (n) { var s = app.screens[n]; if (s && s.dataChanged) s.dataChanged(); });
+  }
+  // Does every kind carry provider dates (Catalog.recentlyAdded needs 3)? Then Home never shows first seen.
+  function providerDated() {
+    return ['movie', 'series'].every(function (kind) {
+      var list = app.catalog.kinds[kind] || [], n = 0;
+      for (var i = 0; i < list.length && n < 3; i++) if (list[i].added > 0) n++;
+      return n >= 3;
+    });
+  }
+  // Shown gates for one profile: what it may see now (the same gate as Home), and a title that left the catalog by its
+  // saved category and adult flag (catchanges.goneAllowed; never in a Kids profile).
+  app.catChangesSummary = function () {
+    if (!chgState) return null;
+    var h = app.hidden(), hs = ITV.catchanges.hiddenHashes(h), kids = app.isKids(), hideAdult = kids || !!app.lib.pref('hideAdult'), d = app.lib.data;
+    return ITV.catchanges.summary(chgState, { now: Date.now(), named: 5,
+      get: function (id) { return app.catalog.get(id) || null; },
+      allowed: function (it) { return !app.isBlocked(it, h) && !(kids && it.adult); },
+      allowedGone: function (g) { return ITV.catchanges.goneAllowed(g, h, kids, hideAdult, hs); },
+      saved: function (id) { return [d.favorites, d.watchlist, d.progress, d.watched].some(function (m) { return Object.prototype.hasOwnProperty.call(m, id) && !!m[id]; }); } });
+  };
+  // Films / series first seen on this TV (newest first) that this profile may see; [] before any comparison.
+  app.firstSeen = function (kind) {
+    if (!chgState) return [];
+    return ITV.catchanges.firstSeen(chgState, kind, Date.now()).map(function (id) { return app.catalog.get(id); }).filter(Boolean);
+  };
 
   // After adding a source: Home, unless the viewer already moved on (a first load opens early).
   app.goHomeFromSetup = function () { var tp = app.top(); if (!tp || tp.name === 'welcome' || tp.name === 'source') app.go('home'); };
@@ -2022,6 +2090,7 @@
     else introReady(); // "Who's watching?" is ready at once
     app.refresh({ cacheOnly: true, quiet: true }, function (res) {
       app.booting = false;
+      loadChanges(function () { if (chgState.ch.length && !providerDated()) changeScreens(); }); // Home's "first seen on this TV" (lane G1b)
       var anyCache = false;
       for (var k in res.status) if (res.status.hasOwnProperty(k) && res.status[k].count) anyCache = true;
       if (anyCache && !picking) hz('timing', 'bootToContent', Date.now() - bootAt);

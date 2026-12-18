@@ -149,6 +149,22 @@
       return r;
     }
 
+    // Lane G1b: catalog changes at the last whole refresh (js/core/catchanges.js), gated for this profile by the app.
+    function changeRows(out) {
+      var c = app.catChangesSummary ? app.catChangesSummary() : null;
+      if (!c) { if (app.loadCatChanges) app.loadCatChanges(function () { if (app.catChanges()) redraw(); }); return; }
+      out.push({ label: t('chg.title'), value: c.at ? ago(c.at) : t('chg.notYet'), note: t(c.at ? 'chg.note' : 'chg.notYetNote'), info: true });
+      [['n', 'chg.firstSeen'], ['b', 'chg.back'], ['u', 'chg.updated'], ['v', 'chg.version'], ['g', 'chg.gone']].forEach(function (x) {
+        var n = c.counts[x[0]];
+        if (n) out.push({ label: t(x[1]), value: ltr(I18N.formatCount(n) + ((x[0] === 'g' ? c.goneCapped : c.capped) ? '+' : '')), note: x[0] === 'g' ? t('chg.goneNote') : null, info: true });
+      });
+      c.savedBack.forEach(function (it) { out.push({ label: t('chg.savedBack', { t: it.title }), info: true }); });
+      c.savedGone.forEach(function (g) { out.push({ label: t('chg.savedGone', { t: g.t }), note: t('chg.goneNote'), info: true }); });
+      c.skipped.forEach(function (k) {
+        var src = sourceById(k.sid);
+        if (src) out.push({ label: t(k.w === 'suspect' ? 'chg.suspect' : k.w === 'arrivals' ? 'chg.arrivals' : 'chg.partial', { s: src.name, k: t('chg.kind.' + k.kind) }), info: true });
+      });
+    }
     function build(sec) {
       var h = H(), out = [];
       if (!h) return [{ label: t('health.unavailable'), info: true }];
@@ -167,6 +183,7 @@
             action: srcProbs[src.id] ? problemRow(srcProbs[src.id]).action : null });
           if (srcProbs[src.id]) out.push(problemRow(srcProbs[src.id]));
         });
+        if (app.sources.length) changeRows(out);
       } else if (sec === 'guide') {
         var g = s.guide, urls = (app.epgUrls || []).length;
         if (!urls) out.push({ label: t('health.guideNoLink'), info: true });

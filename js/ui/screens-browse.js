@@ -670,8 +670,8 @@
           } });
       }
     }
-    rows.push({ id: 'newMovies', title: t('row.recentMovies'), type: 'poster', items: shown(app, C.recentlyAdded('movie', 30)) });
-    rows.push({ id: 'newSeries', title: t('row.recentSeries'), type: 'poster', items: shown(app, C.recentlyAdded('series', 30)) });
+    rows.push(newRow(app, 'newMovies', 'movie', 'row.recentMovies', 'row.firstSeenMovies'));
+    rows.push(newRow(app, 'newSeries', 'series', 'row.recentSeries', 'row.firstSeenSeries'));
     rows.push({ id: 'watchlist', title: t('row.watchlist'), type: 'poster', exact: true, items: unblocked(app, byIds(app, L.watchlistIds())) });
     if (!L.isHomeRowHidden('collections')) rows = rows.concat(collectionRows(app));
     if (genres) rows.push(genres);
@@ -687,6 +687,20 @@
     // fixed per Home visit (see homeDaypart), so nothing moves while the viewer browses.
     return ITV.homeorder.apply(rows, { order: L.pref('homeOrder'), daypart: L.pref('homeContext') ? homeDaypart() : '' });
   }
+  // Recently added (provider dates). Only a catalog whose provider sends no dates at all (M3U) lists instead what this
+  // TV first saw at a whole refresh (lane G1b, js/core/catchanges.js), under that name, never as "new" or "recently
+  // added". The choice reads the catalog, not this profile's view of it: a Kids or Hide adult profile that sees none
+  // of the dated titles keeps Xtream's row as it was.
+  function newRow(app, id, kind, titleKey, seenKey) {
+    var dated = app.catalog.recentlyAdded(kind, 30), items = shown(app, dated);
+    if (!dated.length && app.firstSeen) {
+      var seen = unblocked(app, app.firstSeen(kind));
+      if (app.isKids()) seen = seen.filter(function (it) { return !it.adult; });
+      seen = app.collapse(seen).slice(0, 30);
+      if (seen.length) return { id: id, title: t(seenKey), type: 'poster', items: seen, firstSeen: true };
+    }
+    return { id: id, title: t(titleKey), type: 'poster', items: items };
+  }
   var homeDay = null;
   function homeDaypart() { if (homeDay === null) homeDay = ITV.homeorder.daypart(new Date().getHours()); return homeDay; }
   // The spotlight: a few titles from the rows Home shows (hidden rows give none), artwork first.
@@ -696,12 +710,12 @@
     var byId = {};
     rows.forEach(function (r) { byId[r.id] = r; });
     var srcs = [];
-    FEATURE_ROWS.forEach(function (f) { var r = byId[f[0]]; if (r && r.items && r.items.length) srcs.push({ items: r.items.slice(0, 12), why: f[1], row: r }); });
+    FEATURE_ROWS.forEach(function (f) { var r = byId[f[0]]; if (r && r.items && r.items.length) srcs.push({ items: r.items.slice(0, 12), why: r.firstSeen ? 'seen' : f[1], row: r }); });
     return ITV.featured.pick(srcs, { max: 5, ok: app.recOk() }).map(function (x) {
       var row = null;
       for (var i = 0; i < srcs.length; i++) if (srcs[i].why === x.why && srcs[i].items.indexOf(x.item) >= 0) { row = srcs[i].row; break; }
       x.note = row && row.heroNote ? row.heroNote(x.item) : null;
-      if (!x.note) x.note = x.why === 'continue' ? t('row.continue') : x.why === 'upNext' ? t('row.upNext') : x.why === 'new' ? t('feat.new') : t('feat.label');
+      if (!x.note) x.note = x.why === 'continue' ? t('row.continue') : x.why === 'upNext' ? t('row.upNext') : x.why === 'new' ? t('feat.new') : x.why === 'seen' ? t('chg.firstSeen') : t('feat.label');
       return x;
     });
   }
