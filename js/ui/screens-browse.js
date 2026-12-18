@@ -169,6 +169,7 @@
     var app = this.app;
     if (this.box) { this.el.removeChild(this.box); this.box = null; }
     if (this.logo) { D.release(this.logo); this.el.removeChild(this.logo); this.logo = null; }
+    this.currentItem = item || null; // what Ambient (js/core/ambient.js) would show
     if (this.focusMeta) this.meta.focus(item); // Home only (opts.focusMeta)
     if (!item) { this.setBg(''); return; }
     // An episode reads its series' story, backdrop and people where it has none of its own
@@ -285,17 +286,68 @@
     };
   }
 
-  // The adaptive atmosphere's guards (Home only): the halo's, plus the artwork background itself.
-  function atmStateFor(app, el) {
+  // The adaptive atmosphere's guards: the halo's, plus the surface's artwork itself.
+  // Home reads its ambient-on class; the detail and Movies/Series surfaces pass
+  // their own artwork-background preference check as surfaceOn.
+  function atmStateFor(app, el, surfaceOn) {
     var guards = haloState(app, el);
     return function () {
       var g = guards();
-      g.ambient = /\bambient-on\b/.test(el.className);
+      g.ambient = surfaceOn ? !!surfaceOn() : /\bambient-on\b/.test(el.className);
       return g;
+    };
+  }
+  // The same tint for a surface that is not the Home hero (detail page, Movies /
+  // Series browse): the decision (js/core/atmosphere.js) lands as the surface's
+  // background colour under its dimmed artwork, with .atm-bright dimming a bright
+  // picture further (css). commit(url, img, stillShown) mirrors Hero.atmosphere:
+  // fallback tint at once, one deferred canvas read of the already-decoded picture
+  // after the crossfade, dropped if the surface moved on. sync() re-applies or
+  // clears when a guard changes; stop() drops a pending read on leave.
+  function surfaceAtmosphere(el, stateFn) {
+    var A = ITV.atmosphere, cur = null, timer = null;
+    function apply(d) {
+      var bg = d ? d.tint : '';
+      if (el.style.backgroundColor !== bg) el.style.backgroundColor = bg;
+      var was = el.className, c = was.replace(/ ?\batm-bright\b/g, '');
+      if (d && d.bright) c += ' atm-bright';
+      if (c !== was) el.className = c;
+    }
+    function set(d, url) {
+      if (d || cur || el.style.backgroundColor) apply(d);
+      cur = d ? { url: url, d: d } : null;
+      return d;
+    }
+    return {
+      commit: function (url, img, stillShown) {
+        clearTimeout(timer); timer = null;
+        var st = stateFn();
+        if (!st || !url || !A.enabled(st)) return set(null, '');
+        var unread = !img || atmTainted[A.originOf(url)];
+        if (unread || !cur) set(A.decide(st, null, url), url);
+        if (unread) return cur.d;
+        timer = setTimeout(function () {
+          timer = null;
+          if (stillShown && !stillShown()) return;
+          var s2 = stateFn();
+          if (!A.enabled(s2)) return; // a guard closed meanwhile: sync() owns the surface
+          set(A.decide(s2, atmRead(img, url), url), url);
+        }, ITV.homeart.FADE_MS + 80);
+        return cur.d;
+      },
+      sync: function (url) {
+        var st = stateFn();
+        if (!st || !url || !A.enabled(st)) { if (cur || el.style.backgroundColor) apply(null); return; }
+        if (!cur || cur.url !== url) set(A.decide(st, null, url), url);
+        else apply(cur.d);
+      },
+      stop: function () { clearTimeout(timer); timer = null; }
     };
   }
   // The real Hero and guards, for the stub-DOM test (test/atmosphere-hero.test.js).
   ITV.homeHero = { Hero: Hero, atmStateFor: atmStateFor };
+  ITV.surfaceAtmosphere = surfaceAtmosphere;
+  ITV.atmStateFor = atmStateFor;
 
   // Standard key actions on a focused card.
   function cardKey(app, k, item) {
@@ -523,7 +575,19 @@
       // The live channel background wins over the artwork (Home wrapper, below).
       setArtSuspended: function (on) { hero.setSuspended(on); if (on) rows.haloOff(); else rows.syncHalo(); },
       // The rows on screen, by id (read by the browser checks; never contains URLs).
-      rowIds: function () { return rows.rows.map(function (r) { return r.id; }); }
+      rowIds: function () { return rows.rows.map(function (r) { return r.id; }); },
+      // Ambient idle (js/core/ambient.js): the hero's title, its artwork, and the
+      // one real sub-line (the programme on now, or the episode's own label).
+      ambientInfo: function () {
+        var it = hero.currentItem;
+        if (!it || it.kind === 'genre') return null;
+        var sub = '';
+        if (it.kind === 'live' && app.guide) {
+          var nn = app.guide.nowNext(it);
+          if (nn && nn.now) sub = t('live.now') + ': ' + nn.now.title;
+        } else if (it.kind === 'episode') sub = app.subtitleFor(it);
+        return { art: ITV.homeart.artFor(it), title: D.title(it), sub: sub };
+      }
     };
     return s;
   }
@@ -1191,6 +1255,17 @@
   function browseScreen(app, kind) {
     var CAT = ITV.catalog;
     var el = D.h('div', 'scr scr-browse');
+    // Artwork background (Movies / Series): the focused title's backdrop behind the
+    // whole screen, dimmed under a shade, tinted by the adaptive atmosphere --
+    // the Home treatment, on the grid screens. Modern tier and the artwork
+    // background setting gate it (atmStateFor); the compatibility tier loads and
+    // shows nothing here, exactly as before.
+    var bgEl = D.h('div', 'browse-bg');
+    var bgFront = D.h('div', 'browse-bg-layer browse-bg-on'), bgBack = D.h('div', 'browse-bg-layer');
+    bgBack.style.opacity = '0';
+    bgEl.appendChild(bgFront); bgEl.appendChild(bgBack);
+    el.appendChild(bgEl);
+    el.appendChild(D.h('div', 'browse-shade'));
     var head = D.h('div', 'browse-head');
     var title = D.h('div', 'browse-title', t(kind === 'movie' ? 'nav.movies' : 'nav.series'));
     var sub = D.h('div', 'browse-sub');
@@ -1230,9 +1305,55 @@
     });
     var grid = new UI.Grid(gridWrap, {
       cols: 5, cellW: 254, cellH: 468, lib: app.lib, haloState: haloState(app, el),
+      // The artwork background follows the title stopped on, never passers-by on
+      // the fast belt (the scheduler's settle delay is the second guard).
+      onFocus: function (it, meta) { if (!(meta && meta.belt)) showArt(it); },
+      onSettle: function (it) { showArt(it); },
       // Filtered by resolution or language, each card is the version that matched: it opens as shown.
       onSelect: function (it) { app.openItem(it, filt.res || filt.lang ? { exact: true } : null); }
     });
+    // The background picture joins the hero's scheduler: focus settles, the picture
+    // loads through the image queue at the focused tier with the backdrop cap, then
+    // the two layers crossfade. The atmosphere tint rides the same commit.
+    var bgState = atmStateFor(app, el, function () {
+      return ITV.homeart.enabled(app.lib && app.lib.pref('homeAmbientBg'), false);
+    });
+    var bgAtm = surfaceAtmosphere(el, bgState);
+    var bgClearTimer = null, bgSwapGen = 0, bgImg = null, bgImgUrl = '';
+    var bgArt = new ITV.homeart.Scheduler({
+      load: function (url, done) {
+        var gen = bgArt.gen;
+        return D.loadImage(url, ITV.imgqueue.FOCUSED, ITV.imgqueue.BACKDROP_MAX_PX, ITV.imgqueue.BACKDROP_MAX_EDGE,
+          function (ok, img) {
+            bgImg = ok && gen === bgArt.gen && !bgArt.suspended ? img : null;
+            bgImgUrl = bgImg ? url : '';
+            done(ok);
+            bgImg = null; bgImgUrl = '';
+          });
+      },
+      onCommit: function (url) {
+        var img = bgImgUrl === url ? bgImg : null;
+        var old = bgFront, next = bgBack;
+        clearTimeout(bgClearTimer);
+        next.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n\r]/g, '') + '")' : '';
+        next.className = 'browse-bg-layer browse-bg-on';
+        old.className = 'browse-bg-layer';
+        bgFront = next; bgBack = old;
+        var gen = ++bgSwapGen;
+        bgAtm.commit(url, img, function () { return gen === bgSwapGen && bgArt.current === url; });
+        setTimeout(function () { if (gen === bgSwapGen) { next.style.opacity = ''; old.style.opacity = '0'; } }, 30);
+        bgClearTimer = setTimeout(function () {
+          if (bgBack !== old) return;
+          old.style.backgroundImage = '';
+        }, ITV.homeart.FADE_MS + 80);
+      }
+    });
+    function showArt(it) {
+      var url = it ? ITV.homeart.artFor(it) : '';
+      // Gate closed (compat tier, setting off, High contrast, cinema): load nothing.
+      if (!ITV.atmosphere.enabled(bgState())) { bgArt.stop(); bgAtm.sync(''); return; }
+      bgArt.show(url);
+    }
     // Moving through categories with a held key only fills the grid once the list settles.
     var fillTimer = null, allCache = null;
     function scheduleFill() { clearTimeout(fillTimer); fillTimer = setTimeout(fill, 150); }
@@ -1317,6 +1438,7 @@
         if (at >= 0) grid.i = at;
         grid.setItems(items, true);
       } else grid.setItems(items);
+      showArt(grid.current());
       var parts = []; if (query) parts.push(t('search.categoryQuery', { q: query })); parts.push(ITV.i18n.plural('common.items', items.length), t('common.sort', { s: t('sort.' + sort) }));
       var fl = FILTERS.filter(function (k) { return filt[k]; }).map(function (k) { return filterValue(k, filt[k]); });
       if (fl.length) parts.push(t('filter.active', { f: fl.join(', ') }));
@@ -1490,7 +1612,13 @@
         else { fill(true); setZone(zone); }
         stale = false;
       },
-      leave: function () { grid.haloOff(); },
+      leave: function () { grid.haloOff(); bgArt.stop(); bgAtm.stop(); clearTimeout(bgClearTimer); },
+      // Ambient idle (js/core/ambient.js): the grid's title and its artwork.
+      ambientInfo: function () {
+        var it = grid.current();
+        if (!it) return null;
+        return { art: ITV.homeart.artFor(it), title: D.title(it), sub: '' };
+      },
       // A hidden screen rebuilds when it is next entered; sorting 50k titles while invisible is wasted work.
       dataChanged: function () { lensCache = null; if (!el.className.match(/hidden/)) build(true); else stale = true; },
       focus: function () { setZone(zone); },

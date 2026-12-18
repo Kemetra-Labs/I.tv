@@ -1838,26 +1838,83 @@
   }
 
   // Screensaver (OLED care): after the chosen idle time anywhere but a playing video, a dark screen
-  // with a clock that moves every minute. Any key or pointer move wakes it.
-  var saverOn = false, saverEl = null;
+  // with a clock that moves every minute. Any key or pointer move wakes it, and the waking key is
+  // not executed (onKey / remoteKey above). Ambient (js/core/ambient.js) is its richer form on
+  // browsing / detail screens: after three idle minutes, the current title's artwork crossfades
+  // in dim behind the clock, its name and the one real sub-line (next episode / programme on
+  // now). Every gate lives in the pure module; where Ambient may not run, the plain saver keeps
+  // its own chosen time exactly as before.
+  var saverOn = false, saverEl = null, ambientOn = false, saverClock = null, saverInfo = null;
+  function buildSaver() {
+    saverEl = D.h('div', 'saver');
+    var bgA = D.h('div', 'saver-bg saver-bg-on'), bgB = D.h('div', 'saver-bg');
+    bgB.style.opacity = '0';
+    saverEl.appendChild(bgA); saverEl.appendChild(bgB);
+    saverEl.appendChild(D.h('div', 'saver-shade'));
+    saverInfo = D.h('div', 'saver-info');
+    saverClock = D.h('div', 'saver-clock');
+    saverInfo.appendChild(saverClock);
+    saverInfo.appendChild(D.h('div', 'saver-title'));
+    saverInfo.appendChild(D.h('div', 'saver-sub'));
+    saverEl.appendChild(saverInfo);
+    document.body.appendChild(saverEl);
+    saverEl.addEventListener('mousemove', function () { app.lastInput = Date.now(); hideSaver(); });
+    saverEl.addEventListener('click', function (e) {
+      app.lastInput = Date.now(); hideSaver();
+      if (e && e.stopPropagation) e.stopPropagation(); // the waking click selects nothing underneath
+    });
+  }
   function showSaver() {
-    if (!saverEl) {
-      saverEl = D.h('div', 'saver');
-      saverEl.appendChild(D.h('div', 'saver-clock'));
-      document.body.appendChild(saverEl);
-      saverEl.addEventListener('mousemove', function () { app.lastInput = Date.now(); hideSaver(); });
-    }
+    if (!saverEl) buildSaver();
+    ambientOn = false;
     saverOn = true; saverEl.className = 'saver show'; moveSaver();
+  }
+  function showAmbient(info) {
+    if (!saverEl) buildSaver();
+    ambientOn = true;
+    saverOn = true; saverEl.className = 'saver show ambient';
+    saverInfo.style.left = ''; saverInfo.style.top = ''; // the plain saver's random spot must not pin Ambient
+    var title = saverInfo.childNodes[1], sub = saverInfo.childNodes[2];
+    title.textContent = info.title || '';
+    D.dirAuto(title, info.title || '');
+    sub.textContent = info.sub || '';
+    D.dirAuto(sub, info.sub || '');
+    // The artwork the screen already loaded (same URL, browser cache): crossfade
+    // it in over black. No art, no layer: the clock and title on black.
+    var front = saverEl.childNodes[0], back = saverEl.childNodes[1];
+    if (info.art) {
+      back.style.backgroundImage = 'url("' + info.art.replace(/["\\\n\r]/g, '') + '")';
+      back.className = 'saver-bg saver-bg-on';
+      front.className = 'saver-bg';
+      saverEl.insertBefore(back, front);
+      setTimeout(function () { if (ambientOn) { back.style.opacity = ''; front.style.opacity = '0'; } }, 30);
+    }
+    moveSaver();
   }
   function moveSaver() {
     if (!saverOn) return;
-    var c = saverEl.firstChild;
-    c.textContent = U.formatTime(Date.now());
-    c.style.left = (120 + Math.floor(Math.random() * 1380)) + 'px';
-    c.style.top = (100 + Math.floor(Math.random() * 760)) + 'px';
+    saverClock.textContent = U.formatTime(Date.now());
+    if (ambientOn) {
+      // Burn-in care: the whole block steps a few pixels each minute (pure offsets).
+      var sh = ITV.ambient.shift(Math.floor(Date.now() / 60000));
+      saverInfo.style.transform = 'translate(' + sh.x + 'px,' + sh.y + 'px)';
+      saverInfo.style.webkitTransform = saverInfo.style.transform;
+      return;
+    }
+    saverInfo.style.transform = ''; saverInfo.style.webkitTransform = '';
+    saverInfo.style.left = (120 + Math.floor(Math.random() * 1380)) + 'px';
+    saverInfo.style.top = (100 + Math.floor(Math.random() * 760)) + 'px';
   }
-  function hideSaver() { saverOn = false; if (saverEl) saverEl.className = 'saver'; }
+  function hideSaver() {
+    saverOn = false; ambientOn = false;
+    if (saverEl) {
+      saverEl.className = 'saver';
+      saverEl.childNodes[0].style.backgroundImage = '';
+      saverEl.childNodes[1].style.backgroundImage = '';
+    }
+  }
   app.saverShown = function () { return saverOn; };
+  app.ambientShown = function () { return ambientOn; };
 
   // "Still watching?": after hours of playback with no key pressed, ask; no answer in a minute stops.
   var stillAsked = 0;
@@ -1878,6 +1935,21 @@
       return;
     }
     if (stillAsked && now - stillAsked > 60000) { stopIdle(); return; }
+    // Ambient first (three minutes, browsing / detail only, every gate in the
+    // pure module); the plain saver below keeps its chosen time everywhere else.
+    var top = app.top();
+    if (ITV.ambient && top && top.ambientInfo && ITV.ambient.eligible({
+      pref: app.lib.pref('ambientIdle'),
+      tier: app.visualCap ? app.visualCap().tier : 'compat',
+      reducedMotion: app.reducedMotion(),
+      highContrast: /\btheme-contrast\b/.test(document.body.className || ''),
+      cinema: !!app.lib.pref('cinemaMode'),
+      playing: playing, modal: UI.modalOpen(), screen: top.name, idleMs: idle
+    })) {
+      var info = null;
+      try { info = ITV.ambient.cleanInfo(top.ambientInfo()); } catch (e) { info = null; }
+      if (info) { showAmbient(info); return; }
+    }
     var mins = app.lib.pref('saverMin');
     if (!playing && mins && idle > mins * 60000 && !UI.modalOpen()) showSaver();
   }

@@ -382,6 +382,11 @@
         } });
         // Visual calibration (appended last): measure this panel from the sofa.
         out.push({ label: t('set.calibration'), note: t('set.calibrationNote'), action: function () { app.go('calibration'); } });
+        // Ambient idle screen (appended last): the current title's artwork and
+        // clock after three idle minutes on browsing / detail screens.
+        out.push({ label: t('set.ambientIdle'), value: pref('ambientIdle') !== false ? t('common.on') : t('common.off'), note: t('set.ambientIdleNote'), action: function () {
+          setPref('ambientIdle', pref('ambientIdle') === false);
+        } });
       } else if (sec === 'language') {
         [['', t('set.langAuto')], ['en', 'English'], ['ar', 'العربية']].forEach(function (l) {
           out.push({ label: l[1], value: (pref('lang') || '') === l[0] ? '✓' : '', action: function () { setLanguage(app, l[0]); } });

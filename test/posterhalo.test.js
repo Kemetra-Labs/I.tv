@@ -266,7 +266,7 @@ test('wiring: script order, Rows + Grid sync, screen guards and cleanup', functi
   assert.strictEqual((scr.match(/haloState: haloState\(app, el\)/g) || []).length, 3,
     'rows screens, browse grid and search rows are wired');
   assert(/leave: function \(\) \{ hero\.leave\(\); rows\.haloOff\(\); \}/.test(scr), 'rows screen leave cleans up');
-  assert(/leave: function \(\) \{ grid\.haloOff\(\); \}/.test(scr), 'browse leave cleans up');
+  assert(/leave: function \(\) \{ grid\.haloOff\(\); bgArt\.stop\(\); bgAtm\.stop\(\);/.test(scr), 'browse leave cleans up (halo and artwork background)');
   assert(/leave: function \(\) \{ rows\.haloOff\(\); \}/.test(scr), 'search leave cleans up');
   assert(/if \(on\) rows\.haloOff\(\); else rows\.syncHalo\(\);/.test(scr),
     'live background wins; its end re-arms the settle');
