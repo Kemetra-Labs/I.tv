@@ -47,3 +47,12 @@ test('artUrl', function () {
   assert.strictEqual(U.artUrl('https://image.tmdb.org/t/p/original/abc.jpg', ''), 'https://image.tmdb.org/t/p/original/abc.jpg');
   assert.strictEqual(U.artUrl('https://image.tmdb.org/t/p/w185/s.jpg', 'w342'), 'https://image.tmdb.org/t/p/w185/s.jpg'); // never upscaled
 });
+
+test('redact masks key-like query names (api_key, apikey, access_token, client_secret) as well as the plain ones', function () {
+  assert.strictEqual(U.redact('http://h/x?api_key=AAA&q=1'), 'http://h/x?api_key=***&q=1');
+  assert.strictEqual(U.redact('http://h/x?a=1&apikey=BBB'), 'http://h/x?a=1&apikey=***');
+  assert.strictEqual(U.redact('?access_token=CCC&page=2'), '?access_token=***&page=2');
+  assert.strictEqual(U.redact('&client_secret=DDD'), '&client_secret=***');
+  assert.strictEqual(U.redact('http://h/x?username=u&password=p'), 'http://h/x?username=***&password=***');
+  assert.strictEqual(U.redact('http://h/x?page=2&sort=name'), 'http://h/x?page=2&sort=name', 'other parameters are untouched');
+});

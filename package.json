@@ -5,7 +5,7 @@
   "description": "I.tv, an IPTV launcher for LG webOS TVs",
   "scripts": {
     "test": "node test/run.js",
-    "serve": "python3 -m http.server 8080",
+    "serve": "python3 -m http.server 8080 --bind 127.0.0.1",
     "package": "ares-package . -o dist -e test -e dist -e node_modules -e README.md -e package.json -e companion-android -e .github",
     "install-tv": "ares-install --device tv dist/com.kemetralabs.itv_1.0.0_all.ipk",
     "launch": "ares-launch --device tv com.kemetralabs.itv",

@@ -2,3 +2,18 @@ node_modules/
 dist/
 *.ipk
 test/e2e/out/
+
+# signing material and secrets never belong in the repository (release signing is an owner step)
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pem
+*.key
+*.wgt
+*.apk
+*.aab
+.env
+.env.*
+keystore.properties
+local.properties

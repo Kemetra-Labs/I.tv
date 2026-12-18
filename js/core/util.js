@@ -34,7 +34,7 @@
   function redact(text) {
     return String(text == null ? '' : text)
       .replace(/(\/\/)[^\/\s:@]+:[^\/\s@]+@/g, '$1***:***@')
-      .replace(/([?&](?:username|password|user|pass|token|auth|key)=)[^&\s#]*/gi, '$1***')
+      .replace(/([?&][\w-]*(?:username|password|user|pass|token|auth|key|secret)[\w-]*=)[^&\s#]*/gi, '$1***')
       .replace(/(\/(?:live|movie|series|timeshift)\/)[^\/\s]+\/[^\/\s]+\//gi, '$1***/***/');
   }
 
