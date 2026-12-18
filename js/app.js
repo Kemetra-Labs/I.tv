@@ -489,7 +489,8 @@
       var filled = ITV.tmdb.fill(item, data);
       // TMDB ids and collections arrive after the recommendation index was built: add this title to it.
       if (((item.tmdb || item.tmdbId) !== tid || item.tmdbCollection !== coll) && app.catalog.get(item.id) === item) ITV.recommend.indexLate(app.catalog, item);
-      if (done) done(filled.length > 0);
+      // A collection id alone also redraws the page: it can add the "Part of ..." button (lane E1b).
+      if (done) done(filled.length > 0 || item.tmdbCollection !== coll);
     }, { cacheOnly: app.isPrivate() });
   };
 
@@ -532,9 +533,37 @@
     var ok = app.recOk();
     return ITV.people.titlesFor(app.catalog.kinds.movie.concat(app.catalog.kinds.series), person, {
       ok: function (it) { return ok(it) && !ADULT_GROUP.test(it.group || ''); },
-      titleKey: function (it) { return ITV.catalog.titleKey(it).title; }
+      titleKey: function (it) { return ITV.catalog.titleKey(it).title; },
+      pick: function (g) { return app.lib.versionFor(g); } // the version the viewer chose stands for its group
     });
   };
+  // The viewer's gate as a string (hidden categories, Hide adult, a Kids profile): a cached answer made
+  // under another gate is recomputed (the detail page's "Part of ..." button).
+  app.gateSig = function () { return JSON.stringify(app.hidden()); };
+
+  /*
+   * Collections / franchises (lane E1b, js/core/franchise.js). collectionParts asks TMDB for the films of
+   * the collection of a film the viewer opened (the viewer's own key; one cached request; a private
+   * session reads saved answers only, like enrich()). franchiseOf answers from the viewer's catalog only,
+   * through the same gate as the Cast & crew page (Home's rules plus the Top 10 adult-category rule).
+   */
+  app.collectionParts = function (coll, done) {
+    var cl = tmdbClient();
+    if (!cl || !coll || !coll.id) return done({ code: 'off' });
+    cl.collection(coll.id, done, { cacheOnly: app.isPrivate() });
+  };
+  app.franchiseOf = function (item, parts) {
+    if (!ITV.franchise || !app.catalog || !item) return { id: 0, name: '', items: [], extra: 0 };
+    var ok = app.recOk();
+    return ITV.franchise.of(app.catalog.kinds.movie, item, parts, {
+      ok: function (it) { return ok(it) && !ADULT_GROUP.test(it.group || ''); },
+      titleKey: function (it) { return ITV.catalog.titleKey(it).title; },
+      pick: function (g) { return app.lib.versionFor(g); } // the version the viewer chose stands for its group
+    });
+  };
+  // The viewer's gate as a string (hidden categories, Hide adult, a Kids profile): a cached answer made
+  // under another gate is recomputed (the detail page's "Part of ..." button).
+  app.gateSig = function () { return JSON.stringify(app.hidden()); };
 
   /*
    * The honest Top 10 (js/core/top10.js): Home asks, this answers from a cache and, when the

@@ -80,6 +80,7 @@
     collection: rowsEntry('help.screen.collection', 'help.back.root'),
     similar: rowsEntry('help.screen.similar', 'help.back.previous'),
     person: rowsEntry('help.screen.person', 'help.back.previous'),
+    franchise: rowsEntry('help.screen.franchise', 'help.back.previous'),
     movies: browseEntry('nav.movies'),
     series: browseEntry('nav.series'),
     search: {
