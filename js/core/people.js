@@ -34,19 +34,29 @@
   /*
    * The people a title page can open: [{name, id (TMDB person id or 0), role: 'dir' | 'cast'}], directors
    * first, TMDB entries (with ids) before the provider's text, at most NAMES_MAX, no name twice.
+   * A TMDB entry also carries what the credits answer really held (lane F5): photo, and a cast
+   * member's character or a director's / creator's job -- each only when present, never invented
+   * for a name that came from the provider's text.
    */
   function of(item) {
     var out = [], seen = {};
-    function add(name, id, role) {
+    function add(name, id, role, src) {
       var k = U.normalize(name);
       if (!k || seen[k] || out.length >= NAMES_MAX) return;
-      seen[k] = 1; out.push({ name: name, id: id || 0, role: role });
+      seen[k] = 1;
+      var r = { name: name, id: id || 0, role: role };
+      if (src) {
+        if (src.photo) r.photo = src.photo;
+        if (src.character) r.character = src.character;
+        if (src.job) r.job = src.job;
+      }
+      out.push(r);
     }
     if (!item) return out;
     var tp = item.tmdbPeople;
-    if (tp && tp.dir) tp.dir.forEach(function (p) { if (p && p.name) add(p.name, p.id, 'dir'); });
+    if (tp && tp.dir) tp.dir.forEach(function (p) { if (p && p.name) add(p.name, p.id, 'dir', p); });
     split(item.director).forEach(function (n) { add(n, 0, 'dir'); });
-    if (tp && tp.cast) tp.cast.forEach(function (p) { if (p && p.name) add(p.name, p.id, 'cast'); });
+    if (tp && tp.cast) tp.cast.forEach(function (p) { if (p && p.name) add(p.name, p.id, 'cast', p); });
     split(item.cast).forEach(function (n) { add(n, 0, 'cast'); });
     return out;
   }

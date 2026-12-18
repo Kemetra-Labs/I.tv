@@ -1637,3 +1637,76 @@ body:not(.theme-contrast) .scr-browse.atm-bright .browse-bg { opacity: .1; }
 .detail-seasons .btn.season-done { color: #5fd38d; }
 .theme-contrast .detail-journey { color: #fff; }
 .text-large .detail-journey { font-size: 28px; }
+
+/* ---------- cinematic detail (lane F5; js/core/cinedetail.js) ----------
+   The title's own TMDB logo in place of the text title (detail page and hero), one row of
+   fact badges, and a cast row of photo circles. Static by design: no entrance animation, no
+   Ken Burns (gate F3 wants device measurements first), so Reduce motion needs no special
+   case; the logo box is a fixed height and the text title stands in it until the picture
+   really arrives, so nothing shifts and a failed logo never leaves a title-less page.
+   Cinema mode dims badges and cast with the meta they replace and keeps the logo full, as
+   it keeps the title; High contrast keeps the text title (js gate) and outlines the rest. */
+.title-logo { position: relative; overflow: hidden; }
+.title-logo-img { position: absolute; left: 0; bottom: 0; max-width: 100%; max-height: 100%;
+  width: auto; height: auto; }
+[dir=rtl] .title-logo-img { left: auto; right: 0; }
+.title-logo-text { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; }
+.detail-title-logo { width: 640px; max-width: 100%; height: 124px; }
+.detail-title-logo .title-logo-text { font-size: 68px; font-weight: 800; line-height: 1.1; max-height: 145px; }
+.scr-detail.is-series .detail-title-logo { width: 600px; height: 92px; }
+.hero-title-logo { width: 760px; max-width: 100%; height: 136px; }
+.hero-title-logo .title-logo-text { font-size: 72px; font-weight: 800; line-height: 1.06; max-height: 154px; }
+.hero-decision .hero-title-logo { width: 900px; height: 156px; }
+.hero-decision .hero-title-logo .title-logo-text { font-size: 84px; line-height: 1.04; max-height: 176px; }
+/* One row of facts: quality, rating, year, length, genre, codec, language, category.
+   Only facts the item really carries (the pure builder decides); the row clips its tail. */
+.detail-badges { margin-top: 16px; height: 46px; white-space: nowrap; overflow: hidden; }
+.detail-badge { display: inline-block; vertical-align: top; max-width: 300px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; padding: 7px 16px; margin-right: 12px;
+  border: 1px solid #2c303a; border-radius: 23px; background: rgba(18,20,25,.78);
+  color: #eef1f6; font-size: 26px; font-weight: 600; line-height: 1.2; }
+[dir=rtl] .detail-badge { margin-right: 0; margin-left: 12px; }
+.detail-badge-quality { font-weight: 800; border-color: #8a93a6; }
+.theme-midnight .detail-badge { background: rgba(19,28,46,.85); border-color: #2a3a58; }
+/* The cast row: circles with the name and the real character / job under each. A film's row
+   fills the empty lower half of its page; a series' compact row stays in the head, and the
+   buttons / seasons / episodes columns step down once to make room for it (focus and keys
+   are untouched; the row itself is never focusable). */
+.detail-cast { margin-top: 14px; }
+.scr-detail.is-movie .detail-cast { position: absolute; left: 0; right: 0; top: 620px; margin-top: 0; }
+.detail-cast-title { font-size: 26px; font-weight: 800; line-height: 1.2; color: #eef1f6; margin-bottom: 14px; }
+.detail-cast-strip { white-space: nowrap; overflow: hidden; }
+.cast-cell { display: inline-block; vertical-align: top; width: 124px; margin-right: 12px; text-align: center; }
+[dir=rtl] .cast-cell { margin-right: 0; margin-left: 12px; }
+.scr-detail.is-movie .cast-cell { width: 150px; margin-right: 16px; }
+[dir=rtl] .scr-detail.is-movie .cast-cell { margin-right: 0; margin-left: 16px; }
+.cast-photo { width: 56px; height: 56px; border-radius: 50%; margin: 0 auto; }
+.scr-detail.is-movie .cast-photo { width: 88px; height: 88px; }
+.cast-photo .art-img { object-position: center 20%; }
+.cast-initial { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center;
+  -webkit-justify-content: center; justify-content: center; box-sizing: border-box;
+  background: #1d2028; border: 1px solid #2c303a; color: #eef1f6; font-size: 28px; font-weight: 700; }
+.scr-detail.is-movie .cast-initial { font-size: 40px; }
+.theme-midnight .cast-initial { background: #131c2e; border-color: #2a3a58; }
+.cast-name { margin-top: 8px; font-size: 24px; font-weight: 700; line-height: 1.15; color: #eef1f6;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cast-role { margin-top: 2px; font-size: 24px; line-height: 1.15; color: #9aa3b5;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scr-detail.is-series.has-cast .detail-buttons { top: 452px; }
+.scr-detail.is-series.has-cast .detail-seasons, .scr-detail.is-series.has-cast .detail-episodes,
+.scr-detail.is-series.has-cast .detail-synopsis { top: 556px; height: 404px; }
+/* Cinema mode quiets badges and cast with the meta and credits; the logo stays full. */
+.scr-detail .detail-badges, .scr-detail .detail-cast { -webkit-transition: opacity .25s; transition: opacity .25s; }
+.scr-detail.cinema .detail-badges, .scr-detail.cinema .detail-cast { opacity: .38; }
+.theme-contrast .scr-detail.cinema .detail-badges, .theme-contrast .scr-detail.cinema .detail-cast { opacity: .85; }
+/* Large text: the reading sizes grow inside the same fixed rows. */
+.text-large .detail-badge { font-size: 28px; }
+.text-large .detail-cast-title { font-size: 30px; }
+.text-large .cast-name { font-size: 28px; }
+.text-large .cast-role { font-size: 26px; }
+.text-large .cast-initial { font-size: 32px; }
+/* High contrast: black badges and circles with firm white outlines, white text. */
+.theme-contrast .detail-badge { background: #000; border-color: #c8ccd4; color: #fff; }
+.theme-contrast .detail-badge-quality { border-color: #fff; }
+.theme-contrast .cast-initial { background: #000; border-color: #fff; color: #fff; }
+.theme-contrast .cast-name, .theme-contrast .cast-role, .theme-contrast .detail-cast-title { color: #fff; }

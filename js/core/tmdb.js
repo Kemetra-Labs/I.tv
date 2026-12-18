@@ -26,6 +26,11 @@
  *  - Collections (lane E1b): belongs_to_collection rides the same details answer (bounded id and
  *    name). collection(id) asks for one collection's films (one request, cached, rate limited, only
  *    for a film the viewer opened) so the ones the viewer's catalog holds can be listed in order.
+ *  - Cinematic detail (lane F5): the same details request also appends images (the title's own
+ *    logo, Arabic first, then English, then language-less; include_image_language asks for exactly
+ *    those three) and the credits now keep each person's profile picture and character / job, and a
+ *    film's runtime. Still one details request, the same cache, queue and rate limit; no key, TMDB
+ *    off or a title without a logo simply keeps the text title.
  * XHR only (fetch is missing on the oldest TV engines). Node tests inject a fake XHR.
  */
 (function (root) {
@@ -71,7 +76,10 @@
 
   /*
    * lookup({kind: 'movie'|'series', title, year}, cb(err, data|null), opts)
-   * data: {id, title, poster, backdrop, plot, year, genre, rating, voteCount, cast, collection: {id, name}|null, similar: [ids]}
+   * data: {id, title, poster, backdrop, logo, plot, year, genre, rating, voteCount, runtime, cast,
+   *        director, people, collection: {id, name}|null, similar: [ids]}
+   * logo is the title's own TMDB logo at w500 ('' when TMDB has none we may show); runtime is a
+   * film's length in minutes (0 when TMDB does not say; a series' episode length is never claimed).
    * rating is 0 unless vote_count >= 5 (a thin average is not printed); voteCount rides along so
    * callers that rank by it (the honest Top 10, js/core/top10.js) can check the count themselves.
    * err.code: 'auth' | 'rate' | 'network' | 'http' | 'dropped' | 'bad' | 'skipped'
@@ -87,9 +95,11 @@
     var fresh = function (e) { return e && typeof e.ts === 'number' && self.now() - e.ts < (e.miss ? NEG_TTL : POS_TTL); };
     var get = this.cache ? function (k, f) { self.cache.get(k, f); } : function (k, f) { f(null, null); };
     get(key, function (e, entry) {
-      // An answer saved before the credits were kept has no `people`: it is asked again once (a private
-      // session, a refused key or a rate pause keeps serving the saved answer as it was).
-      var old = fresh(entry) && !entry.miss && entry.data && !entry.data.people;
+      // An answer saved before the credits were kept has no `people`, and one saved before the
+      // cinematic detail lane has no `logo` key at all (a title TMDB has no logo for saves logo: '',
+      // so it is not asked again): either is asked again once (a private session, a refused key or a
+      // rate pause keeps serving the saved answer as it was).
+      var old = fresh(entry) && !entry.miss && entry.data && (!entry.data.people || !('logo' in entry.data));
       if (fresh(entry) && !(old && !cacheOnly && self.state() === 'ok')) { self.stats.hits++; return cb(null, entry.miss ? null : entry.data); }
       if (cacheOnly) return cb(err('skipped'));
       var s = self.state();
@@ -209,9 +219,20 @@
 
   // Top cast and directors with TMDB person ids, from the credits already in the details answer.
   // Bounded (8 cast, 3 directors), names cut at 80 characters, ids must be plain positive integers.
-  function personRef(c, str) {
+  // Cinematic detail (lane F5): each person also keeps what the same answer really carries -- the
+  // profile picture (w185, only a plain TMDB path), a cast member's character and a director's /
+  // creator's job -- each only when present, so an answer without them keeps the old shape.
+  function imgPath(p, size) {
+    p = typeof p === 'string' ? p.trim() : '';
+    return /^\/[\w\-.]+$/.test(p) ? IMG + size + p : '';
+  }
+  function personRef(c, str, extra) {
     var name = c && str(c.name).slice(0, 80);
-    return name && typeof c.id === 'number' && c.id > 0 && c.id % 1 === 0 && c.id < 1e9 ? { id: c.id, name: name } : null;
+    if (!name || typeof c.id !== 'number' || c.id <= 0 || c.id % 1 !== 0 || c.id >= 1e9) return null;
+    var r = { id: c.id, name: name }, photo = imgPath(c.profile_path, 'w185');
+    if (photo) r.photo = photo;
+    if (extra) for (var k in extra) if (extra[k]) r[k] = extra[k];
+    return r;
   }
   function peopleOf(d, tv) {
     var str = function (v) { return typeof v === 'string' ? v.trim() : ''; };
@@ -220,15 +241,48 @@
     var cr = d.credits || {};
     var crew = list(cr.crew);
     for (i = 0; i < crew.length && dir.length < 3; i++) {
-      if (crew[i] && crew[i].job === 'Director' && (r = personRef(crew[i], str)) && !seen[r.id]) { seen[r.id] = 1; dir.push(r); }
+      if (crew[i] && crew[i].job === 'Director' && (r = personRef(crew[i], str, { job: 'director' })) && !seen[r.id]) { seen[r.id] = 1; dir.push(r); }
     }
     if (tv) {
       var by = list(d.created_by);
-      for (i = 0; i < by.length && dir.length < 3; i++) if ((r = personRef(by[i], str)) && !seen[r.id]) { seen[r.id] = 1; dir.push(r); }
+      for (i = 0; i < by.length && dir.length < 3; i++) if ((r = personRef(by[i], str, { job: 'creator' })) && !seen[r.id]) { seen[r.id] = 1; dir.push(r); }
     }
     var cl = list(cr.cast);
-    for (i = 0; i < cl.length && cast.length < 8; i++) if ((r = personRef(cl[i], str)) && !seen[r.id]) { seen[r.id] = 1; cast.push(r); }
+    for (i = 0; i < cl.length && cast.length < 8; i++) {
+      if ((r = personRef(cl[i], str, { character: str(cl[i] && cl[i].character).slice(0, 60) })) && !seen[r.id]) { seen[r.id] = 1; cast.push(r); }
+    }
     return { cast: cast, dir: dir };
+  }
+
+  /*
+   * The title's own logo from images.logos (lane F5): Arabic first, then English, then a logo with
+   * no language; a logo in any other language is never shown. Inside one language the best-voted
+   * wins (vote average, then vote count, then the wider file, then the path, so the choice is
+   * deterministic whatever order TMDB sent). Only a plain TMDB raster path counts: an SVG logo is
+   * skipped (the oldest TV engines cannot be trusted with it, and TMDB serves it at original size
+   * only), as is a file too small to read on a TV (it is fetched at w500 whatever its own size).
+   * '' when nothing qualifies:
+   * the text title stays, exactly as before.
+   */
+  var LOGO_LANGS = { ar: 0, en: 1, '': 2 };
+  function pickLogo(logos) {
+    var list = Object.prototype.toString.call(logos) === '[object Array]' ? logos : [], best = null, bestKey = null;
+    for (var i = 0; i < list.length; i++) {
+      var l = list[i];
+      if (!l || typeof l.file_path !== 'string') continue;
+      var lang = l['iso_639_1'] == null ? '' : String(l['iso_639_1']).toLowerCase();
+      if (!(lang in LOGO_LANGS)) continue;
+      if (!/^\/[\w\-.]+\.(png|jpe?g|webp)$/i.test(l.file_path.trim())) continue;
+      var w = +l.width || 0, h = +l.height || 0;
+      if ((w && w < 120) || (h && h < 24)) continue;
+      var key = [LOGO_LANGS[lang], -(+l.vote_average || 0), -(+l.vote_count || 0), -w, l.file_path];
+      if (!bestKey || keyLess(key, bestKey)) { best = l; bestKey = key; }
+    }
+    return best ? imgPath(best.file_path, 'w500') : '';
+  }
+  function keyLess(a, b) {
+    for (var i = 0; i < a.length; i++) { if (a[i] < b[i]) return true; if (a[i] > b[i]) return false; }
+    return false;
   }
 
   /*
@@ -334,12 +388,16 @@
 
   Client.prototype.details = function (q, match, cb) {
     var tv = q.kind === 'series';
-    var path = (tv ? 'tv/' : 'movie/') + match.id + '?append_to_response=credits,similar&language=' + encodeURIComponent(this.lang);
+    // One request, as before: credits and similar, plus images for the title's own logo (lane F5).
+    // include_image_language names exactly the logo languages pickLogo may show, so the answer does
+    // not grow with every language TMDB holds; the localized fields still follow `language`.
+    var path = (tv ? 'tv/' : 'movie/') + match.id + '?append_to_response=credits,similar,images' +
+      '&include_image_language=ar,en,null&language=' + encodeURIComponent(this.lang);
     this.request(path, function (e, d) {
       if (e) return cb(e);
       d = d || {};
       var str = function (v) { return typeof v === 'string' ? v.trim() : ''; };
-      var img = function (p, size) { p = str(p); return /^\/[\w\-.]+$/.test(p) ? IMG + size + p : ''; };
+      var img = imgPath;
       var genres = (d.genres || []).map(function (g) { return g && str(g.name); }).filter(Boolean).join(', ');
       var cast = ((d.credits && d.credits.cast) || []).slice(0, 6).map(function (c) { return c && str(c.name); }).filter(Boolean).join(', ');
       var people = peopleOf(d, tv);
@@ -353,11 +411,15 @@
         title: str(d.title || d.name || match.title || match.name),
         poster: img(d.poster_path || match.poster_path, 'w342'),
         backdrop: img(d.backdrop_path || match.backdrop_path, 'w1280'),
+        logo: pickLogo(d.images && d.images.logos),
         plot: str(d.overview || match.overview),
         year: yearOf(tv ? (d.first_air_date || match.first_air_date) : (d.release_date || match.release_date)),
         genre: genres,
         rating: d.vote_count >= 5 && d.vote_average > 0 ? Math.round(d.vote_average * 10) / 10 : 0,
         voteCount: typeof d.vote_count === 'number' && d.vote_count > 0 ? Math.floor(d.vote_count) : 0,
+        // A film's length in minutes from the same answer; a series' episode_run_time is not the
+        // series' length, so it is never claimed as one.
+        runtime: !tv && typeof d.runtime === 'number' && d.runtime > 0 && d.runtime < 10000 ? Math.round(d.runtime) : 0,
         cast: cast,
         director: people.dir.map(function (p) { return p.name; }).join(', '),
         people: people,
@@ -447,14 +509,21 @@
     // Used by "More like this" and the collection page (lane E1b, js/core/franchise.js).
     if (data.collection && !item.tmdbCollection) item.tmdbCollection = data.collection;
     if (data.similar && data.similar.length && !item.tmdbSimilar) item.tmdbSimilar = data.similar;
+    // The title's own logo (lane F5), kept apart from item.logo (the provider's poster): the detail
+    // page and the hero show it instead of the text title, and only when TMDB really has one.
+    if (data.logo && item.tmdbLogo !== data.logo) { item.tmdbLogo = data.logo; out.push('tmdbLogo'); }
+    // A film's length the provider did not send (seconds, like every other duration in the app).
+    if (data.runtime && !item.duration) { item.duration = data.runtime * 60; out.push('duration'); }
     // Cast and directors with their TMDB person ids (js/core/people.js): the way to a person's page.
-    if (data.people && !item.tmdbPeople && (data.people.cast.length || data.people.dir.length)) { item.tmdbPeople = data.people; out.push('tmdbPeople'); }
+    // A newer answer replaces an older one without pictures / characters, so the cast row can fill in.
+    if (data.people && (data.people.cast.length || data.people.dir.length) &&
+        JSON.stringify(item.tmdbPeople || null) !== JSON.stringify(data.people)) { item.tmdbPeople = data.people; out.push('tmdbPeople'); }
     if (!item.tmdb && data.id) item.tmdbId = data.id;
     return out;
   }
 
   var ATTRIBUTION = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
-  var api = { Client: Client, keyType: keyType, fill: fill, cacheKey: cacheKey, hasArabic: hasArabic, arabicLabel: arabicLabel, plotFor: plotFor,
+  var api = { Client: Client, keyType: keyType, fill: fill, cacheKey: cacheKey, pickLogo: pickLogo, hasArabic: hasArabic, arabicLabel: arabicLabel, plotFor: plotFor,
     secondaryTitle: secondaryTitle, genreFor: genreFor, applySeason: applySeason,
     ATTRIBUTION: ATTRIBUTION, MIN_GAP: MIN_GAP, QUEUE_MAX: QUEUE_MAX,
     CREDITS_MAX: CREDITS_MAX, PARTS_MAX: PARTS_MAX, POS_TTL: POS_TTL, NEG_TTL: NEG_TTL, API: API };

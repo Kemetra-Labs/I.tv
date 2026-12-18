@@ -29,7 +29,7 @@
   // "Continue watching" episode shows the series' story, backdrop and people, as a viewer expects).
   // Story and genre come in pairs (provider's, TMDB's Arabic): lent together, only when the episode
   // has neither, so an episode's own English plot is never replaced by the series' Arabic one.
-  var LEND = ['backdrop', 'rating', 'year', 'cast', 'director'];
+  var LEND = ['backdrop', 'rating', 'year', 'cast', 'director', 'tmdbLogo'];
   var PAIRS = [['plot', 'plotAr'], ['genre', 'genreAr']];
 
   function eligible(item) { return !!(item && KINDS[item.kind] && !item.unavailable); }

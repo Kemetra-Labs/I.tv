@@ -167,7 +167,7 @@
   };
   Hero.prototype.show = function (item, note) {
     var app = this.app;
-    if (this.box) { this.el.removeChild(this.box); this.box = null; }
+    if (this.box) { D.release(this.box); this.el.removeChild(this.box); this.box = null; }
     if (this.logo) { D.release(this.logo); this.el.removeChild(this.logo); this.logo = null; }
     this.currentItem = item || null; // what Ambient (js/core/ambient.js) would show
     if (this.focusMeta) this.meta.focus(item); // Home only (opts.focusMeta)
@@ -184,7 +184,15 @@
     D.dirAuto(kind, kind.textContent);
     box.appendChild(kind);
     var name = D.title(item);
-    box.appendChild(D.dirAuto(D.h('div', 'hero-title', name), name));
+    // The title's own TMDB logo instead of the text title (lane F5), when enrichment really
+    // brought one and High contrast is off; the text title stands until it loads, and stays
+    // when there is no logo, no key or TMDB is off. Channels keep their name (their logo is
+    // the channel tile on the art side, below).
+    var heroLogo = item.kind !== 'live' && ITV.cinedetail ? ITV.cinedetail.logoFor(item, {
+      highContrast: /\btheme-contrast\b/.test((document.body && document.body.className) || '')
+    }) : '';
+    if (heroLogo) box.appendChild(D.titleLogo(heroLogo, name, 'hero-title-logo', { priority: ITV.imgqueue.NEXT }));
+    else box.appendChild(D.dirAuto(D.h('div', 'hero-title', name), name));
     // TMDB's Arabic title under the provider's, once a detail visit enriched this title (the hero
     // itself never asks TMDB: no extra requests); Arabic UI only, only when it differs.
     var nameAr = ITV.tmdb ? ITV.tmdb.secondaryTitle(item, ITV.i18n.current(), name) : '';
@@ -263,8 +271,8 @@
         old.className += ' fading';
         // Next frame: the new text fades in while the old one fades out, then the old one goes.
         setTimeout(function () { box.className = box.className.replace(/ fading/g, ''); }, 30);
-        setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 420);
-      } else if (old.parentNode) old.parentNode.removeChild(old);
+        setTimeout(function () { D.release(old); if (old.parentNode) old.parentNode.removeChild(old); }, 420);
+      } else if (old.parentNode) { D.release(old); old.parentNode.removeChild(old); }
     }
     return actions;
   };
