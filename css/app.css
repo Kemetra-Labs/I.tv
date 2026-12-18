@@ -110,6 +110,10 @@ html .prof-name[dir=auto] { text-align: center; }
 .hero-meta { margin-top: 18px; font-size: 28px; color: #c6ccd8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Synopsis: three lines at most. */
 .hero-plot { margin-top: 16px; font-size: 28px; line-height: 1.42; color: #aab2c2; max-height: 120px; overflow: hidden; max-width: 980px; }
+/* Director / top cast (js/core/focusmeta.js): one line each, cut with an ellipsis. */
+.hero-credits { margin-top: 8px; font-size: 24px; color: #aab2c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 980px; }
+.hero-credits-k { color: #eef1f6; font-weight: 700; }
+.hero-decision .hero-credits { display: none; }
 /* Featured spotlight (Home, Up from the first row): a full-width picture, actions, and the rows lowered to a peek. */
 .hero-actions { margin-top: 30px; height: 92px; padding: 6px 8px 0; margin-left: -8px; white-space: nowrap; }
 /* One-decision hero (js/core/decision.js): one huge card -- bigger title, the written reason,
@@ -935,7 +939,7 @@ body.theme-midnight, .theme-midnight .scr, .theme-midnight .hints, .theme-midnig
 /* High contrast: pure black, white text, outlined surfaces, a thicker yellow focus ring. */
 body.theme-contrast { color: #fff; }
 .theme-contrast .card-sub, .theme-contrast .browse-sub, .theme-contrast .chan-now, .theme-contrast .set-note, .theme-contrast .ep-meta, .theme-contrast .li-desc,
-.theme-contrast .hints, .theme-contrast .cat-count, .theme-contrast .hero-plot, .theme-contrast .hero-meta, .theme-contrast .detail-plot, .theme-contrast .card-title,
+.theme-contrast .hints, .theme-contrast .cat-count, .theme-contrast .hero-plot, .theme-contrast .hero-credits, .theme-contrast .hero-meta, .theme-contrast .detail-plot, .theme-contrast .card-title,
 .theme-contrast .row-title, .theme-contrast .rail-item, .theme-contrast .guide-prog, .theme-contrast .guide-tick, .theme-contrast .zap-prog, .theme-contrast .chan-num,
 .theme-contrast .modal-text, .theme-contrast .empty-state, .theme-contrast .search-msg, .theme-contrast .chip-kind, .theme-contrast .lens-count, .theme-contrast .detail-credits,
 .theme-contrast .hero-title-ar, .theme-contrast .detail-title-ar { color: #fff; }
@@ -1344,7 +1348,7 @@ html .osd-pause-times[dir=auto] { text-align: center; }
 .text-large .zap-num, .text-large .guide-tick, .text-large .live-preview-msg, .text-large .pin-msg,
 .text-large .kb-wide, .text-large .syn-meta, .text-large .xfer-info, .text-large .xfer-pos,
 .text-large .chip-kind, .text-large .li-why, .text-large .osd-src, .text-large .te-unit,
-.text-large .home-live-badge, .text-large .priv-badge,
+.text-large .home-live-badge, .text-large .priv-badge, .text-large .hero-credits,
 .text-large .browse-opts, .text-large .live-opts, .text-large .chan-srcs, .text-large .chan-cu, .text-large .lens-chip, .text-large .lens-count,
 .text-large .detail-seasons .btn, .text-large .ep-panel-seasons .btn { font-size: 28px; }
 .text-large .browse-sub, .text-large .guide-meta, .text-large .form-msg, .text-large .next-count,

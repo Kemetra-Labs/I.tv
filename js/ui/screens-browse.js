@@ -33,6 +33,14 @@
       },
       onCommit: function (url) { self.swapBg(url); }
     });
+    // Focus details (js/core/focusmeta.js): TMDB is asked about the title the focus rests on
+    // (the viewer's own key; saved answers only in a private session), and the screen redraws
+    // the hero when the answer changed it (this.onLanded, set by the screen).
+    this.meta = new ITV.focusmeta.Controller({
+      enrich: function (it, done) { if (app.enrich) app.enrich(it, done); },
+      seriesOf: function (id) { return app.catalog ? app.catalog.get(id) : null; },
+      onLanded: function (it) { if (self.onLanded) self.onLanded(it); }
+    });
   }
   // Crossfade to a loaded picture ('' = brand backdrop): the hidden layer takes it and fades
   // in over the old one, which fades out and is then emptied.
@@ -59,6 +67,7 @@
   // Leaving the screen: nothing pending may load or fade while it is not shown. What is
   // shown stays, so coming back to the same title needs no reload.
   Hero.prototype.leave = function () {
+    this.meta.stop();
     this.art.stop(); clearTimeout(this.clearTimer);
     this.back.style.backgroundImage = ''; this.back.className = 'hero-bg'; this.back.style.opacity = '0';
   };
@@ -66,7 +75,11 @@
     var app = this.app;
     if (this.box) { this.el.removeChild(this.box); this.box = null; }
     if (this.logo) { D.release(this.logo); this.el.removeChild(this.logo); this.logo = null; }
+    if (this.focusMeta) this.meta.focus(item); // Home only (opts.focusMeta)
     if (!item) { this.setBg(''); return; }
+    // An episode reads its series' story, backdrop and people where it has none of its own
+    // (a copy: the catalog's episode is not changed).
+    item = ITV.focusmeta.view(item, item.kind === 'episode' && item.seriesId && app.catalog ? app.catalog.get(item.seriesId) : null);
     this.setBg(ITV.homeart.artFor(item));
     var box = this.box = D.h('div', 'hero-text');
     // The kind is a label; the provider's category keeps its own case.
@@ -107,6 +120,15 @@
     }
     var heroPlot = ITV.tmdb ? ITV.tmdb.plotFor(item, ITV.i18n.current()) : item.plot;
     if (heroPlot) box.appendChild(D.dirAuto(D.h('div', 'hero-plot', heroPlot), heroPlot));
+    // Director and top cast, one line each, labels in the UI's language and names as written.
+    var cr = ITV.focusmeta.credits(item);
+    [['hero.director', cr.director], ['hero.cast', cr.cast]].forEach(function (c) {
+      if (!c[1]) return;
+      var line = D.h('div', 'hero-credits');
+      line.appendChild(D.h('span', 'hero-credits-k', t(c[0]) + ' '));
+      line.appendChild(D.iso(c[1]));
+      box.appendChild(line);
+    });
     this.el.appendChild(box);
     // Channels have no backdrop: their logo fills the art side of the hero instead.
     if (item.kind === 'live') {
@@ -204,6 +226,12 @@
       if (redHint.lastChild) redHint.lastChild.nodeValue = row && row.coll ? t('hint.options') : t('hint.remove');
     }
     var hero = new Hero(heroEl, app);
+    hero.focusMeta = !!opts.focusMeta;
+    // TMDB answered for the focused title: redraw it in place (the spotlight keeps its chosen button).
+    hero.onLanded = function (item) {
+      if (zone === 'hero') { if (feat[fIdx] && feat[fIdx].item === item) showFeature(false); }
+      else if (rows.current() === item) showHero();
+    };
     // Home artwork background (opts.ambient, Home only): the hero picture stretched over
     // the whole screen behind the rows, dimmed (css .ambient-on). The class follows the
     // preference on every build, so turning it off in Settings restores the plain hero
@@ -809,7 +837,7 @@
     return homeDecision(app, spotlight) || spotlight;
   }
   ITV.screens.home = function (app) {
-    var s = rowsScreen(app, 'scr-home', homeRows, { help: 'home', emptyAction: function () { app.go('settings'); }, featured: homeFeatured, ambient: true,
+    var s = rowsScreen(app, 'scr-home', homeRows, { help: 'home', emptyAction: function () { app.go('settings'); }, featured: homeFeatured, ambient: true, focusMeta: true,
       empty: function () { return app.catalog.count() ? t('empty.homeHidden') : t('empty.noSource'); } });
     // Live Home background (Settings > Playback, off by default): the last channel plays behind
     // the rows through the one shared engine (js/core/homebg.js). The badge names it; clicking
