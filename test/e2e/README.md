@@ -43,6 +43,7 @@ SHOTS=/tmp/shots node test/e2e/companion.js [en|ar]            # phone companion
 node test/e2e/r6-shots.js [en|ar] [outDir]                      # round 6: browser-preview screenshots of every main screen (default /mnt/project-files/itv/screens)
 node test/e2e/r6-perf.js [entries] [cpuSlowdown]                # round 6: DOM nodes, composited layers and key -> frame latency on Home and Movies
 node test/e2e/f2-atmosphere.js [en|ar] [before|after]         # lane F2 (uses r6 fixtures + /tmp/fx/r6art/bright.png, a near-white 1280x720 PNG): Home adaptive atmosphere screenshots (bright / readable / cross-origin fallback, spotlight, Large text, High contrast) and key latency, frame gaps, DOM, heap, image requests, canvas cost; serve either checkout to compare
+node test/e2e/f3-budget.js                                     # lane F3 (uses r6 fixtures; harness only, nothing in the app changes): Home and a detail page at 1920x1080 scale 1, 1920x1080 scale 2 (UHD canvas) and 3840x2160 scale 1: key latency, held-arrow frame gaps, paint / raster / composite from a trace, DOM, heap, decoded artwork and artwork matched to device pixels, estimated layer textures; writes test/e2e/out/f3/budget.json and screenshots (checks that :8099 serves this checkout)
 ```
 
 The launch intro (js/ui/brand.js) plays once per browser session: the suites' first `goto` shows it and the
