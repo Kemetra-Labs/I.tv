@@ -89,6 +89,17 @@
   Html5Adapter.prototype.position = function () { return this.v.currentTime || 0; };
   Html5Adapter.prototype.duration = function () { var d = this.v.duration; return isFinite(d) ? d : 0; };
   Html5Adapter.prototype.paused = function () { return this.v.paused; };
+  // Seconds of video buffered ahead of the playing position (HTMLMediaElement.buffered), or -1 when the element does not say.
+  // The range that holds the position counts (a small gap at its start is tolerated: currentTime can sit just before a
+  // range's start while a seek lands); no range there means nothing is buffered ahead, 0.
+  Html5Adapter.prototype.bufferedAhead = function () {
+    try {
+      var b = this.v.buffered, t = this.v.currentTime || 0;
+      if (!b || typeof b.length !== 'number') return -1;
+      for (var i = 0; i < b.length; i++) if (b.start(i) <= t + 0.5 && b.end(i) >= t) return Math.max(0, b.end(i) - t);
+      return 0;
+    } catch (e) { return -1; }
+  };
 
   function label(t, i, kindWord) { return t.label || (t.language ? t.language.toUpperCase() : kindWord + ' ' + (i + 1)); }
 

@@ -22,7 +22,7 @@
  * classify(code, diag, ctx) -> { cat, key, args, hint, next }
  *   cat   budget | expired | offline | format | unsure | unavailable | timeout | network | init | generic
  *   key   the i18n key of the message (js/ui/i18n.js), args its placeholders; budget uses the plural form of the key
- *   hint  null, or { key, args }: an extra sentence (the Xtream live format to try)
+ *   hint  null, or { key, args }: an extra sentence (the Xtream live format to try, or that both live formats were tried)
  *   next  ordered safe next actions: 'retry' (the viewer's own Try Again: a fresh budget), 'switch-source' (the
  *         viewer's own pick: one connection at a time, a fresh budget), 'back'. Nothing runs by itself.
  */
@@ -68,7 +68,11 @@
       out = f && sure ? { cat: 'format', key: 'err.unsupportedFmt', args: { f: f }, hint: null, next: ['retry'] }
         : { cat: sure ? 'format' : 'unsure', key: 'err.unsupported', args: null, hint: null, next: ['retry'] };
       // Xtream live streams come as MPEG-TS or HLS (a per-source setting): suggest the other one.
+      // (liveFormat is the format the failed address really used, so an Auto source on webOS, which asks for HLS, suggests MPEG-TS.)
       if (ctx.live && ctx.liveFormat) out.hint = { key: 'err.tryFormat', args: { f: ctx.liveFormat === 'm3u8' ? 'MPEG-TS' : 'HLS (m3u8)' } };
+      // Real-TV fix R1: the engine already tried MPEG-TS and then its HLS twin for this play (diag.fmtFallback): say so, and do not
+      // suggest a format that was just refused.
+      if (ctx.live && diag && diag.fmtFallback === true) out.hint = { key: 'err.triedBoth', args: null };
       if (many) out.next.push('switch-source');
     } else if (code === 'unavailable') {
       out = { cat: 'unavailable', key: 'err.unavailable', args: null, hint: null, next: ['retry'] };

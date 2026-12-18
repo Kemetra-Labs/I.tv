@@ -22,6 +22,10 @@
   function ext(e, fallback) { e = S(e || '').replace(/^\./, ''); return EXT_OK.test(e) ? e.toLowerCase() : fallback; }
 
   // Stream URLs contain credentials: never log or display them, never use them as ids.
+  // Live: liveFormat 'm3u8' builds the HLS address, anything else (the viewer's 'ts', or '' = Auto) the MPEG-TS one. The
+  // catalog keeps this address; which format a play really opens on this TV (Auto means HLS on webOS) is decided when it
+  // starts, by js/core/livefmt.js, so a cached catalog needs no rebuild. Films and episodes use the provider's own
+  // container_extension (m3u8 only when the provider says so) and are never rewritten.
   function streamUrl(src, kind, id, extension) {
     var folder = kind === 'movie' ? 'movie' : kind === 'episode' ? 'series' : 'live';
     var e = kind === 'live' ? (src.liveFormat === 'm3u8' ? 'm3u8' : 'ts') : ext(extension, 'mp4');

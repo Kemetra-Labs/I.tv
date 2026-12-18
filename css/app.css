@@ -446,6 +446,10 @@ html .prof-name[dir=auto] { text-align: center; }
 .player-spinner { position: absolute; left: 920px; top: 500px; width: 80px; height: 80px; border: 7px solid rgba(255,255,255,.2); border-top-color: #ff3d6e; border-radius: 50%; display: none;
   -webkit-animation: spin 1s linear infinite; animation: spin 1s linear infinite; }
 .player-spinner.show { display: block; }
+.player-buffer { position: absolute; left: 0; width: 1920px; top: 600px; text-align: center; font-size: 30px; color: #fff; text-shadow: 0 2px 4px #000, 0 0 10px #000;
+  pointer-events: none; display: none; }
+.player-buffer.show { display: block; }
+.text-large .player-buffer { font-size: 36px; }
 .player-subs { position: absolute; left: 160px; right: 160px; bottom: 110px; text-align: center; font-size: 40px; color: #fff; text-shadow: 0 2px 4px #000, 0 0 10px #000; white-space: pre-line; }
 .player-error { position: absolute; left: 460px; top: 330px; width: 1000px; padding: 48px 56px; background: rgba(18,20,25,.97); border-radius: 24px; text-align: center; }
 .player-error-msg { font-size: 32px; line-height: 1.45; margin-bottom: 34px; }

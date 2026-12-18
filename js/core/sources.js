@@ -144,7 +144,9 @@
       s.user = String(input.user || '').trim();
       s.pass = String(input.pass || '');
       if (!s.user || !s.pass) return { ok: false, error: 'missing_credentials' };
-      s.liveFormat = input.liveFormat === 'm3u8' ? 'm3u8' : 'ts';
+      // '' = Auto (stored only when the viewer did not choose; js/core/livefmt.js): MPEG-TS everywhere except webOS, which asks
+      // for HLS. 'ts' and 'm3u8' are the viewer's own pick. Sources saved before Auto existed carry 'ts' either way.
+      s.liveFormat = input.liveFormat === 'm3u8' ? 'm3u8' : input.liveFormat === 'ts' ? 'ts' : '';
       s.name = s.name || hostOf(s.server);
     } else return { ok: false, error: 'invalid_type' };
     s.epgUrl = String(input.epgUrl || '').trim();

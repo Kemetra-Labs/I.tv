@@ -53,8 +53,11 @@
     try {
       av.open(url);
       av.setListener({
-        onbufferingstart: function () { if (id === self.loadId) self.onEvent('waiting', null, session); },
-        onbufferingcomplete: function () { if (id === self.loadId && !self.isPaused) self.onEvent('playing', null, session); },
+        onbufferingstart: function () { if (id === self.loadId) { self.bufPct = -1; self.onEvent('waiting', null, session); } },
+        // AVPlay reports its own buffering progress (0-100) between start and complete. Kept for the player's indicator; DEVICE
+        // VALIDATION REQUIRED (written from the API reference).
+        onbufferingprogress: function (percent) { if (id === self.loadId) { var n = Number(percent); self.bufPct = isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : -1; } },
+        onbufferingcomplete: function () { if (id === self.loadId) { self.bufPct = -1; if (!self.isPaused) self.onEvent('playing', null, session); } },
         oncurrentplaytime: function (ms) { if (id === self.loadId) { if (!self.seeking) self.pos = ms / 1000; self.onEvent('time', null, session); } },
         onstreamcompleted: function () { if (id === self.loadId) self.onEvent('ended', null, session); },
         onerror: function (type) {
@@ -83,6 +86,9 @@
       this.onEvent('error', { cls: 'network', detail: { avplayError: 'OPEN_' + String((e && e.name) || 'Error') } }, session);
     }
   };
+
+  // AVPlay's own buffering progress, 0-100, or -1 when it has not reported one for the buffering in progress.
+  AvplayAdapter.prototype.bufferingPercent = function () { return typeof this.bufPct === 'number' ? this.bufPct : -1; };
 
   AvplayAdapter.prototype.play = function () {
     try { this.av.play(); this.isPaused = false; this.onEvent('playing', null, this.session); } catch (e) { /* wrong state */ }
@@ -125,6 +131,7 @@
     this.loadId++;
     this.session = null; // late events after a stop belong to no load
     this.seeking = false; this.seekQueued = null; clearTimeout(this.seekGuard);
+    this.bufPct = -1;
     var st = this._state();
     try { if (st !== 'NONE' && st !== 'IDLE') this.av.stop(); } catch (e) { /* ignore */ }
     try { if (st !== 'NONE') this.av.close(); } catch (e) { /* ignore */ }

@@ -320,7 +320,7 @@
       this._event({ type: 'fail', cls: cls, fmt: d.format, kind: d.kind, src: src && src.type });
     }
     // Containers an Xtream source keeps failing on as unsupported, to suggest the other live format.
-    if (cls === 'unsupported' && d.live && src && src.type === 'xtream' && /^[\w\-]{1,24}$/.test(src.id) && (d.action === 'fail' || d.action === 'next-source')) {
+    if (cls === 'unsupported' && d.live && src && src.type === 'xtream' && /^[\w\-]{1,24}$/.test(src.id) && (d.action === 'fail' || d.action === 'next-source' || d.action === 'format-fallback')) {
       var un = p.unsupported, ids = Object.keys(un);
       if (!un[src.id] && ids.length >= LIMITS.unsupported) delete un[ids[0]];
       var row = un[src.id] || (un[src.id] = {}), f = oneOf(d.format, FORMATS, 'other');
@@ -401,6 +401,9 @@
     if (ctx.epgUnresolved > 0) out.push({ code: 'epgMap', section: 'guide', sev: 'warn', action: '', params: { n: int(ctx.epgUnresolved, 1000) } });
     var un = d.play.unsupported;
     for (var j = 0; j < srcs.length; j++) {
+      // Real-TV fix R1: this TV was refused MPEG-TS for the source, the HLS twin played, and it is remembered (a fact, no action
+      // needed; saving the source in Settings starts the learning over). `hlsOnThisTv` comes from the app's device flag.
+      if (srcs[j].type === 'xtream' && srcs[j].hlsOnThisTv === true) out.push({ code: 'liveHls', section: 'playback', sev: 'info', action: 'sources', source: srcs[j].id, params: {} });
       var row = un[srcs[j].id];
       if (!row || srcs[j].type !== 'xtream') continue;
       var cur = srcs[j].liveFormat === 'm3u8' ? 'hls' : 'ts';

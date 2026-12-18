@@ -746,3 +746,96 @@ test('screen: an ended subscription, reported by the provider, is named; no evid
   h.play(MOVIE, { up: false }); h.a.emit('error', 'network');
   assert.strictEqual(h.errText(), I.t('err.network'));
 });
+
+/* ---------- real-TV fix R1: the buffering indicator and the live format error text, through the real screen ---------- */
+function bufferShown(h) { var b = h.el('player-buffer'); return { text: b.textContent, shown: / show$/.test(b.className) }; }
+
+test('screen: buffering shows a percentage (HTML5: share of a 10 s target; AVPlay: its own number), "Buffering..." when nothing is reported, and goes when playing', function () {
+  var h = screenRig({ dur: 7200 });
+  h.play(MOVIE, { pos: 100 });
+  assert.deepStrictEqual(bufferShown(h), { text: '', shown: false }, 'hidden while playing');
+  // HTML5: seconds buffered ahead
+  h.a.ahead = 4; h.a.bufferedAhead = function () { return this.ahead; };
+  h.a.emit('waiting'); assert.strictEqual(h.E.state, 'buffering');
+  assert.deepStrictEqual(bufferShown(h), { text: I.t('player.bufferingPct', { p: 40 }), shown: true });
+  assert.strictEqual(I.t('player.bufferingPct', { p: 40 }), 'Buffering 40%');
+  assert.strictEqual(h.el('osd-status').textContent, 'Buffering 40%', 'the OSD status line agrees');
+  h.a.ahead = 7.6; h.advance(500); assert.strictEqual(bufferShown(h).text, 'Buffering 75%');
+  h.a.ahead = 30; h.advance(500); assert.strictEqual(bufferShown(h).text, 'Buffering 99%', 'never 100 while buffering');
+  h.a.ahead = 0; h.advance(500); assert.strictEqual(bufferShown(h).text, 'Buffering 0%');
+  // the picture is back: the indicator goes and stays gone
+  h.a.emit('playing'); assert.deepStrictEqual(bufferShown(h), { text: '', shown: false });
+  h.a.ahead = 5; h.advance(5000); assert.deepStrictEqual(bufferShown(h), { text: '', shown: false });
+  // nothing reported: no number is invented
+  delete h.a.bufferedAhead; h.a.emit('waiting');
+  assert.deepStrictEqual(bufferShown(h), { text: I.t('player.buffering'), shown: true }); assert.ok(!/\d/.test(bufferShown(h).text));
+  h.a.emit('playing');
+  // AVPlay: the platform's own progress, unknown until it reports one
+  h.a.bufferingPercent = function () { return this.pct; }; h.a.pct = -1;
+  h.a.emit('waiting'); assert.strictEqual(bufferShown(h).text, I.t('player.buffering'));
+  h.a.pct = 37; h.advance(500); assert.strictEqual(bufferShown(h).text, 'Buffering 37%');
+  h.a.pct = 100; h.advance(500); assert.strictEqual(bufferShown(h).text, 'Buffering 99%');
+  h.close();
+  assert.deepStrictEqual(bufferShown(h), { text: '', shown: false }, 'leaving the player clears it');
+});
+
+test('screen: the indicator is redrawn at most twice a second, only when its text changed, and only while buffering; it takes no key and no focus', function () {
+  var h = screenRig({ dur: 7200, engine: { vodStallTimeoutMs: 200000 } }); // no reconnect during this test
+  h.play(MOVIE, { pos: 100 });
+  var b = h.el('player-buffer'), writes = 0, v = b.textContent, classes = 0, cn = b.className;
+  Object.defineProperty(b, 'textContent', { get: function () { return v; }, set: function (x) { writes++; v = x; } });
+  Object.defineProperty(b, 'className', { get: function () { return cn; }, set: function (x) { classes++; cn = x; } });
+  h.a.ahead = 0; h.a.bufferedAhead = function () { return this.ahead; };
+  h.a.emit('waiting');
+  // 11 s of buffering with a buffer that does not move: one write for the text, one for the class
+  h.advance(11000);
+  assert.strictEqual(writes, 1); assert.strictEqual(classes, 1);
+  // 10 s of a buffer that fills 0.5 s each half second: a new text each tick, never more than two per second
+  writes = 0;
+  for (var i = 0; i < 20; i++) { h.a.ahead += 0.5; h.advance(500); }
+  assert.ok(writes <= 2 * 10 + 1 && writes >= 19, 'writes ' + writes);
+  // playing: no timer keeps writing
+  h.a.emit('playing'); var after = writes; h.a.ahead = 3; h.advance(10000); assert.strictEqual(writes, after, 'cleared once by the state change, nothing written afterwards'); assert.strictEqual(v, '');
+  // the indicator is not a control: it is not in the controls row, and keys behave the same while it is showing
+  h.a.emit('waiting');
+  assert.ok(!/focus/.test(b.className)); assert.strictEqual(h.key('INFO'), h.key('INFO'));
+  var buffering = [h.key('LEFT'), h.key('RIGHT')];
+  h.a.emit('playing'); h.advance(2000);
+  assert.deepStrictEqual([h.key('LEFT'), h.key('RIGHT')], buffering, 'the remote contract is the same buffering or not');
+  h.close();
+});
+
+test('screen: a film that stalls reconnects after the shorter timeout and the viewer sees the percentage meanwhile', function () {
+  var h = screenRig({ dur: 7200 });
+  h.a.stop = function () { this.stops++; this.dur = 0; this.pos = 0; };
+  h.play(MOVIE, { pos: 600 });
+  h.a.bufferedAhead = function () { return 2; };
+  h.a.emit('waiting'); assert.strictEqual(bufferShown(h).text, 'Buffering 20%');
+  h.advance(11000); assert.strictEqual(h.E.state, 'buffering'); assert.strictEqual(h.a.loads.length, 1);
+  h.advance(1100); assert.strictEqual(h.E.state, 'retrying'); assert.deepStrictEqual(bufferShown(h), { text: '', shown: false });
+  h.advance(2100); assert.strictEqual(h.a.loads.length, 2); assert.strictEqual(h.a.loads[1].start, 600, 'resumed at the position');
+  h.close();
+});
+
+test('screen: after the MPEG-TS and then the HLS twin were both refused, the error says both were tried (no format is suggested twice)', function () {
+  var x = { id: 's1', type: 'xtream', server: 'http://prov.example', user: 'u', pass: 'p', liveFormat: 'ts' };
+  var LF = require('../js/core/livefmt.js'), srcs = [x], ctx = { webos: true };
+  var h = screenRig({ source: x, dur: 0, engine: { liveAttempts: 2, urlFor: function (u) { return LF.resolve(u, srcs, ctx); }, altFormat: function (u) { return LF.alternate(u, srcs, ctx); } } });
+  var ch = { id: 's1:l:1', kind: 'live', title: 'C', url: 'http://prov.example/live/u/p/1.ts', alts: [] };
+  h.play(ch, { up: false });
+  h.a.emit('error', { cls: 'unsupported', detail: { mediaError: 4, readyState: 0 } });   // ts refused: the twin loads
+  assert.strictEqual(h.a.loads.length, 2); assert.ok(/1\.m3u8$/.test(h.a.loads[1].url));
+  h.a.emit('error', { cls: 'unsupported', detail: { mediaError: 4, readyState: 0 } });   // twin refused too
+  assert.strictEqual(h.E.state, 'error');
+  assert.strictEqual(h.errText(), I.t('err.unsupported') + ' ' + I.t('err.triedBoth'));
+  assert.ok(h.errText().indexOf('prov.example') < 0 && h.errText().indexOf('1.m3u8') < 0);
+  // a plain ts failure on Tizen: the old hint, nothing about HLS having been tried
+  var h2 = screenRig({ source: x, dur: 0, engine: { liveAttempts: 1 } });
+  h2.play(ch, { up: false }); h2.a.emit('error', { cls: 'unsupported', detail: { avplayError: 'PLAYER_ERROR_NOT_SUPPORTED_FILE' } });
+  assert.strictEqual(h2.errText(), I.t('err.unsupportedFmt', { f: 'MPEG-TS' }) + ' ' + I.t('err.tryFormat', { f: 'HLS (m3u8)' }));
+  // Auto on webOS asks for HLS, so a failure there suggests MPEG-TS (the format the failed address used, not the saved setting)
+  var auto = Object.assign({}, x, { liveFormat: '' }), h3 = screenRig({ source: auto, dur: 0, engine: { liveAttempts: 1, urlFor: function (u) { return LF.resolve(u, [auto], ctx); } } });
+  h3.play(ch, { up: false }); assert.ok(/1\.m3u8$/.test(h3.a.loads[0].url));
+  h3.a.emit('error', { cls: 'unsupported', detail: { mediaError: 3, readyState: 1 } });
+  assert.strictEqual(h3.errText(), I.t('err.unsupportedFmt', { f: 'HLS' }) + ' ' + I.t('err.tryFormat', { f: 'MPEG-TS' }));
+});

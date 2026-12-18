@@ -50,6 +50,10 @@
     }
     osd.appendChild(osdTop); osd.appendChild(osdBottom);
     var spinner = D.h('div', 'player-spinner');
+    // Buffering indicator under the spinner (real-TV fix R1): "Buffering 40%" where the percentage is a platform report (AVPlay) or
+    // the share of a 10 s target of video buffered ahead (HTML5), "Buffering…" when nothing is reported. Display only: it takes
+    // no focus and no key, and is redrawn twice a second at most, only while buffering and only when its text changed.
+    var bufEl = D.h('div', 'player-buffer');
     var subs = D.h('div', 'player-subs'), subsText = D.h('span', 'player-subs-text');
     subs.appendChild(subsText);
     // Subtitle look (Settings > Playback) for the line the app draws itself (AVPlay subtitle text).
@@ -65,7 +69,7 @@
     var skipEl = D.h('div', 'osd-skip');
     var pauseEl = D.h('div', 'osd-pause'), pauseIcon = D.h('div', 'osd-pause-icon', '\u275A\u275A'), pauseText = D.h('div', 'osd-pause-text'), pauseTimes = D.h('div', 'osd-pause-times');
     pauseEl.appendChild(pauseIcon); pauseEl.appendChild(pauseText); pauseEl.appendChild(pauseTimes);
-    el.appendChild(spinner); el.appendChild(subs); el.appendChild(osd); el.appendChild(pauseEl); el.appendChild(skipEl); el.appendChild(errBox); el.appendChild(nextBox);
+    el.appendChild(spinner); el.appendChild(bufEl); el.appendChild(subs); el.appendChild(osd); el.appendChild(pauseEl); el.appendChild(skipEl); el.appendChild(errBox); el.appendChild(nextBox);
     // Cinema mode badge: the visible state while the OSD is hidden, with the way out in its text.
     var cinemaBadge = D.h('div', 'cinema-badge hidden');
     cinemaBadge.appendChild(D.h('i', 'key key-red'));
@@ -208,11 +212,26 @@
       pauseTimes.textContent = txt; D.dirAuto(pauseTimes, txt);
     }
 
+    // Buffering text: a percentage only when the platform reported something to base it on (js/core/playctl.js bufferPercent).
+    var BUF_POLL_MS = 500, bufText = '', bufOn = false;
+    function bufferText() {
+      var p = PC.bufferPercent(E.bufferInfo(), PC.BUFFER_TARGET_SEC);
+      return p >= 0 ? t('player.bufferingPct', { p: p }) : t('player.buffering');
+    }
+    function syncBuffer() {
+      clearT('buf');
+      var on = E.state === 'buffering' && !!item && active();
+      var txt = on ? bufferText() : '';
+      if (on !== bufOn) { bufOn = on; bufEl.className = 'player-buffer' + (on ? ' show' : ''); }
+      if (txt !== bufText) { bufText = txt; bufEl.textContent = txt; if (txt) D.dirAuto(bufEl, txt); if (on) statusEl.textContent = txt; }
+      if (on) timers.buf = setTimeout(syncBuffer, BUF_POLL_MS);
+    }
     function setStatus() {
-      var s = E.state, txt = UI.playStatus(E);
+      var s = E.state, txt = s === 'buffering' ? bufferText() : UI.playStatus(E);
       statusEl.textContent = txt;
       updateSource();
       spinner.className = 'player-spinner' + (s === 'loading' || s === 'retrying' || s === 'buffering' || s === 'offline' ? ' show' : '');
+      syncBuffer();
       syncPaused();
       if (txt && mode === 'none') showOsd(false);
     }
@@ -598,8 +617,10 @@
     var errNext = [];
     function errorText(code) {
       var src = item && app.sourceOf(item), diag = E.lastDiag;
+      // The format the failed address really used (Auto on webOS asks for HLS), not the saved setting.
+      var fmt = E.format();
       var c = PE.classify(code, diag, { online: !!ITV.platform.online(), live: live, sources: E.urls.length, account: { ended: accountEnded() },
-        liveFormat: live && src && src.type === 'xtream' ? (src.liveFormat === 'm3u8' ? 'm3u8' : 'ts') : '' });
+        liveFormat: live && src && src.type === 'xtream' ? (fmt === 'hls' ? 'm3u8' : fmt === 'ts' ? 'ts' : '') : '' });
       errNext = c.next;
       var msg = c.args && c.cat === 'budget' ? ITV.i18n.plural(c.key, c.args.n) : t(c.key, c.args || undefined);
       return c.hint ? msg + ' ' + t(c.hint.key, c.hint.args) : msg;
@@ -1063,6 +1084,7 @@
         closeEpisodes(); closeGoto();
         osd.className = 'osd'; mode = 'none'; seekTarget = null; zapItem = null; epPending = null; previewTarget = null;
         skipEl.className = 'osd-skip'; pauseEl.className = 'osd-pause'; ramp.reset();
+        bufOn = false; bufText = ''; bufEl.className = 'player-buffer'; bufEl.textContent = '';
         if (next === 'guide') { if (!live) E.stop(); } // live keeps playing in the guide's corner window
         else if (next === 'live' && live && app.lib.pref('preview')) { /* keeps playing in the preview box */ }
         else if (next === 'home' && live && item && app.homeBgWanted() && !app.isBlocked(item)) { /* keeps playing behind Home */ }

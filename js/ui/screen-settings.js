@@ -92,7 +92,7 @@
     function values() {
       var v = { id: editing && editing.id, type: editing ? editing.type : el.getAttribute('data-type') };
       fields.forEach(function (f) { if (f.input) v[f.id] = f.el.value; });
-      if (v.type === 'xtream') v.liveFormat = el.getAttribute('data-live') || 'ts';
+      if (v.type === 'xtream') v.liveFormat = el.getAttribute('data-live') || ''; // '' = Auto
       return v;
     }
     var msgEl;
@@ -121,6 +121,8 @@
         }
         if (!replaced) app.sources.push(s);
         app.saveSources();
+        // A save is the viewer's own choice again: what the TV learned about this source's live format starts over.
+        if (app.devFmt) app.devFmt.clear(ITV.sources.fingerprint(s));
         app.cache.remove('epg');
         app.refresh({}, function () { app.goHomeFromSetup(); });
       });
@@ -133,7 +135,7 @@
         D.clear(panel); fields = []; focus = 0; editing = p.source || null;
         var type = editing ? editing.type : p.type;
         el.setAttribute('data-type', type);
-        el.setAttribute('data-live', (editing && editing.liveFormat) || 'ts');
+        el.setAttribute('data-live', (editing && editing.liveFormat) || ''); // '' = Auto, 'm3u8' = HLS, 'ts' = MPEG-TS
         panel.appendChild(D.h('div', 'form-title', t(type === 'xtream' ? 'form.titleXtream' : 'form.titleM3u')));
         var s = editing || {};
         field(t('form.name'), 'name', 'text', s.name);
@@ -147,10 +149,12 @@
         row.appendChild(button(t('form.saveLoad'), save, true));
         row.appendChild(button(t('form.test'), function () { test(); }));
         if (type === 'xtream') {
-          var fmt = button(t('form.liveFormat') + ': ' + (el.getAttribute('data-live') === 'm3u8' ? 'HLS (m3u8)' : 'MPEG-TS'), function () {
-            var nv = el.getAttribute('data-live') === 'm3u8' ? 'ts' : 'm3u8';
+          // Auto -> HLS -> MPEG-TS -> Auto. Auto is stored as '' and means HLS on LG webOS, MPEG-TS elsewhere (js/core/livefmt.js).
+          var liveLabel = function (v) { return t('form.liveFormat') + ': ' + (v === 'm3u8' ? 'HLS (m3u8)' : v === 'ts' ? 'MPEG-TS' : t('form.liveAuto')); };
+          var fmt = button(liveLabel(el.getAttribute('data-live')), function () {
+            var cur = el.getAttribute('data-live'), nv = cur === 'm3u8' ? 'ts' : cur === 'ts' ? '' : 'm3u8';
             el.setAttribute('data-live', nv);
-            fmt.textContent = t('form.liveFormat') + ': ' + (nv === 'm3u8' ? 'HLS (m3u8)' : 'MPEG-TS');
+            fmt.textContent = liveLabel(nv);
           });
           row.appendChild(fmt);
         }
@@ -439,7 +443,7 @@
       } else if (sec === 'health') {
         // The Health Center is its own screen; this row says whether anything needs a look.
         var probs = [];
-        try { probs = app.health ? app.health.problems({ sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, tmdb: app.tmdbState(), epgUnresolved: app.epgUnresolved() }) || [] : []; } catch (e) { probs = []; }
+        try { probs = app.health ? app.health.problems({ sources: app.sourcesForHealth ? app.sourcesForHealth() : app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, tmdb: app.tmdbState(), epgUnresolved: app.epgUnresolved() }) || [] : []; } catch (e) { probs = []; }
         var issues = probs.filter(function (p) { return p.sev !== 'info'; }).length;
         out.push({ label: t('set.healthOpen'), value: issues ? t('set.healthIssues', { n: issues }) : t('set.healthOk'), note: t('set.healthNote'), action: function () { app.go('health'); } });
       } else if (sec === 'library') {
