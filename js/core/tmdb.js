@@ -23,6 +23,9 @@
  *    request). person(id) asks for one person's filmography (one request, cached, rate limited, only
  *    for a person the viewer opened) and keeps a bounded list of {kind, id, title, year, role}. The
  *    app shows only what the viewer's own catalog holds; the rest is a count, never a card.
+ *  - Collections (lane E1b): belongs_to_collection rides the same details answer (bounded id and
+ *    name). collection(id) asks for one collection's films (one request, cached, rate limited, only
+ *    for a film the viewer opened) so the ones the viewer's catalog holds can be listed in order.
  * XHR only (fetch is missing on the oldest TV engines). Node tests inject a fake XHR.
  */
 (function (root) {
@@ -256,6 +259,51 @@
       });
     });
   };
+  function validId(v) { return typeof v === 'number' && v > 0 && v % 1 === 0 && v < 1e9; }
+
+  /*
+   * collection(id, cb(err, data|null), opts): the films of one TMDB collection (a franchise), for lane
+   * E1b. data = {id, name, parts: [{id, title, orig, year, date}]}, at most PARTS_MAX, adult parts
+   * dropped, in TMDB's order (the app orders by release date). One request, cached like person() and
+   * asked only for the collection of a film the viewer opened; opts.cacheOnly as in lookup.
+   */
+  var PARTS_MAX = 40;
+  Client.prototype.collection = function (id, cb, opts) {
+    var cacheOnly = !!(opts && opts.cacheOnly);
+    var self = this;
+    id = String(id || '');
+    if (!/^\d{1,9}$/.test(id) || id === '0') return cb(err('bad'));
+    var key = 'tmdb.c.' + U.hash(id + '|' + this.lang);
+    var fresh = function (e) { return e && typeof e.ts === 'number' && self.now() - e.ts < (e.miss ? NEG_TTL : POS_TTL); };
+    var get = this.cache ? function (k, f) { self.cache.get(k, f); } : function (k, f) { f(null, null); };
+    get(key, function (e, entry) {
+      if (fresh(entry)) { self.stats.hits++; return cb(null, entry.miss ? null : entry.data); }
+      if (cacheOnly) return cb(err('skipped'));
+      var s = self.state();
+      if (s === 'auth' || s === 'rate') return cb(err(s));
+      self.request('collection/' + id + '?language=' + encodeURIComponent(self.lang), function (e2, d) {
+        if (e2) return cb(e2);
+        if (!d || typeof d !== 'object') { self.stats.misses++; self.put(key, { ts: self.now(), miss: true }); return cb(null, null); }
+        var data = { id: +id, name: typeof d.name === 'string' ? d.name.trim().slice(0, 120) : '', parts: partsOf(d.parts) };
+        self.put(key, { ts: self.now(), data: data });
+        cb(null, data);
+      });
+    });
+  };
+  function partsOf(list) {
+    var out = [], seen = {};
+    if (Object.prototype.toString.call(list) !== '[object Array]') return out;
+    var str = function (v) { return typeof v === 'string' ? v.trim().slice(0, 120) : ''; };
+    for (var i = 0; i < list.length && out.length < PARTS_MAX; i++) {
+      var p = list[i];
+      if (!p || p.adult === true || !validId(p.id) || seen[p.id]) continue;
+      var title = str(p.title), orig = str(p.original_title), date = /^\d{4}-\d{2}-\d{2}$/.test(p.release_date || '') ? p.release_date : '';
+      if (!title && !orig) continue;
+      seen[p.id] = 1;
+      out.push({ id: p.id, title: title || orig, orig: orig && orig !== title ? orig : '', year: yearOf(date), date: date });
+    }
+    return out;
+  }
   function creditsOf(cc) {
     var out = [], byKey = {}, list = function (v) { return Object.prototype.toString.call(v) === '[object Array]' ? v : []; };
     cc = cc || {};
@@ -286,7 +334,8 @@
       var genres = (d.genres || []).map(function (g) { return g && str(g.name); }).filter(Boolean).join(', ');
       var cast = ((d.credits && d.credits.cast) || []).slice(0, 6).map(function (c) { return c && str(c.name); }).filter(Boolean).join(', ');
       var people = peopleOf(d, tv);
-      var col = d.belongs_to_collection && typeof d.belongs_to_collection.id === 'number' ? { id: d.belongs_to_collection.id, name: str(d.belongs_to_collection.name) } : null;
+      // A collection (franchise) is kept only with a plain positive integer id; its name is cut at 120 characters.
+      var bc = d.belongs_to_collection, col = bc && validId(bc.id) ? { id: bc.id, name: str(bc.name).slice(0, 120) } : null;
       var similar = ((d.similar && d.similar.results) || []).slice(0, 10).map(function (r) { return r && r.id; }).filter(function (x) { return typeof x === 'number'; });
       cb(null, {
         id: match.id,
@@ -386,7 +435,7 @@
     // stays the headline and its genre stays what filters and recommendations read.
     if (data.title && arabicLabel(data.title) && item.titleAr !== data.title) { item.titleAr = data.title; out.push('titleAr'); }
     if (data.genre && arabicLabel(data.genre) && item.genreAr !== data.genre) { item.genreAr = data.genre; out.push('genreAr'); }
-    // Stored for later features ("More like this", collections): not shown yet.
+    // Used by "More like this" and the collection page (lane E1b, js/core/franchise.js).
     if (data.collection && !item.tmdbCollection) item.tmdbCollection = data.collection;
     if (data.similar && data.similar.length && !item.tmdbSimilar) item.tmdbSimilar = data.similar;
     // Cast and directors with their TMDB person ids (js/core/people.js): the way to a person's page.
@@ -399,7 +448,7 @@
   var api = { Client: Client, keyType: keyType, fill: fill, cacheKey: cacheKey, hasArabic: hasArabic, arabicLabel: arabicLabel, plotFor: plotFor,
     secondaryTitle: secondaryTitle, genreFor: genreFor, applySeason: applySeason,
     ATTRIBUTION: ATTRIBUTION, MIN_GAP: MIN_GAP, QUEUE_MAX: QUEUE_MAX,
-    CREDITS_MAX: CREDITS_MAX, POS_TTL: POS_TTL, NEG_TTL: NEG_TTL, API: API };
+    CREDITS_MAX: CREDITS_MAX, PARTS_MAX: PARTS_MAX, POS_TTL: POS_TTL, NEG_TTL: NEG_TTL, API: API };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.tmdb = api; }
 })(this);

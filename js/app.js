@@ -489,7 +489,8 @@
       var filled = ITV.tmdb.fill(item, data);
       // TMDB ids and collections arrive after the recommendation index was built: add this title to it.
       if (((item.tmdb || item.tmdbId) !== tid || item.tmdbCollection !== coll) && app.catalog.get(item.id) === item) ITV.recommend.indexLate(app.catalog, item);
-      if (done) done(filled.length > 0);
+      // A collection id alone also redraws the page: it can add the "Part of ..." button (lane E1b).
+      if (done) done(filled.length > 0 || item.tmdbCollection !== coll);
     }, { cacheOnly: app.isPrivate() });
   };
 
@@ -531,6 +532,26 @@
     if (!ITV.people || !app.catalog) return { movies: [], series: [], why: {}, extra: 0 };
     var ok = app.recOk();
     return ITV.people.titlesFor(app.catalog.kinds.movie.concat(app.catalog.kinds.series), person, {
+      ok: function (it) { return ok(it) && !ADULT_GROUP.test(it.group || ''); },
+      titleKey: function (it) { return ITV.catalog.titleKey(it).title; }
+    });
+  };
+
+  /*
+   * Collections / franchises (lane E1b, js/core/franchise.js). collectionParts asks TMDB for the films of
+   * the collection of a film the viewer opened (the viewer's own key; one cached request; a private
+   * session reads saved answers only, like enrich()). franchiseOf answers from the viewer's catalog only,
+   * through the same gate as the Cast & crew page (Home's rules plus the Top 10 adult-category rule).
+   */
+  app.collectionParts = function (coll, done) {
+    var cl = tmdbClient();
+    if (!cl || !coll || !coll.id) return done({ code: 'off' });
+    cl.collection(coll.id, done, { cacheOnly: app.isPrivate() });
+  };
+  app.franchiseOf = function (item, parts) {
+    if (!ITV.franchise || !app.catalog || !item) return { id: 0, name: '', items: [], extra: 0 };
+    var ok = app.recOk();
+    return ITV.franchise.of(app.catalog.kinds.movie, item, parts, {
       ok: function (it) { return ok(it) && !ADULT_GROUP.test(it.group || ''); },
       titleKey: function (it) { return ITV.catalog.titleKey(it).title; }
     });

@@ -715,6 +715,33 @@
     }, { help: 'similar', empty: function () { return t('similar.none'); } });
   };
 
+  /* ---------------- Collection / franchise (lane E1b) ---------------- */
+  // Opened from a film page's "Part of <collection>": the films of THIS catalog in the same TMDB
+  // collection, in release order (js/core/franchise.js), one card per version group, through the same
+  // gate as the Cast & crew page. Parts TMDB lists that the catalog does not hold are only counted.
+  ITV.screens.franchise = function (app) {
+    return rowsScreen(app, 'scr-franchise', function (a, params) {
+      var item = params.item, rows = [];
+      if (!item || !item.tmdbCollection || !item.tmdbCollection.id) return rows;
+      var parts = params._parts;
+      if (!parts) {
+        params._parts = parts = { state: 'wait' };
+        a.collectionParts(item.tmdbCollection, function (err, data) {
+          params._parts = { state: 'done', list: !err && data ? data.parts : null };
+          app.refreshScreens();
+        });
+        parts = params._parts; // a synchronous answer (no key) is already stored
+      }
+      var r = a.franchiseOf(item, parts.list || null), n = r.items.length;
+      var name = r.name || item.tmdbCollection.name || t('detail.franchiseNoName');
+      var note = parts.state === 'wait' ? t('franchise.loading') : r.extra > 0 ? t('franchise.extra', { c: r.extra }) : '';
+      if (!ITV.franchise.worthShowing(r)) return rows;
+      rows.push({ id: 'franchise', title: t('row.franchise', { c: name }), type: 'poster', items: unblocked(a, r.items),
+        heroNote: function (it) { var i = r.items.indexOf(it); return i < 0 ? null : t('franchise.order', { i: i + 1, n: n }) + (note ? '  \u00B7  ' + note : ''); } });
+      return rows;
+    }, { help: 'franchise', empty: function () { return t('franchise.none'); } });
+  };
+
   /* ---------------- Cast and crew (lane E1) ---------------- */
   // Opened from a title page's "Cast & crew": the titles of THIS catalog that involve one person
   // (js/core/people.js). With a TMDB person id and the viewer's key, the person's filmography is asked
