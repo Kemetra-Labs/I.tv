@@ -1,0 +1,332 @@
+{
+ "shots": {
+  "en-1080-home": {
+   "w": 480,
+   "h": 270
+  },
+  "en-1080-live": {
+   "w": 480,
+   "h": 270
+  },
+  "en-1080-guide": {
+   "w": 480,
+   "h": 270
+  },
+  "en-1080-movie-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "en-1080-series-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "en-1080-player": {
+   "w": 480,
+   "h": 270
+  },
+  "en-1080-settings-display": {
+   "w": 480,
+   "h": 270
+  },
+  "en-1080-settings-companion": {
+   "w": 480,
+   "h": 270
+  },
+  "en-720-home": {
+   "w": 320,
+   "h": 180
+  },
+  "en-720-live": {
+   "w": 320,
+   "h": 180
+  },
+  "en-720-guide": {
+   "w": 320,
+   "h": 180
+  },
+  "en-720-movie-detail": {
+   "w": 320,
+   "h": 180
+  },
+  "en-720-series-detail": {
+   "w": 320,
+   "h": 180
+  },
+  "en-720-player": {
+   "w": 320,
+   "h": 180
+  },
+  "en-720-settings-display": {
+   "w": 320,
+   "h": 180
+  },
+  "en-720-settings-companion": {
+   "w": 320,
+   "h": 180
+  },
+  "en-contrast-home": {
+   "w": 480,
+   "h": 270
+  },
+  "en-contrast-live": {
+   "w": 480,
+   "h": 270
+  },
+  "en-contrast-guide": {
+   "w": 480,
+   "h": 270
+  },
+  "en-contrast-movie-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "en-contrast-series-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "en-contrast-player": {
+   "w": 480,
+   "h": 270
+  },
+  "en-contrast-settings-display": {
+   "w": 480,
+   "h": 270
+  },
+  "en-contrast-settings-companion": {
+   "w": 480,
+   "h": 270
+  },
+  "en-large-home": {
+   "w": 480,
+   "h": 270
+  },
+  "en-large-live": {
+   "w": 480,
+   "h": 270
+  },
+  "en-large-guide": {
+   "w": 480,
+   "h": 270
+  },
+  "en-large-movie-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "en-large-series-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "en-large-player": {
+   "w": 480,
+   "h": 270
+  },
+  "en-large-settings-display": {
+   "w": 480,
+   "h": 270
+  },
+  "en-large-settings-companion": {
+   "w": 480,
+   "h": 270
+  },
+  "en-motion-home": {
+   "w": 480,
+   "h": 270
+  },
+  "en-motion-live": {
+   "w": 480,
+   "h": 270
+  },
+  "en-motion-guide": {
+   "w": 480,
+   "h": 270
+  },
+  "en-motion-movie-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "en-motion-series-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "en-motion-player": {
+   "w": 480,
+   "h": 270
+  },
+  "en-motion-settings-display": {
+   "w": 480,
+   "h": 270
+  },
+  "en-motion-settings-companion": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-1080-home": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-1080-live": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-1080-guide": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-1080-movie-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-1080-series-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-1080-player": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-1080-settings-display": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-1080-settings-companion": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-720-home": {
+   "w": 320,
+   "h": 180
+  },
+  "ar-720-live": {
+   "w": 320,
+   "h": 180
+  },
+  "ar-720-guide": {
+   "w": 320,
+   "h": 180
+  },
+  "ar-720-movie-detail": {
+   "w": 320,
+   "h": 180
+  },
+  "ar-720-series-detail": {
+   "w": 320,
+   "h": 180
+  },
+  "ar-720-player": {
+   "w": 320,
+   "h": 180
+  },
+  "ar-720-settings-display": {
+   "w": 320,
+   "h": 180
+  },
+  "ar-720-settings-companion": {
+   "w": 320,
+   "h": 180
+  },
+  "ar-contrast-home": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-contrast-live": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-contrast-guide": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-contrast-movie-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-contrast-series-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-contrast-player": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-contrast-settings-display": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-contrast-settings-companion": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-large-home": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-large-live": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-large-guide": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-large-movie-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-large-series-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-large-player": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-large-settings-display": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-large-settings-companion": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-motion-home": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-motion-live": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-motion-guide": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-motion-movie-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-motion-series-detail": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-motion-player": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-motion-settings-display": {
+   "w": 480,
+   "h": 270
+  },
+  "ar-motion-settings-companion": {
+   "w": 480,
+   "h": 270
+  }
+ },
+ "env": {
+  "chromium": "158.0.8127.88",
+  "platform": "linux-x64",
+  "scale": "1/4"
+ },
+ "threshold": 24,
+ "maxRatio": 0.0005,
+ "fixed": "2026-03-14T19:30:05.000Z"
+}

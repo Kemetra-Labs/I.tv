@@ -29,8 +29,14 @@
 
   function hasClass(el, name) { return !!el && new RegExp('(^| )' + name + '( |$)').test(el.className || ''); }
   function addClass(el, name) { if (el && !hasClass(el, name)) el.className += ' ' + name; }
+  // Whole class tokens only. A \b regex treated '-' as a word edge, so dropping 'door-under' from
+  // 'screen door-under door-under-out' left 'screen-out': the screen lost its 'screen' class and
+  // gained one more '-out' on every flight (found by the L2 soak's heap snapshots).
   function dropClass(el, name) {
-    if (el) el.className = (el.className || '').replace(new RegExp(' ?\\b' + name + '\\b', 'g'), '');
+    if (!el) return;
+    var parts = String(el.className || '').split(/\s+/), keep = [];
+    for (var i = 0; i < parts.length; i++) if (parts[i] && parts[i] !== name) keep.push(parts[i]);
+    el.className = keep.join(' ');
   }
   function rect(el) {
     if (!el || !el.getBoundingClientRect) return null;

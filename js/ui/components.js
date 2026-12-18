@@ -589,6 +589,7 @@
   // rest are offset reads, which ignore the focused button's scale, so the window cannot shift
   // just because the ring grew. Offsets share one offsetParent, so their differences are the
   // flow positions whichever ancestor that is.
+  var MORE_ROOM = 96;
   Buttons.prototype.keepInView = function (els) {
     if (els.length < 2 || !this.el.getBoundingClientRect) return;
     var c = this.el.getBoundingClientRect();
@@ -606,10 +607,17 @@
     var pad = Math.max(0, column ? r0.top - c.top : rtl() ? c.right - r0.right : r0.left - c.left);
     // 8px for the focus ring's shadow, so the ring itself stays inside the container.
     var limit = (column ? c.height : c.width) - 2 * pad - 8;
-    var win = ITV.focusview.windowSlice(pos, sizes, limit, this.i, this.winLo);
+    // A cut row keeps room for its edge chips (MORE_ROOM, wider than "+12 ›" at the large text
+    // size), and the first drawn button steps in from the start edge when one is cut there, so
+    // no chip covers a label (only when the window kept that room: a button too wide for it is
+    // shown as before, not pushed past the edge). The seasons column's chips sit centred above / below it: unchanged.
+    var win = column ? ITV.focusview.windowSlice(pos, sizes, limit, this.i, this.winLo)
+      : ITV.focusview.windowWithRoom(pos, sizes, limit, this.i, this.winLo, MORE_ROOM);
     this.winLo = win.lo;
     for (k = 0; k < els.length; k++) if (k < win.lo || k > win.hi) els[k].style.display = 'none';
-    this.moreMark(column, ITV.focusview.more(win, els.length));
+    var more = ITV.focusview.more(win, els.length);
+    if (!column && win.room && more.before && els[win.lo]) els[win.lo].style[rtl() ? 'marginRight' : 'marginLeft'] = MORE_ROOM + 'px';
+    this.moreMark(column, more);
   };
   // "‹ +2" / "+3 ›" at a cut edge (▲ / ▼ for the seasons column): the focus staying visible is
   // not enough if nothing says more buttons exist beyond the edge. The chip overlays the edge

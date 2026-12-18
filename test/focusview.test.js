@@ -146,3 +146,46 @@ test('wiring: cut edges are marked, and measuring ignores the focus scale', func
   assert(/\.scr-detail\.cinema \.btn-more/.test(css) && /\.scr-player\.cinema \.btn-more/.test(css),
     'cinema dims the chip with the unfocused buttons');
 });
+
+// L3 visual check (test/e2e/visual.js review): the cut-edge chip covered the label of the button at
+// that edge ("‹ +2" over "Fast forward" in English, "+1" over "Stream info" in Arabic), because the
+// window ran right up to the edge the chip sits on.
+test('L3: a cut row keeps room for a chip at both edges; a row that fits is unchanged', function () {
+  // The player's row at 1920 px: about 1710 px of buttons room, 10 controls.
+  var sizes = [160, 180, 250, 190, 190, 140, 170, 150, 200, 140], pos = layout(sizes, 18), limit = 1650, room = 96;
+  var lo = 0;
+  for (var i = 0; i < sizes.length; i++) {
+    var w = FV.windowWithRoom(pos, sizes, limit, i, lo, room), m = FV.more(w, sizes.length);
+    lo = w.lo;
+    assert(w.lo <= i && i <= w.hi, 'focus ' + i + ' inside ' + w.lo + '..' + w.hi);
+    var span = pos[w.hi] + sizes[w.hi] - pos[w.lo];
+    // The first drawn button steps in by room when the start is cut; the end chip needs room after the span.
+    assert((m.before ? room : 0) + span + (m.after ? room : 0) <= limit, 'focus ' + i + ': chips clear of the buttons');
+    assert.strictEqual(w.room, room, 'focus ' + i + ': the room was kept');
+  }
+  var fits = [100, 120, 90], fp = layout(fits, 10);
+  assert.deepStrictEqual(FV.windowWithRoom(fp, fits, 1000, 2, 0, room), FV.windowSlice(fp, fits, 1000, 2, 0));
+  assert.deepStrictEqual(FV.windowWithRoom(pos, sizes, limit, 3, 0, 0), FV.windowSlice(pos, sizes, limit, 3, 0), 'room 0 is the old window');
+  // A button wider than the room left is still shown on its own (focus stays visible).
+  var w1 = FV.windowWithRoom([0, 300], [250, 250], 300, 1, 0, 96);
+  assert(w1.lo <= 1 && 1 <= w1.hi);
+});
+
+test('L3 review: a focused button wider than limit - 2 * room gets the plain window and no margin, so it fits', function () {
+  var room = 96, limit = 300, sizes = [250, 250, 250], pos = layout(sizes, 10);
+  for (var f = 0; f < sizes.length; f++) {
+    var w = FV.windowWithRoom(pos, sizes, limit, f, 0, room), m = FV.more(w, sizes.length);
+    assert.deepStrictEqual(w, FV.windowSlice(pos, sizes, limit, f, 0), 'focus ' + f + ': windowSlice unchanged');
+    assert(w.lo <= f && f <= w.hi, 'focus ' + f + ' inside');
+    // The margin components.js applies: room only when the window reserved it and the start is cut.
+    var margin = w.room && m.before ? w.room : 0, span = pos[w.hi] + sizes[w.hi] - pos[w.lo];
+    assert(margin + span <= limit, 'focus ' + f + ': margin ' + margin + ' + span ' + span + ' <= ' + limit);
+    assert(margin + (pos[f] - pos[w.lo]) + sizes[f] <= limit, 'focus ' + f + ': the focused button ends inside');
+  }
+});
+
+test('L3 wiring: rows use the roomy window and step the first button in from a cut start edge', function () {
+  var comp = read('js/ui/components.js');
+  assert(comp.indexOf('ITV.focusview.windowWithRoom(pos, sizes, limit, this.i, this.winLo, MORE_ROOM)') >= 0);
+  assert(/win\.room && more\.before && els\[win\.lo\]\) els\[win\.lo\]\.style\[rtl\(\) \? 'marginRight' : 'marginLeft'\] = MORE_ROOM/.test(comp));
+});
