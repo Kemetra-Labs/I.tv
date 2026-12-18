@@ -396,7 +396,7 @@
     // TMDB answered for the focused title: redraw it in place (the spotlight keeps its chosen button).
     hero.onLanded = function (item) {
       if (zone === 'hero') { if (feat[fIdx] && feat[fIdx].item === item) showFeature(false); }
-      else if (rows.current() === item) showHero();
+      else if (rows.current() === item) { showHero(); rows.syncHalo(); } // the expanded card gains the landed story / backdrop too
     };
     // Home artwork background (opts.ambient, Home only): the hero picture stretched over
     // the whole screen behind the rows, dimmed (css .ambient-on). The class follows the
