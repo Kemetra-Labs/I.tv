@@ -2,7 +2,7 @@
 // test/*.test.js). Desktop Chromium evidence only: it proves nothing about TV rendering, readability or playback.
 //  - a tiny PNG encoder / decoder (zlib only, 8-bit RGB / RGBA, no interlace), box downscale and pixel diff
 //  - synthetic, self-made fixtures (gradient artwork drawn here, no real posters or logos; an optional ffmpeg
-//    test-pattern clip) written to a fresh temp folder, with a guide timed around a FIXED clock
+//    test-pattern clip) written to a fresh private temp folder (fs.mkdtempSync), with a guide timed around a FIXED clock
 //  - an in-process server on its own port (default: a free one), so it never collides with test/e2e/serve.js
 //  - a Date shim: the page's clock starts at FIXED and runs at real speed (timers are untouched)
 const fs = require('fs'), path = require('path'), os = require('os'), zlib = require('zlib'), http = require('http'), cp = require('child_process');
@@ -95,15 +95,23 @@ const SHOWS = [['Harbor Lights', 3, 4], ['The Archive', 2, 3], ['بيت الجد
 const CHANNELS = [['r6news', 'Metro News', 'News'], ['r6sport', 'Arena Sport 1', 'Sports'], ['r6sport2', 'Arena Sport 2', 'Sports'], ['r6doc', 'Discovery Lane', 'Documentary'],
   ['r6kids', 'Toon Town', 'Kids'], ['r6ar', 'قناة الشرق', 'عربي']];
 
+// ffmpeg by absolute path only (never looked up on PATH): $FFMPEG when it is an absolute path to an existing file,
+// else the first of a fixed list that exists; '' when none (the fixtures then have no playable clip).
+const FFMPEG_PATHS = ['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/opt/homebrew/bin/ffmpeg'];
+function ffmpegPath() {
+  const env = process.env.FFMPEG;
+  if (env && path.isAbsolute(env) && fs.existsSync(env) && fs.statSync(env).isFile()) return env;
+  return FFMPEG_PATHS.find(f => fs.existsSync(f)) || '';
+}
 // Writes the playlist, guide and artwork for `base` (http://127.0.0.1:port) into dir. fixed: the page clock (ms).
 function writeFixtures(dir, base, fixed) {
   const H = base + '/fx', artDir = path.join(dir, 'art');
   fs.mkdirSync(artDir, { recursive: true });
   const png = (name, w, h, i, box) => { const f = path.join(artDir, name + '.png'); if (!fs.existsSync(f)) fs.writeFileSync(f, art(w, h, i, box)); };
   // A small test-pattern clip (ffmpeg, when present). Without one, playback fails and the player shows its error box.
-  const clip = path.join(dir, 'clip.webm');
-  const hasClip = fs.existsSync(clip) || cp.spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=5', '-f', 'lavfi', '-i', 'sine', '-t', '120',
-    '-c:v', 'libvpx', '-b:v', '40k', '-c:a', 'libvorbis', clip]).status === 0;
+  const clip = path.join(dir, 'clip.webm'), ffmpeg = ffmpegPath();
+  const hasClip = fs.existsSync(clip) || (!!ffmpeg && cp.spawnSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=5', '-f', 'lavfi', '-i', 'sine', '-t', '120',
+    '-c:v', 'libvpx', '-b:v', '40k', '-c:a', 'libvorbis', clip]).status === 0);
   // The catalog tells films and series from live channels by the address (Xtream-style /movie/ and /series/ paths).
   if (hasClip) ['movie/u/p', 'series/u/p'].forEach(d => { fs.mkdirSync(path.join(dir, d), { recursive: true }); fs.copyFileSync(clip, path.join(dir, d, '1.webm')); });
   let m3u = '#EXTM3U\n';
@@ -166,8 +174,15 @@ async function start(opts) {
     const file = files.get(key);
     if (!file) { res.writeHead(404); return res.end(); }
     const size = fs.statSync(file).size, h = { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
-    const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
-    if (m) { const s = m[1] ? Number(m[1]) : 0, en = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1; h['Content-Range'] = 'bytes ' + s + '-' + en + '/' + size; h['Content-Length'] = en - s + 1; res.writeHead(206, h); fs.createReadStream(file, { start: s, end: en }).pipe(res); }
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (m && (m[1] || m[2])) {
+      // bytes=a-b, bytes=a- or the suffix form bytes=-n; an unsatisfiable range is a 416, never a negative length.
+      let s, en;
+      if (m[1]) { s = Number(m[1]); en = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1; }
+      else { s = Math.max(0, size - Number(m[2])); en = size - 1; }
+      if (s >= size || s > en || (!m[1] && Number(m[2]) === 0)) { res.writeHead(416, { 'Content-Range': 'bytes */' + size }); return res.end(); }
+      h['Content-Range'] = 'bytes ' + s + '-' + en + '/' + size; h['Content-Length'] = en - s + 1; res.writeHead(206, h); fs.createReadStream(file, { start: s, end: en }).pipe(res);
+    }
     else { h['Content-Length'] = size; res.writeHead(200, h); fs.createReadStream(file).pipe(res); }
   });
   await new Promise(r => server.listen(opts.port || 0, '127.0.0.1', r));
@@ -222,4 +237,7 @@ async function openApp(p, base, lang, prefs) {
 const KEYS = { LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', UP: 'ArrowUp', DOWN: 'ArrowDown', OK: 'Enter', BACK: 'Escape', BLUE: 'b', CH_UP: 'PageUp', CH_DOWN: 'PageDown' };
 function chromiumPath() { try { return require('playwright').chromium.executablePath(); } catch (e) { return ''; } }
 
-module.exports = { encodePNG, decodePNG, downscale, diff, start, openApp, clockShim, guideXml, KEYS, repo, chromiumPath };
+// Fixed report folders (git-ignored): no command-line value ever names a path.
+const OUT_DIR = { visual: path.join(repo, 'test', 'e2e', 'out', 'visual'), soak: path.join(repo, 'test', 'e2e', 'out', 'soak') };
+
+module.exports = { OUT_DIR, ffmpegPath, encodePNG, decodePNG, downscale, diff, start, openApp, clockShim, guideXml, KEYS, repo, chromiumPath };

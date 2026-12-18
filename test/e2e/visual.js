@@ -11,28 +11,38 @@
 // overlay (fixture clip, paused), Settings > Display, Settings > Phone companion (the TV side).
 //
 // Baselines: test/e2e/visual-baselines/<name>.png, stored at 1/4 scale (box-averaged; ~25 KB each). A full-size
-// copy of every capture goes to <out>/actual/. Comparison is at baseline scale: a pixel counts as changed when a
+// copy of every capture goes to test/e2e/out/visual/actual/ (a fixed, git-ignored folder; no option names a path). Comparison is at baseline scale: a pixel counts as changed when a
 // channel moves by more than --threshold (default 24 of 255); a screen fails when more than --max-ratio (default
 // 0.0005; two runs here differ by exactly 0, and 0.3% let a whole outlined button vanish unnoticed) of its pixels changed. Baselines depend on the Chromium build and fonts recorded in manifest.json: on
 // another machine, expect differences and regenerate there, reviewing every image first.
-// Updating is explicit: --update=<name,...> rewrites the named baselines, --update-all rewrites all of them.
-// Never update a baseline to get green: look at <out>/diff/<name>.png and the actual image first.
+// Updating is explicit: --update=<name,...> rewrites the named baselines (recording this environment on each of those
+// shots in manifest.json), --update-all rewrites all of them and the manifest's top-level environment.
+// Never update a baseline to get green: look at test/e2e/out/visual/diff/<name>.png and the actual image first.
 //
-// Usage: node test/e2e/visual.js [--out=dir] [--only=regex] [--update=a,b | --update-all] [--no-focus] [--threshold=24] [--max-ratio=0.0005]
-// Writes <out>/report.json and <out>/report.md (default out: <tmp>/itv-visual). Exit 1 on a screen diff, a missing
-// baseline, a focus failure, a raw string key or a page error. Truncation and contrast findings are reported.
+// Usage: node test/e2e/visual.js [--only=a,b] [--update=a,b | --update-all] [--no-focus] [--no-pixels] [--threshold=24] [--max-ratio=0.0005]
+//   --only: comma-separated plain substrings (no patterns); a screen runs when its name (e.g. en-1080-home) contains
+//   one, and a configuration's focus steps run when its id (e.g. en-1080) contains one.
+//   --no-pixels: pixel differences (changed, size mismatch, missing baseline) are reported but do not fail the run;
+//   used on the CI runner, whose Chromium and fonts differ from the baselines' machine.
+// Writes test/e2e/out/visual/report.json and report.md. Exit 1 on a screen diff or a missing baseline (unless
+// --no-pixels), a focus failure, a wrong screen or open dialog at a capture, a raw string key or a page error.
+// Truncation and contrast findings are reported.
 const { chromium } = require('playwright');
-const fs = require('fs'), path = require('path'), os = require('os');
+const fs = require('fs'), path = require('path');
 const lab = require('./lab.js');
 
 const arg = (k, d) => { const m = process.argv.find(a => a === '--' + k || a.indexOf('--' + k + '=') === 0); return m ? (m.indexOf('=') > 0 ? m.slice(m.indexOf('=') + 1) : true) : d; };
-const OUT = arg('out', path.join(os.tmpdir(), 'itv-visual')), ONLY = arg('only', '') ? new RegExp(arg('only')) : null;
-const THRESHOLD = +arg('threshold', 24), MAX_RATIO = +arg('max-ratio', 0.0005), SCALE = 4;
-const UPDATE_ALL = !!arg('update-all', false), UPDATE = String(arg('update', '') || '').split(',').filter(Boolean);
-const FOCUS = !arg('no-focus', false);
+const csv = (k) => String(arg(k, '') || '').split(',').map(x => x.trim()).filter(Boolean);
+const clampArg = (k, d, lo, hi) => { const v = parseFloat(arg(k, '')); return Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : d)); };
+const OUT = lab.OUT_DIR.visual, ONLY_TERMS = csv('only');
+const ONLY = ONLY_TERMS.length ? (name) => ONLY_TERMS.some(t => name.indexOf(t) >= 0) : null;
+const THRESHOLD = clampArg('threshold', 24, 0, 255), MAX_RATIO = clampArg('max-ratio', 0.0005, 0, 1), SCALE = 4;
+const UPDATE_ALL = !!arg('update-all', false), UPDATE = csv('update');
+const FOCUS = !arg('no-focus', false), PIXELS = !arg('no-pixels', false);
 const BASE_DIR = path.join(__dirname, 'visual-baselines');
 const FIXED = Date.UTC(2026, 2, 14, 19, 30, 5); // a Saturday evening; hh:mm:05 so the shown minute holds for a run
-['actual', 'diff'].forEach(d => fs.mkdirSync(path.join(OUT, d), { recursive: true }));
+// Fresh actual/ and diff/ every run, so an old image is never read as this run's.
+['actual', 'diff'].forEach(d => { fs.rmSync(path.join(OUT, d), { recursive: true, force: true }); fs.mkdirSync(path.join(OUT, d), { recursive: true }); });
 fs.mkdirSync(BASE_DIR, { recursive: true });
 
 const CONFIGS = [];
@@ -71,7 +81,7 @@ function focusProbe() {
   // In view: at least 90% of the element's area on screen (a focused card zooms a little past its row).
   const ix = Math.max(0, Math.min(r.right, W) - Math.max(r.left, 0)), iy = Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 0));
   const inView = r.width > 0 && r.height > 0 && (ix * iy) / (r.width * r.height) >= 0.9;
-  if (!el.hasAttribute('data-lab-id')) el.setAttribute('data-lab-id', String(Math.random()).slice(2));
+  if (!el.hasAttribute('data-lab-id')) { window.__labSeq = (window.__labSeq || 0) + 1; el.setAttribute('data-lab-id', String(window.__labSeq)); }
   const label = ITV.a11y && ITV.a11y.labelOf ? ITV.a11y.labelOf(el) : el.textContent;
   return { top, modal: U.modalOpen(), zone: a.zone, found: true, id: el.getAttribute('data-lab-id'), cls: el.className, rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], inView, visible: vis, ring: !!ring, label: (label || '').slice(0, 80) };
 }
@@ -125,7 +135,7 @@ function textProbe(lang) {
   const results = [], focus = [], text = [], errors = [];
   const SCREENS = ['home', 'live', 'guide', 'movie-detail', 'series-detail', 'player', 'settings-display', 'settings-companion'];
   for (const cfg of CONFIGS) {
-    if (ONLY && !SCREENS.some(sc => ONLY.test(cfg.id + '-' + sc))) continue;
+    if (ONLY && !SCREENS.some(sc => ONLY(cfg.id + '-' + sc))) continue;
     const ctx = await b.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: cfg.dsf, timezoneId: 'UTC', locale: 'en-US', reducedMotion: 'no-preference' });
     await ctx.addInitScript(lab.clockShim(FIXED));
     const p = await ctx.newPage();
@@ -139,10 +149,12 @@ function textProbe(lang) {
 
     const shot = async (screen, want) => {
       const name = cfg.id + '-' + screen;
-      if (ONLY && !ONLY.test(name)) return;
+      if (ONLY && !ONLY(name)) return;
       await p.waitForTimeout(800);
       const top = await ev(() => ITV.app.top() && ITV.app.top().name);
       const r = { name, config: cfg.id, screen, top, problems: [] };
+      const shotEnv = (manifest.shots[name] && manifest.shots[name].env) || manifest.env;
+      if (shotEnv && (shotEnv.chromium !== env.chromium || shotEnv.platform !== env.platform)) r.envMismatch = true;
       if (want && top !== want) r.problems.push('expected screen ' + want + ', got ' + top);
       if (await ev(() => ITV.ui.modalOpen())) r.problems.push('a dialog is open');
       const masks = MASK.map(s => p.locator(s));
@@ -150,7 +162,8 @@ function textProbe(lang) {
       fs.writeFileSync(path.join(OUT, 'actual', name + '.png'), buf);
       const small = lab.downscale(lab.decodePNG(buf), SCALE), basePng = path.join(BASE_DIR, name + '.png');
       if (UPDATE_ALL || UPDATE.indexOf(name) >= 0) {
-        fs.writeFileSync(basePng, lab.encodePNG(small)); manifest.shots[name] = { w: small.w, h: small.h }; r.status = 'updated';
+        // --update-all records the environment once at the top; a single update records it on that shot.
+        fs.writeFileSync(basePng, lab.encodePNG(small)); manifest.shots[name] = UPDATE_ALL ? { w: small.w, h: small.h } : { w: small.w, h: small.h, env }; r.status = 'updated';
       } else if (!fs.existsSync(basePng)) { r.status = 'no-baseline'; fs.writeFileSync(path.join(OUT, 'diff', name + '.new.png'), lab.encodePNG(small)); }
       else {
         const d = lab.diff(small, lab.decodePNG(fs.readFileSync(basePng)), THRESHOLD);
@@ -179,7 +192,7 @@ function textProbe(lang) {
     await go('settings', { section: 'companion' }); await press(END); await shot('settings-companion', 'settings');
 
     /* Focus: visible, in view, ringed, labelled and stable after each kind of input. */
-    if (FOCUS && cfg.dsf === 1 && (!ONLY || ONLY.test(cfg.id))) {
+    if (FOCUS && cfg.dsf === 1 && (!ONLY || ONLY(cfg.id))) {
       const steps = [];
       const check = async (step, opts) => {
         opts = opts || {};
@@ -250,23 +263,28 @@ function textProbe(lang) {
     }
     await ctx.close();
   }
-  if (UPDATE_ALL || UPDATE.length) { manifest.env = env; manifest.threshold = THRESHOLD; manifest.maxRatio = MAX_RATIO; manifest.fixed = new Date(FIXED).toISOString(); fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 1) + '\n'); }
+  if (UPDATE_ALL) { manifest.env = env; manifest.threshold = THRESHOLD; manifest.maxRatio = MAX_RATIO; manifest.fixed = new Date(FIXED).toISOString(); }
+  if (UPDATE_ALL || UPDATE.length) fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 1) + '\n');
   await b.close(); srv.close();
 
   /* Report. */
-  const bad = results.filter(r => r.status === 'changed' || r.status === 'size-mismatch' || r.status === 'no-baseline' || r.problems.length);
+  // Pixel failures (a changed screen, a size mismatch, a missing baseline) and the rest (wrong screen, open dialog,
+  // raw string keys) are kept apart, so --no-pixels can report the first without failing on them.
+  const pixelBad = results.filter(r => r.status === 'changed' || r.status === 'size-mismatch' || r.status === 'no-baseline');
+  const otherBad = results.filter(r => r.problems.length);
+  const bad = results.filter(r => (PIXELS && pixelBad.indexOf(r) >= 0) || otherBad.indexOf(r) >= 0);
   const focusBad = [].concat.apply([], focus.map(f => f.steps.filter(s => !s.ok).map(s => f.config + ': ' + s.step)));
   const sum = (k) => text.reduce((a, t) => a + t[k].length, 0);
   const uniq = (k) => { const m = {}; text.forEach(t => t[k].forEach(x => { const id = x.cls + ' | ' + x.text + (x.vertical ? ' (vertical ' + x.box[2] + '/' + x.box[3] + ' px)' : ''); (m[id] = m[id] || []).push(t.name); })); return m; };
-  const report = { kind: 'desktop Chromium browser evidence; not TV readability proof', env, envMismatch: !!envMismatch, baselineEnv: manifest.env || null, threshold: THRESHOLD, maxRatio: MAX_RATIO,
-    seconds: Math.round((Date.now() - t0) / 1000), shots: results.length, failing: bad.map(r => r.name), focusFailures: focusBad, errors,
+  const report = { kind: 'desktop Chromium browser evidence; not TV readability proof', env, envMismatch: !!envMismatch || results.some(r => r.envMismatch), baselineEnv: manifest.env || null, threshold: THRESHOLD, maxRatio: MAX_RATIO,
+    pixelsFail: PIXELS, seconds: Math.round((Date.now() - t0) / 1000), shots: results.length, failing: bad.map(r => r.name), pixelDiffs: pixelBad.map(r => r.name), focusFailures: focusBad, errors,
     truncation: { ellipsized: sum('ellipsized'), clipped: sum('clipped'), clippedItems: uniq('clipped'), ellipsizedItems: uniq('ellipsized') },
     localization: { rawKeys: uniq('rawKeys'), englishInArabic: uniq('english') }, lowContrast: uniq('lowContrast'), results, focus, text };
   fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 1));
   let md = '# Visual / focus check (' + report.kind + ')\n\n';
-  md += `Chromium ${env.chromium} (${env.platform}); baselines from ${manifest.env ? manifest.env.chromium + ' (' + manifest.env.platform + ')' : 'none'}${envMismatch ? ' **(different environment: expect differences)**' : ''}. ${results.length} screens in ${report.seconds} s; threshold ${THRESHOLD}, max ratio ${MAX_RATIO}.\n\n`;
+  md += `Chromium ${env.chromium} (${env.platform}); baselines from ${manifest.env ? manifest.env.chromium + ' (' + manifest.env.platform + ')' : 'none'}${envMismatch ? ' **(different environment: expect differences)**' : ''}. ${results.length} screens in ${report.seconds} s; threshold ${THRESHOLD}, max ratio ${MAX_RATIO}.${PIXELS ? '' : ` **Pixel differences are informational in this run (--no-pixels): ${pixelBad.length} screen(s) differ; focus, screen, raw-key and page-error checks still fail it.**`}\n\n`;
   md += '| screen | status | changed ratio | problems |\n|---|---|---|---|\n';
-  results.forEach(r => { md += `| ${r.name} | ${r.status} | ${r.ratio != null ? r.ratio : ''} | ${r.problems.join('; ')} |\n`; });
+  results.forEach(r => { md += `| ${r.name} | ${r.status}${r.envMismatch ? ' (baseline from another environment)' : ''} | ${r.ratio != null ? r.ratio : ''} | ${r.problems.join('; ')} |\n`; });
   md += `\nFocus steps: ${focus.reduce((a, f) => a + f.steps.length, 0)} checked, ${focusBad.length} failed${focusBad.length ? ': ' + focusBad.join('; ') : ''}.\n`;
   md += `\nText: ${report.truncation.clipped} clipped (no ellipsis), ${report.truncation.ellipsized} ellipsized, raw keys ${Object.keys(report.localization.rawKeys).length}, English strings in Arabic ${Object.keys(report.localization.englishInArabic).length}, low-contrast text on solid backgrounds ${Object.keys(report.lowContrast).length} distinct.\n`;
   const list = (title, m) => { const ks = Object.keys(m); if (!ks.length) return; md += `\n### ${title}\n\n`; ks.forEach(k => { md += `- \`${k}\` (${m[k].length}: ${m[k].slice(0, 4).join(', ')}${m[k].length > 4 ? ', ...' : ''})\n`; }); };
@@ -277,6 +295,6 @@ function textProbe(lang) {
   list('Low contrast', report.lowContrast);
   md += '\nErrors: ' + (errors.length ? errors.join('; ') : 'none') + '\n';
   fs.writeFileSync(path.join(OUT, 'report.md'), md);
-  console.log(`\n${results.length} screens, ${bad.length} failing (${bad.map(r => r.name).join(', ')}), focus failures ${focusBad.length}, errors ${errors.length}, ${report.seconds} s. Report: ${path.join(OUT, 'report.md')}`);
+  console.log(`\n${results.length} screens, ${bad.length} failing (${bad.map(r => r.name).join(', ')}), pixel diffs ${pixelBad.length}${PIXELS ? '' : ' (informational)'}, focus failures ${focusBad.length}, errors ${errors.length}, ${report.seconds} s. Report: ${path.join(OUT, 'report.md')}`);
   process.exit(bad.length || focusBad.length || errors.length ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

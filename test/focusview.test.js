@@ -161,6 +161,7 @@ test('L3: a cut row keeps room for a chip at both edges; a row that fits is unch
     var span = pos[w.hi] + sizes[w.hi] - pos[w.lo];
     // The first drawn button steps in by room when the start is cut; the end chip needs room after the span.
     assert((m.before ? room : 0) + span + (m.after ? room : 0) <= limit, 'focus ' + i + ': chips clear of the buttons');
+    assert.strictEqual(w.room, room, 'focus ' + i + ': the room was kept');
   }
   var fits = [100, 120, 90], fp = layout(fits, 10);
   assert.deepStrictEqual(FV.windowWithRoom(fp, fits, 1000, 2, 0, room), FV.windowSlice(fp, fits, 1000, 2, 0));
@@ -170,8 +171,21 @@ test('L3: a cut row keeps room for a chip at both edges; a row that fits is unch
   assert(w1.lo <= 1 && 1 <= w1.hi);
 });
 
+test('L3 review: a focused button wider than limit - 2 * room gets the plain window and no margin, so it fits', function () {
+  var room = 96, limit = 300, sizes = [250, 250, 250], pos = layout(sizes, 10);
+  for (var f = 0; f < sizes.length; f++) {
+    var w = FV.windowWithRoom(pos, sizes, limit, f, 0, room), m = FV.more(w, sizes.length);
+    assert.deepStrictEqual(w, FV.windowSlice(pos, sizes, limit, f, 0), 'focus ' + f + ': windowSlice unchanged');
+    assert(w.lo <= f && f <= w.hi, 'focus ' + f + ' inside');
+    // The margin components.js applies: room only when the window reserved it and the start is cut.
+    var margin = w.room && m.before ? w.room : 0, span = pos[w.hi] + sizes[w.hi] - pos[w.lo];
+    assert(margin + span <= limit, 'focus ' + f + ': margin ' + margin + ' + span ' + span + ' <= ' + limit);
+    assert(margin + (pos[f] - pos[w.lo]) + sizes[f] <= limit, 'focus ' + f + ': the focused button ends inside');
+  }
+});
+
 test('L3 wiring: rows use the roomy window and step the first button in from a cut start edge', function () {
   var comp = read('js/ui/components.js');
   assert(comp.indexOf('ITV.focusview.windowWithRoom(pos, sizes, limit, this.i, this.winLo, MORE_ROOM)') >= 0);
-  assert(/more\.before && els\[win\.lo\]\) els\[win\.lo\]\.style\[rtl\(\) \? 'marginRight' : 'marginLeft'\] = MORE_ROOM/.test(comp));
+  assert(/win\.room && more\.before && els\[win\.lo\]\) els\[win\.lo\]\.style\[rtl\(\) \? 'marginRight' : 'marginLeft'\] = MORE_ROOM/.test(comp));
 });

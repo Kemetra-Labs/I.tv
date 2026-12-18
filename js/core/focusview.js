@@ -62,10 +62,18 @@
   // to that edge put the chip over a button's label ("Fast forward" read "ast forward"). When
   // the row is cut at all, the window is taken from limit - 2 * room, which leaves room for a
   // chip at either edge; room 0 (or a row that fits) gives windowSlice's window unchanged.
+  // A focused button wider than limit - 2 * room would not fit beside the room: then the window
+  // is windowSlice's, unchanged, so the button is never pushed past the edge by a margin.
+  // A window that did reserve the room says so (room: the amount); the caller steps the first
+  // drawn button in by it only then.
   function windowWithRoom(pos, sizes, limit, focus, lo, room) {
     var win = windowSlice(pos, sizes, limit, focus, lo), n = pos.length;
     if (!(room > 0) || (win.lo === 0 && win.hi === n - 1)) return win;
-    return windowSlice(pos, sizes, Math.max(1, limit - 2 * room), focus, lo);
+    var f = Math.max(0, Math.min(n - 1, focus || 0)), inner = limit - 2 * room;
+    if (!(sizes[f] <= inner)) return win;
+    var w = windowSlice(pos, sizes, inner, focus, lo);
+    w.room = room;
+    return w;
   }
 
   var api = { windowSlice: windowSlice, windowWithRoom: windowWithRoom, more: more };

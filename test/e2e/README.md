@@ -64,9 +64,13 @@ as do Magic Remote pointer behaviour and screen-reader output.
 
 | job | command | time budget (this sandbox, 4 cores) | artifacts | fails on |
 |---|---|---|---|---|
-| visual + focus | `npm run visual -- [--out=dir] [--only=regex]` | about 8 min for 80 screens and 8 x 31 focus steps (the 720p variants are screenshots only); `--only='^en-1080'` about 1 min | `<out>/report.md`, `report.json`, `actual/*.png` (full size), `diff/*.png` (changed pixels red) | a screen over the diff tolerance, a missing baseline, a focus step, a raw string key, a page error |
-| soak simulation | `npm run soak -- [--minutes=10] [--sample=20] [--lang=en\|ar]` | the minutes asked + about 20 s | `<out>/soak-report.md`, `soak-report.json` (every sample) | a page error, or a metric still growing after the warm-up |
-| both, on GitHub | Actions > `quality-lab` > Run workflow (manual only) | soak minutes + about 10 min | the `quality-lab` artifact | soak as above; the visual step is informational there (see below) |
+| visual + focus | `npm run visual -- [--only=a,b] [--no-pixels]` | about 8 min for 80 screens and 8 x 31 focus steps (the 720p variants are screenshots only); `--only=en-1080` about 1 min | `test/e2e/out/visual/`: `report.md`, `report.json`, `actual/*.png` (full size), `diff/*.png` (changed pixels red) | a screen over the diff tolerance or a missing baseline (not with `--no-pixels`), a focus step, a wrong screen or open dialog at a capture, a raw string key, a page error |
+| soak simulation | `npm run soak -- [--minutes=10] [--sample=20] [--lang=en\|ar]` | the minutes asked + about 20 s | `test/e2e/out/soak/`: `soak-report.md`, `soak-report.json` (every sample; rewritten after each one, so a run cut short keeps its samples) | a page error, or a metric still growing after the warm-up |
+| both, on GitHub | Actions > `quality-lab` > Run workflow (manual only; soak 0 / 5 / 10 / 20 / 30 min) | soak minutes + about 10 min | the `quality-lab` artifact (`test/e2e/out/`) | soak as above; visual with `--no-pixels` (see below) |
+
+Reports go to fixed, git-ignored folders under `test/e2e/out/`; no option names a path. `--only` takes plain
+substrings, comma-separated (`--only=en-1080,ar-player`; no patterns): a screen runs when its name contains one, and a
+configuration's focus steps run when its id (`en-1080`) contains one. Numbers are clamped (soak minutes 1 to 240).
 
 **Visual (L3).** Screens: Home, Live, Guide, movie detail, series detail, player overlay (fixture clip, paused, controls
 shown), Settings > Display, Settings > Phone companion (TV side; the Android companion screens are not covered). Each in
@@ -79,8 +83,12 @@ back-to-back runs here gave a changed ratio of exactly 0 on every screen.
 Baselines live in `test/e2e/visual-baselines/` at 1/4 scale (box-averaged, about 26 KB each, about 2 MB for 80), with
 `manifest.json` naming the Chromium build and platform they came from. A screen fails when more than 0.05% of its
 baseline-scale pixels move by more than 24/255 in a channel (0.3% was tried first and let a whole outlined High contrast button disappear unnoticed; two runs here differ by exactly 0). On another Chromium build or font set, expect
-differences: the report says so, and baselines must be regenerated there. Updating is explicit and per screen
-(`--update=en-1080-player,ar-1080-player`, or `--update-all` for a new environment); look at `diff/` and `actual/`
+differences: the report says so, and baselines must be regenerated there. `--no-pixels` (what the `quality-lab`
+workflow uses, since its runner's Chromium and fonts differ from the baselines' machine) still writes every diff image
+and lists the screens that differ, but only focus failures, a wrong screen or open dialog at a capture, raw string keys
+and page errors fail the run. Updating is explicit and per screen
+(`--update=en-1080-player,ar-1080-player`, which records the environment on those shots in `manifest.json`, or
+`--update-all` for a new environment, which records it once at the top); look at `diff/` and `actual/`
 first and say in the PR why each image changed. Never update a baseline only to get green.
 
 Focus steps (1920x1080 configurations): after arrows, held keys (35 ms repeats), Back to the rail, the exit dialog

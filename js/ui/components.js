@@ -609,13 +609,14 @@
     var limit = (column ? c.height : c.width) - 2 * pad - 8;
     // A cut row keeps room for its edge chips (MORE_ROOM, wider than "+12 ›" at the large text
     // size), and the first drawn button steps in from the start edge when one is cut there, so
-    // no chip covers a label. The seasons column's chips sit centred above / below it: unchanged.
+    // no chip covers a label (only when the window kept that room: a button too wide for it is
+    // shown as before, not pushed past the edge). The seasons column's chips sit centred above / below it: unchanged.
     var win = column ? ITV.focusview.windowSlice(pos, sizes, limit, this.i, this.winLo)
       : ITV.focusview.windowWithRoom(pos, sizes, limit, this.i, this.winLo, MORE_ROOM);
     this.winLo = win.lo;
     for (k = 0; k < els.length; k++) if (k < win.lo || k > win.hi) els[k].style.display = 'none';
     var more = ITV.focusview.more(win, els.length);
-    if (!column && more.before && els[win.lo]) els[win.lo].style[rtl() ? 'marginRight' : 'marginLeft'] = MORE_ROOM + 'px';
+    if (!column && win.room && more.before && els[win.lo]) els[win.lo].style[rtl() ? 'marginRight' : 'marginLeft'] = MORE_ROOM + 'px';
     this.moreMark(column, more);
   };
   // "‹ +2" / "+3 ›" at a cut edge (▲ / ▼ for the seasons column): the focus staying visible is

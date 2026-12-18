@@ -9,17 +9,19 @@
 // shim), <img> / <video> elements, localStorage size. Growth = least-squares slope after a warm-up, and a metric is
 // flagged when it is still growing: positive slope and every sample in the last third above every sample in the first.
 //
-// Usage: node test/e2e/soak.js [--minutes=10] [--sample=20] [--warmup=0.2] [--lang=en|ar] [--out=dir]
-// Writes <out>/soak-report.json and <out>/soak-report.md (default out: <tmp>/itv-soak). Exit code 1 on page errors
-// or a flagged metric (a flag is a lead to investigate, not proof of a leak; read the samples).
+// Usage: node test/e2e/soak.js [--minutes=10] [--sample=20] [--warmup=0.2] [--lang=en|ar]
+// Numbers are clamped (minutes 1..240, sample 1..600 s, warm-up 0..0.9); lang is en unless exactly ar.
+// Writes test/e2e/out/soak/soak-report.json and soak-report.md (a fixed, git-ignored folder; no option names a path),
+// rewritten after every sample so a run cut short (job timeout, Ctrl-C) still leaves its samples. Exit code 1 on page
+// errors or a flagged metric (a flag is a lead to investigate, not proof of a leak; read the samples).
 const { chromium } = require('playwright');
-const fs = require('fs'), path = require('path'), os = require('os');
+const fs = require('fs'), path = require('path');
 const lab = require('./lab.js');
 
 const arg = (k, d) => { const m = process.argv.find(a => a.indexOf('--' + k + '=') === 0); return m ? m.slice(k.length + 3) : d; };
-const MINUTES = +arg('minutes', 10), SAMPLE_S = +arg('sample', 20), WARMUP = +arg('warmup', 0.2), LANG = arg('lang', 'en') === 'ar' ? 'ar' : 'en';
-const OUT = arg('out', path.join(os.tmpdir(), 'itv-soak'));
-if (!(MINUTES > 0 && MINUTES <= 600) || !(SAMPLE_S >= 1) || !(WARMUP >= 0 && WARMUP < 1)) { console.error('bad --minutes / --sample / --warmup'); process.exit(2); }
+const clampArg = (k, d, lo, hi) => { const v = parseFloat(arg(k, '')); return Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : d)); };
+const MINUTES = clampArg('minutes', 10, 1, 240), SAMPLE_S = clampArg('sample', 20, 1, 600), WARMUP = clampArg('warmup', 0.2, 0, 0.9), LANG = arg('lang', 'en') === 'ar' ? 'ar' : 'en';
+const OUT = lab.OUT_DIR.soak;
 fs.mkdirSync(OUT, { recursive: true });
 
 // Pending timeouts and live intervals, counted in the page (wraps the globals before the app's scripts run).
@@ -66,6 +68,7 @@ const TIMER_SHIM = '(function(){var st=window.setTimeout,ct=window.clearTimeout,
       documents: m.Documents, layoutObjects: m.LayoutObjects, winListeners: listeners.window, docListeners: listeners.document, dom: page.dom, img: page.img, video: page.video,
       timeouts: page.timers.timeouts, intervals: page.timers.intervals, lsKB: Math.round(page.ls / 1024 * 10) / 10, perfEntries: page.perf, iter: counts.iterations, top: page.top });
     const l = samples[samples.length - 1];
+    writeReport(Math.round((Date.now() - t0) / 1000), true);
     console.log(`t=${l.s}s iter=${l.iter} heap=${l.heapUsedKB}KB perf=${l.perfEntries} nodes=${l.nodes} dom=${l.dom} listeners=${l.jsListeners} win/doc=${l.winListeners}/${l.docListeners} timeouts=${l.timeouts} intervals=${l.intervals} img=${l.img} ls=${l.lsKB}KB`);
   }
   async function maybeSample() { if (Date.now() >= nextSample) { nextSample += SAMPLE_S * 1000; await sample(); } }
@@ -115,33 +118,38 @@ const TIMER_SHIM = '(function(){var st=window.setTimeout,ct=window.clearTimeout,
   await toTop('home'); await p.waitForTimeout(1000);
   await sample();
   const elapsedS = Math.round((Date.now() - t0) / 1000);
-
-  // Growth analysis after the warm-up.
-  const METRICS = ['heapUsedKB', 'nodes', 'dom', 'jsListeners', 'winListeners', 'docListeners', 'timeouts', 'intervals', 'img', 'video', 'documents', 'lsKB', 'perfEntries'];
-  const warmS = Math.max(elapsedS * WARMUP, loopStart[WARM_LOOPS] || 0);
-  const post = samples.filter(x => x.s >= warmS);
-  const analysis = {};
-  METRICS.forEach(k => {
-    const xs = post.map(x => x.s), ys = post.map(x => x[k]), n = xs.length;
-    const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
-    let num = 0, den = 0; for (let j = 0; j < n; j++) { num += (xs[j] - mx) * (ys[j] - my); den += (xs[j] - mx) * (xs[j] - mx); }
-    const slope = den ? num / den : 0, third = Math.max(1, Math.floor(n / 3));
-    const first = ys.slice(0, third), last = ys.slice(n - third);
-    const growing = n >= 6 && slope > 0 && Math.min.apply(null, last) > Math.max.apply(null, first);
-    analysis[k] = { start: ys[0], end: ys[n - 1], min: Math.min.apply(null, ys), max: Math.max.apply(null, ys), slopePerHour: Math.round(slope * 3600 * 10) / 10, growing };
-  });
-  // lsKB (saved history) and perfEntries (the browser's performance timeline, capped by the engine: 250 resource
-  // entries by default) are reported, not flagged.
-  const flagged = Object.keys(analysis).filter(k => analysis[k].growing && k !== 'lsKB' && k !== 'perfEntries');
-  const report = { kind: 'browser simulation (desktop Chromium ' + b.version() + '), NOT a physical TV soak', lang: LANG, minutes: MINUTES, elapsedS, sampleS: SAMPLE_S, warmupS: Math.round(warmS),
-    clipPlayable: srv.hasClip, counts, errors: errors.slice(0, 50), errorCount: errors.length, analysis, flagged, samples };
-  fs.writeFileSync(path.join(OUT, 'soak-report.json'), JSON.stringify(report, null, 1));
-  let md = '# Soak simulation (' + report.kind + ')\n\n' + `Elapsed ${elapsedS} s, ${counts.iterations} loops (${counts.plays} plays, ${counts.played} reached 0.5 s, ${counts.zaps} zaps, ${counts.details} detail opens, ${counts.guides} guides, ${counts.offline} offline/online, ${counts.suspends} suspends), sample every ${SAMPLE_S} s, warm-up ${Math.round(warmS)} s (the larger of ${Math.round(WARMUP * 100)}% and ${WARM_LOOPS} loops), page errors ${errors.length}.\n\n`;
-  md += '| metric | first (post warm-up) | last | min | max | slope / hour | still growing |\n|---|---|---|---|---|---|---|\n';
-  METRICS.forEach(k => { const a = analysis[k]; md += `| ${k} | ${a.start} | ${a.end} | ${a.min} | ${a.max} | ${a.slopePerHour} | ${a.growing ? 'YES' : 'no'} |\n`; });
-  md += '\nlsKB (saved history / progress) is expected to grow while titles are played, and perfEntries is the browser\'s performance timeline (engine-capped); both are reported, not flagged. JS heap includes the engine\'s own performance entries and DevTools-protocol bookkeeping that a TV without a debugger attached does not keep.\n';
-  fs.writeFileSync(path.join(OUT, 'soak-report.md'), md);
+  const { md, flagged } = writeReport(elapsedS, false);
   console.log(md);
   await b.close(); srv.close();
   process.exit(errors.length || flagged.length ? 1 : 0);
+
+  // Growth analysis after the warm-up; written after every sample (partial: true) and once at the end.
+  function writeReport(elapsedS, partial) {
+    const METRICS = ['heapUsedKB', 'nodes', 'dom', 'jsListeners', 'winListeners', 'docListeners', 'timeouts', 'intervals', 'img', 'video', 'documents', 'lsKB', 'perfEntries'];
+    const warmS = Math.max(elapsedS * WARMUP, loopStart[WARM_LOOPS] || 0);
+    const post = samples.filter(x => x.s >= warmS);
+    if (!post.length) post.push.apply(post, samples.slice(-1));
+    const analysis = {};
+    METRICS.forEach(k => {
+      const xs = post.map(x => x.s), ys = post.map(x => x[k]), n = xs.length;
+      const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+      let num = 0, den = 0; for (let j = 0; j < n; j++) { num += (xs[j] - mx) * (ys[j] - my); den += (xs[j] - mx) * (xs[j] - mx); }
+      const slope = den ? num / den : 0, third = Math.max(1, Math.floor(n / 3));
+      const first = ys.slice(0, third), last = ys.slice(n - third);
+      const growing = n >= 6 && slope > 0 && Math.min.apply(null, last) > Math.max.apply(null, first);
+      analysis[k] = { start: ys[0], end: ys[n - 1], min: Math.min.apply(null, ys), max: Math.max.apply(null, ys), slopePerHour: Math.round(slope * 3600 * 10) / 10, growing };
+    });
+    // lsKB (saved history) and perfEntries (the browser's performance timeline, capped by the engine: 250 resource
+    // entries by default) are reported, not flagged.
+    const flagged = Object.keys(analysis).filter(k => analysis[k].growing && k !== 'lsKB' && k !== 'perfEntries');
+    const report = { kind: 'browser simulation (desktop Chromium ' + b.version() + '), NOT a physical TV soak', partial, lang: LANG, minutes: MINUTES, elapsedS, sampleS: SAMPLE_S, warmupS: Math.round(warmS),
+      clipPlayable: srv.hasClip, counts, errors: errors.slice(0, 50), errorCount: errors.length, analysis, flagged, samples };
+    fs.writeFileSync(path.join(OUT, 'soak-report.json'), JSON.stringify(report, null, 1));
+    let md = '# Soak simulation (' + report.kind + ')\n\n' + (partial ? '**Partial: the run is still going (or was cut short); this is the report as of the last sample.**\n\n' : '') + `Elapsed ${elapsedS} s, ${counts.iterations} loops (${counts.plays} plays, ${counts.played} reached 0.5 s, ${counts.zaps} zaps, ${counts.details} detail opens, ${counts.guides} guides, ${counts.offline} offline/online, ${counts.suspends} suspends), sample every ${SAMPLE_S} s, warm-up ${Math.round(warmS)} s (the larger of ${Math.round(WARMUP * 100)}% and ${WARM_LOOPS} loops), page errors ${errors.length}.\n\n`;
+    md += '| metric | first (post warm-up) | last | min | max | slope / hour | still growing |\n|---|---|---|---|---|---|---|\n';
+    METRICS.forEach(k => { const a = analysis[k]; md += `| ${k} | ${a.start} | ${a.end} | ${a.min} | ${a.max} | ${a.slopePerHour} | ${a.growing ? 'YES' : 'no'} |\n`; });
+    md += '\nlsKB (saved history / progress) is expected to grow while titles are played, and perfEntries is the browser\'s performance timeline (engine-capped); both are reported, not flagged. JS heap includes the engine\'s own performance entries and DevTools-protocol bookkeeping that a TV without a debugger attached does not keep.\n';
+    fs.writeFileSync(path.join(OUT, 'soak-report.md'), md);
+    return { md, flagged };
+  }
 })().catch(e => { console.error(e); process.exit(1); });

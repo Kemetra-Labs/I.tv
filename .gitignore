@@ -1,3 +1,4 @@
 node_modules/
 dist/
 *.ipk
+test/e2e/out/
