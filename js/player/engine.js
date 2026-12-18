@@ -23,10 +23,14 @@
  *            or {again: true} for a source switch of the same play; {promoted: true} when a preview
  *            (play(item, {preview: true})) becomes the real play of the same item (the repeated call
  *            itself is ignored). For start-latency / play counts (js/core/health.js StartTracker).
+ *   format({action: 'fallback'|'ok', from, to})  a live Xtream .ts the TV refused as 'unsupported' is retried ONCE as its
+ *            HLS twin (webOS only, decided by the app's altFormat hook): 'fallback' when it starts, 'ok' when the HLS picture
+ *            came up. 'from' / 'to' are format names ('ts', 'hls'), never addresses. See "Format fallback" below.
  *   diag(d)  one plain object per playback failure (also kept as engine.lastDiag), for the player's
  *            error box and a health/diagnostics module. It never holds a URL, username, password or token:
  *     { t: ms timestamp, cls: 'network'|'timeout'|'unsupported'|'unavailable'|'init'|'offline',
- *       action: 'retry'|'next-source'|'wait-network'|'fail',
+ *       action: 'retry'|'next-source'|'format-fallback'|'wait-network'|'fail',
+ *       fmtFallback: true once this play has switched format (so a final 'fail' says both formats were tried),
  *       raw: { mediaError, readyState, networkState }  (HTML5)  or  { avplayError }  (AVPlay)  or {},
  *       format: 'hls'|'ts'|'mp4'|'mkv'|'webm'|'other'  (guessed from the URL path, see formatOf),
  *       source: n (1-based), sources: m, attempt: for action 'retry' the retry about to run (1..max),
@@ -47,6 +51,17 @@
  * not the app hammering). An auto-quality switch the budget cannot pay for does not happen:
  * the stream the viewer has keeps playing instead of being killed for a lighter copy.
  *
+ * Format fallback (real-TV fix R1): when a LIVE play ends in class 'unsupported' and the app's altFormat hook names an
+ * HLS twin of the address that was just tried (an Xtream /live/.../id.ts on webOS; never the other direction), the engine
+ * makes ONE sequential attempt on that twin: the failed connection is closed first (a.stop() in _handleError), the attempt
+ * is paid from the same per-source and per-play budget as any other (so it cannot add connections), it is not retried on
+ * the source's own counter first, and it happens at most once per play (fmtDone; the viewer's own Try Again starts a fresh
+ * play-level state). If the twin fails too, the usual retries / next source / error follow and the format never flips back.
+ *
+ * Stall timers: buffering mid-play for stallTimeoutMs (live) or vodStallTimeoutMs (film / episode) reconnects; a film's
+ * reconnect resumes at the position reached (captured before the stop). Buffering within 3 s of the viewer's own seek
+ * keeps the longer live timeout (a progressive file has to fetch a new range).
+ *
  * States: 'offline' means the TV reported no network (navigator.onLine / 'offline' event, through
  * engine.setOnline); no retries are spent while waiting. 'online' restarts at once; after
  * offlineWaitMs in total (per play) the engine fails with class 'offline'.
@@ -60,7 +75,9 @@
 
   var DEFAULTS = {
     startTimeoutMs: 20000,   // no picture after this long -> treat as failure
-    stallTimeoutMs: 25000,   // buffering this long mid-play -> retry
+    stallTimeoutMs: 25000,   // live: buffering this long mid-play -> retry
+    vodStallTimeoutMs: 12000, // film / episode: a progressive file that stops delivering is not going to catch up, and a
+                              // reconnect resumes at the position (a seek's own buffering keeps the longer stallTimeoutMs)
     liveAttempts: 5,         // connection attempts per live source, first try included
     vodAttempts: 3,          // per film / episode source (the old vodRetries 2 + the first try)
     maxAttemptsPerPlay: 10,  // total attempts for one play, across every alternate source
@@ -75,7 +92,7 @@
   // [min, max, integer?] for every numeric option: bad values (NaN, strings, negatives, huge numbers
   // from a hand-edited backup) are clamped or replaced by the default, never passed to setTimeout.
   var LIMITS = {
-    startTimeoutMs: [1, 300000], stallTimeoutMs: [1, 300000],
+    startTimeoutMs: [1, 300000], stallTimeoutMs: [1, 300000], vodStallTimeoutMs: [1, 300000],
     liveAttempts: [1, 21, 1], vodAttempts: [1, 11, 1], maxAttemptsPerPlay: [1, 100, 1],
     liveRetries: [0, 20, 1], vodRetries: [0, 10, 1], // legacy names, translated below
     backoffBaseMs: [0, 60000], backoffCapMs: [0, 120000], progressEveryMs: [0, 600000], stableResetMs: [0, 300000], offlineWaitMs: [0, 900000], netPollMs: [10, 60000]
@@ -101,7 +118,15 @@
     out.liveRetries = out.liveAttempts - 1;
     out.vodRetries = out.vodAttempts - 1;
     if (out.backoffCapMs < out.backoffBaseMs) out.backoffCapMs = out.backoffBaseMs;
+    // Before the VOD timeout existed, stallTimeoutMs was the one stall timeout: a caller that still sets only that keeps
+    // its meaning for films and episodes (the new name wins when both are given).
+    var legacyStall = opts.hasOwnProperty('stallTimeoutMs') && opts.stallTimeoutMs !== null && opts.stallTimeoutMs !== '' && !isNaN(Number(opts.stallTimeoutMs));
+    if (legacyStall && !opts.hasOwnProperty('vodStallTimeoutMs')) out.vodStallTimeoutMs = out.stallTimeoutMs;
     if (typeof opts.isOnline === 'function') out.isOnline = opts.isOnline;
+    // Live address policy (js/core/livefmt.js), supplied by the app: urlFor(url) -> the address to open, altFormat(url) ->
+    // the HLS twin of a refused live .ts address or ''. Both are called for live plays only and never see a log.
+    if (typeof opts.urlFor === 'function') out.urlFor = opts.urlFor;
+    if (typeof opts.altFormat === 'function') out.altFormat = opts.altFormat;
     return out;
   }
 
@@ -130,6 +155,8 @@
     this.offlineSince = 0;
     this.switching = false;
     this.quality = null;     // autoq Controller for this play, or null (no known-quality copies)
+    this.fmtDone = false;    // this play already used its one format fallback
+    this.fmtOver = null;     // {idx, url, ok}: the HLS twin that replaces source idx after the fallback
     this.startIdx = 0;       // source index the viewer started at (retry returns here)
     this.lastSeekAt = 0;     // buffering right after a seek is not network evidence
     this.lastDiag = null;
@@ -174,7 +201,23 @@
     return on;
   };
   Engine.prototype.sourceInfo = function () { return { index: this.urlIdx + 1, count: this.urls.length }; };
-  Engine.prototype.format = function () { return formatOf(this.urls[this.urlIdx]); };
+  // The address to open for source i: the app's live format policy first (a live play only), then the twin chosen by a
+  // format fallback. Never stored, logged or emitted.
+  Engine.prototype._cur = function (i) {
+    i = i == null ? this.urlIdx : i;
+    var u = this.urls[i];
+    if (this.fmtOver && this.fmtOver.idx === i) return this.fmtOver.url;
+    if (this.live && u && typeof this.o.urlFor === 'function') {
+      try { var r = this.o.urlFor(u); if (typeof r === 'string' && r) return r; } catch (e) { /* the policy never blocks a play */ }
+    }
+    return u;
+  };
+  Engine.prototype.format = function () { return formatOf(this._cur()); };
+  // The stall timeout for the buffering that just began.
+  Engine.prototype._stallMs = function () {
+    if (this.live) return this.o.stallTimeoutMs;
+    return Date.now() - this.lastSeekAt < 3000 ? Math.max(this.o.vodStallTimeoutMs, this.o.stallTimeoutMs) : this.o.vodStallTimeoutMs;
+  };
 
   Engine.prototype.on = function (name, fn) { (this.listeners[name] || (this.listeners[name] = [])).push(fn); return this; };
   Engine.prototype.emit = function (name, a, b) {
@@ -227,6 +270,7 @@
     this.urlIdx = this.startIdx;
     this.quality = this._makeQuality(opts, this.urlIdx);
     this.lastSeekAt = 0;
+    this.fmtDone = false; this.fmtOver = null;
     this.attempt = 0;
     this.totalAttempts = 0; // a new play, a fresh connection budget
     this.lastPos = opts.startAt || 0;
@@ -314,6 +358,7 @@
     if (!list.length) return;
     var at = cur ? list.indexOf(cur) : 0;
     if (at < 0) { list = [cur].concat(list); at = 0; }
+    if (this.fmtOver && this.fmtOver.idx === this.urlIdx) this.fmtOver.idx = at; // the twin follows the source it replaces
     this.urls = list; this.urlIdx = at;
   };
 
@@ -366,7 +411,7 @@
     this._set('loading');
     this.totalAttempts++; // every load is a provider connection, whatever happens next
     try {
-      this.a.load(this.urls[this.urlIdx], this.live ? 0 : this.lastPos, this.session);
+      this.a.load(this._cur(), this.live ? 0 : this.lastPos, this.session);
     } catch (e) {
       this._handleError(ERR.INIT, { exception: String((e && e.name) || 'Error') });
       return;
@@ -404,6 +449,7 @@
         this.error = null;
         this.switching = false;
         this._set('playing');
+        if (this.fmtOver && !this.fmtOver.ok) { this.fmtOver.ok = true; this.emit('format', { action: 'ok', from: 'ts', to: formatOf(this.fmtOver.url) }); }
         this._armStableReset();
         this._armQualityUp();
         break;
@@ -415,7 +461,7 @@
           this._clear('qup');    // ...and the climb back up starts over
           this.stats.buffering++;
           this._set('buffering');
-          this._timer('stall', this.o.stallTimeoutMs, function () { self._handleError(ERR.TIMEOUT); });
+          this._timer('stall', this._stallMs(), function () { self._handleError(ERR.TIMEOUT); });
           // Auto quality evidence: one buffering episode. Buffering the viewer caused
           // by seeking is not evidence about the network, so it never counts.
           if (this.quality && Date.now() - this.lastSeekAt > 3000) {
@@ -460,7 +506,7 @@
     var d = {
       t: Date.now(), cls: cls, action: action, raw: raw || {}, format: this.format(),
       source: this.urlIdx + 1, sources: this.urls.length, attempt: this.attempt, maxAttempts: this.maxRetries(),
-      totalAttempts: this.totalAttempts, maxTotalAttempts: this.o.maxAttemptsPerPlay, capped: !!capped,
+      totalAttempts: this.totalAttempts, maxTotalAttempts: this.o.maxAttemptsPerPlay, capped: !!capped, fmtFallback: !!this.fmtOver,
       live: !!this.live, kind: this.item ? this.item.kind : '', itemId: this.item ? this.item.id : ''
     };
     this.lastDiag = d;
@@ -473,14 +519,23 @@
   // alternate may open a connection, however many alternates remain.
   Engine.prototype._handleError = function (code, raw) {
     this._clear();
+    // A film reconnects where it stopped: take the position before the stop releases the stream (the next load starts at
+    // lastPos; a stop makes the platform report 0).
+    if (!this.live) { var at = this.position(); if (at > 0) this.lastPos = at; }
     try { this.a.stop(); } catch (e) { /* ignore */ }
     var max = this.maxRetries();
+    // The one format fallback (see "Format fallback" above): a live address the TV refused as unsupported that has an HLS twin.
+    var twin = '';
+    if (code === ERR.UNSUPPORTED && this.live && !this.fmtDone && typeof this.o.altFormat === 'function') {
+      try { twin = this.o.altFormat(this._cur()) || ''; } catch (e) { twin = ''; }
+      if (typeof twin !== 'string' || twin === this._cur()) twin = '';
+    }
     // Codec errors and invalid addresses don't get better (a live 'unsupported' gets one more try:
-    // some TVs report a refused first connection that way).
-    var retryable = (code !== ERR.UNSUPPORTED && code !== ERR.UNAVAILABLE) || (code === ERR.UNSUPPORTED && this.live && this.attempt === 0);
+    // some TVs report a refused first connection that way). With a twin to try, that try is the twin.
+    var retryable = (code !== ERR.UNSUPPORTED && code !== ERR.UNAVAILABLE) || (code === ERR.UNSUPPORTED && this.live && this.attempt === 0 && !twin);
     var canRetry = retryable && this.attempt < max;
     var hasNext = this.urlIdx < this.urls.length - 1;
-    if (!this.attemptsLeft() && (canRetry || hasNext)) {
+    if (!this.attemptsLeft() && (canRetry || hasNext || twin)) {
       // The budget, not this source, is what stopped the play: say so (diag.capped).
       this._diag(code, raw, 'fail', true);
       this._fail(code);
@@ -499,6 +554,15 @@
       this.session++; // drop late events from the failed attempt
       this._timer('retry', delay, function () { self._start(); });
       return;
+    }
+    if (twin) {
+      var from = this.format();
+      this._diag(code, raw, 'format-fallback');
+      this.fmtDone = true;
+      this.fmtOver = { idx: this.urlIdx, url: twin, ok: false };
+      this.attempt = 0; this.switching = true;
+      this.emit('format', { action: 'fallback', from: from, to: formatOf(twin) });
+      this._start(); return;
     }
     if (this.urlIdx < this.urls.length - 1) {
       this._diag(code, raw, 'next-source');
@@ -579,6 +643,7 @@
     // Try Again is the viewer's own action: a fresh connection budget.
     this.attempt = 0;
     this.totalAttempts = 0;
+    this.fmtDone = false; this.fmtOver = null; // the viewer's own new try: the policy decides the format again
     this.urlIdx = this.quality && this.quality.manual ? this.quality.idx : this.startIdx;
     if (this.quality) this.quality.resetTo(this.urlIdx);
     this.error = null; this.offlineSpent = 0; this.switching = false;
@@ -632,6 +697,23 @@
     this.a.seek(t);
     this.lastPos = t;
     return true;
+  };
+
+  // What the platform reports about the buffer, for the percentage the player shows while buffering. Only what it really
+  // reports: {pct: 0-100} (AVPlay's own buffering progress), {ahead: seconds buffered ahead of the position} (HTML5), or
+  // null (nothing reported: the player shows "Buffering" without a number).
+  Engine.prototype.bufferInfo = function () {
+    try {
+      if (typeof this.a.bufferingPercent === 'function') {
+        var p = this.a.bufferingPercent();
+        return typeof p === 'number' && p >= 0 && p <= 100 ? { pct: Math.round(p) } : null;
+      }
+      if (typeof this.a.bufferedAhead === 'function') {
+        var s = this.a.bufferedAhead();
+        return typeof s === 'number' && isFinite(s) && s >= 0 ? { ahead: s } : null;
+      }
+    } catch (e) { /* no report */ }
+    return null;
   };
 
   Engine.prototype.position = function () { try { var p = this.a.position(); return p > 0 ? p : this.lastPos; } catch (e) { return this.lastPos; } };

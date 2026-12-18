@@ -2,7 +2,7 @@
 
 One page for whoever continues this work (a person or an agent). Update it with every batch.
 
-_Last updated: 2026-12-17: honest Top 10, poster halo, tonight's ticket, remote rhythm / chase scrolling. Before that, 2026-12-16: visual calibration screen + INFO panel (see "Visual calibration + INFO panel"), everyday Arabic (UX/UI council recommendation 3; see "Everyday Arabic" below). Before that, Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
+_Last updated: 2026-12-18: real-TV playback fixes (R1: live Xtream on webOS, VOD stall timeout, buffering percentage). Before that, 2026-12-17: honest Top 10, poster halo, tonight's ticket, remote rhythm / chase scrolling. Before that, 2026-12-16: visual calibration screen + INFO panel (see "Visual calibration + INFO panel"), everyday Arabic (UX/UI council recommendation 3; see "Everyday Arabic" below). Before that, Arabic synopses from TMDB (films, series and episodes; see the Library capability row). Before that, poster progress bars (every started film, episode and series card shows how far it got; see the Library capability row). Before that, progressive catalog loading (live, then movies, then series; catalog build in time slices; see "Progressive catalog loading"). Before that, cinema mode (Red on detail pages and in films / episodes; see "Cinema mode"). Before that, 2026-12-15, branch `claude/project-thread-fcume5`: player controls (episodes panel, previous / next
 episode, FF / RW steps, pause badge, Go to time; see "Player controls"), after Zezo T.V branding (logo, icons, splash, launch
 intro, backdrops; see "Branding") and the close-out of rounds 4-11. Package id and repository stay `com.kemetralabs.itv`, version 1.0.0. The full
 round 4-11 report is [docs/REPORT-R4-R11.md](REPORT-R4-R11.md); the real-device checklist is
@@ -29,6 +29,8 @@ Also 2026-12-17: context-aware viewing preferences (lane H1). The viewer can rem
 Also 2026-12-17: playback seek ergonomics and recovery (lane H2). Audit first (docs/EVOLUTION.md H2 lists what already existed and what was fixed); the ledger section below has the details. Real defects fixed: a held skip key showed "+0 s", a forward skip near the end jumped backwards, the engine accepted NaN / out-of-range / not-loaded seeks, a skip pending across a source switch or an error fired on the next load, the last progress was lost when the TV was waiting for the network or after a failure and when the app exited, switched profile or slept out (flush before stop), and error messages could not name an ended subscription or an unknown class. New pure `js/core/playerr.js` and two messages (EN + AR). IMPLEMENTED AND VERIFIED (unit, `test/playback-h2.test.js`, `test/playerr.test.js`); native behaviour DEVICE VALIDATION REQUIRED (TEST-MATRIX PB-1). Known limits: a skip or Go to time requested while the stream is still loading, retrying or offline is dropped (a pending skip is also dropped by an automatic quality step); an error on a play with an ended account report shows the ended-subscription message instead of the attempts cap. Intro / recap / credits skip stays NOT SUPPORTED / DEFERRED.
 
 Also 2026-12-17: My Entertainment Insights (lane E2). An optional, off-by-default, per-profile view of the viewing this TV really observed: minutes in the last 7 days, and the last 7 complete days against the 7 before, per-day minutes, favorite genres, most watched channels and titles, and films / episodes finished (Settings > Personal > My Entertainment Insights, the last row, shown even when off). Collected only from the engine's own playback ticks (never pause, buffering, previews, the Home background, private sessions, hidden or adult content), kept as a bounded local daily-bucket sidecar for 60 days, labelled with when counting began, never exported, transferred, shared or shown anywhere else. IMPLEMENTED AND VERIFIED (unit); DEVICE VALIDATION REQUIRED (INS-1). See the section "My Entertainment Insights" below.
+
+Also 2026-12-18: real-TV playback fixes (R1), from Ahmed's own LG TV (webOS HTML5 video). Series stopped often (Health: 16 buffering events, 8 reconnects from the 25 s stall timer; resume after a reconnect worked) and live Xtream `.ts` channels failed as "unsupported". Fixed in code: Auto live format (HLS on webOS) with one sequential fallback from `.ts` to the same channel's `.m3u8`, a separate 12 s VOD stall timeout, and a buffering indicator with a percentage. Nothing was run on a TV; device gates are TEST-MATRIX TV-PB-2. See "Real-TV playback fixes (R1)" at the end of this ledger.
 
 Also 2026-12-17: quality lab, fault injection and fuzzing (lane L1). `test/fuzz-l1.test.js` (29 Node tests, about 2 s, seeded and bounded, no random CI run) feeds hostile input to M3U, XMLTV, the Xtream normalizers and `loadCatalog` (scripted faulty provider), title parsing and `titleKey`, transfer codes, the companion wire protocol (JS side) and Library load, and checks: no throw, a time budget per input, no prototype pollution, no login in redacted text, typed and finite output. Defects it found and the smallest fixes (valid input behaves as before): XMLTV quadratic scan on an opening tag without its closing tag (bounded tag length: an opening tag longer than 1024 characters is dropped, which no real guide produces; scan stops at the last closing tag); XMLTV ids that are Object.prototype member names (skipped; guide lookups use own-property checks); a negative-length programme (default length); Xtream hostile JSON (`hasOwnProperty` / `toString` keys, null EPG rows, reserved category ids, unbounded status error code); `Health.sanitizeDeep` and `U.extend` `__proto__` keys; quadratic `titles.parse` on huge titles (over 600 characters is left as written; the titles cache version is unchanged, so already-cached parses stay until the next refresh); Library load of wrong-typed or bad saved data (each container keeps its valid entries, wrong-typed settings fall back to their default) and a refused (quota) write now stays dirty for the next flush; `Catalog.get` of Object.prototype member names; an empty M3U channel name; and a wall-clock time bomb in `test/epgmap.test.js`. Full list and the open items (a half-written `pinHash` reads as no PIN; `info.status` unbounded) in [docs/EVOLUTION.md](EVOLUTION.md) (L row). No defect found in transfer codes, the companion wire protocol or redaction. IMPLEMENTED AND VERIFIED (unit); no device behaviour changed.
 
@@ -181,6 +183,7 @@ Evidence key: "unit" = Node tests under `test/`; "desktop" = Playwright in deskt
 | Library (R5) | Intro / recap / credits skip | NOT SUPPORTED / DEFERRED (no source supplies reliable markers; lane H1 did not add one) | round 5 notes; docs/EVOLUTION.md H1 |
 | Player (H1) | Remembered audio language, subtitle language / Off and aspect per series and per live channel; Reset to profile defaults | IMPLEMENTED AND VERIFIED (unit, real player screen with a stubbed engine); native track behaviour on AVPlay / HTML5 DEVICE VALIDATION REQUIRED | test/trackprefs.test.js; TEST-MATRIX TP-1 |
 | Player (H2) | Seek and skip polish, Go to time, error classification with evidence, progress and resume robustness | IMPLEMENTED AND VERIFIED (unit, real engine and player screen on a fake clock); native AVPlay / HTML5 seek and error reporting DEVICE VALIDATION REQUIRED | test/playback-h2.test.js, test/playerr.test.js; TEST-MATRIX PB-1 |
+| Player (R1) | Real-TV playback fixes: live Xtream on webOS (Auto format = HLS, one fallback from `.ts` to `.m3u8`, per-TV memory), separate VOD stall timeout (12 s), buffering percentage in the player | IMPLEMENTED AND VERIFIED (unit, real engine and player screen on a fake clock); behaviour on the TV DEVICE VALIDATION REQUIRED (TV-PB-2) | docs/EVOLUTION.md R1; section below |
 | Library (H2) | Intro / recap / credits skip | STILL NOT SUPPORTED / DEFERRED (no guessed offsets, no fingerprinting) | docs/EVOLUTION.md H2 |
 | Personal (E2) | My Entertainment Insights: observed viewing minutes (last 7 days, and the 7 complete days to yesterday vs the 7 before, per day), favorite genres, most watched channels and titles, finished films / episodes; opt-in, per profile, Delete and off controls, 60-day retention, coverage-labelled | IMPLEMENTED AND VERIFIED (unit, real screen on a fake DOM and clock); counting accuracy on AVPlay / HTML5 and live time events DEVICE VALIDATION REQUIRED | test/insights.test.js, test/insights-screen.test.js, TEST-MATRIX INS-1 |
 | Smart sports (I1) | My teams & programmes: names the viewer follows (team, league, programme) found in the guide already loaded, a personal today / tomorrow list (now, up next, later) on channels playable now, confidence labels, Not sure list, corrections, reminder once per programme, Watch now through the ordinary player; plus the Sports Center DST day fix | IMPLEMENTED AND VERIFIED (unit, real screen on a fake DOM and clock, DST zones); behaviour on a TV with a real guide DEVICE VALIDATION REQUIRED | test/sports-guide.test.js, test/sports-guide-screen.test.js; TEST-MATRIX SP-2; docs/EVOLUTION.md I1 |
@@ -2430,3 +2433,114 @@ real screen on a fake DOM with the real `VList` and dialogs: states, adding and 
 tomorrow, gates for revoked, hidden, adult, Kids, unavailable, ended / banned / disabled sources and a failing subscription store, the guide end of the playable channels, Watch now with no engine call, reminders, corrections,
 private session, delete, focus / day / scroll on return, sliced builds, Arabic, hostile text, wiring). Both use only injected clocks and
 pass with the system clock shifted by plus or minus 400 days.
+
+## Real-TV playback fixes (R1) (2026-12-18)
+
+Evidence from the owner's LG TV (webOS, HTML5 video), read from the Health screen: (1) series stop often. Episodes are
+progressive `.mkv` over HTTP with about 30 s of buffer and the provider's throughput dips: 16 buffering events and 8 reconnects
+(each reconnect is the 25 s `stallTimeoutMs` firing); resuming after a reconnect works. (2) Live Xtream channels, which are
+requested as `/live/user/pass/id.ts` (the default `liveFormat` was `ts`), fail as "unsupported". Nothing below was run on a
+TV; this is what the code now does and what the unit tests pin.
+
+### Audit (what the code did before this change)
+
+- **Platform detection** (`js/platform.js`): `isTizen` = `window.tizen.tvinputdevice` or a Tizen user agent; `isWebos` = not
+  Tizen and (`PalmSystem` / `webOSSystem` / `webOS` or a `Web0S` / `webOS` user agent); the name is `tizen`, `webos` or `browser`.
+  `createAdapter` returns the AVPlay adapter only on Tizen with `webapis.avplay`; every other case (webOS, a browser, a Tizen
+  without AVPlay) gets the HTML5 adapter.
+- **What the webOS (HTML5) adapter reports** (`js/player/html5.js`): events `playing`, `waiting` (also from `stalled`), `paused`,
+  `ended`, `time` (timeupdate), `ready` + `tracks` (loadedmetadata), `error` with `{mediaError, readyState, networkState}`;
+  readable state: `currentTime`, `duration`, `paused`, `buffered` ranges, `readyState`. The buffered ranges were never read; the
+  player showed an unnumbered "Buffering...". Error mapping: MediaError 3 is `unsupported`; MediaError 4 with `readyState` 0 is
+  `network` for the first two failures of the same address in a row and `unsupported` on the third (the adapter gives a dead or
+  refused connection the benefit of the doubt); 4 after metadata is `unsupported`; 2 is `network`.
+- **What AVPlay reports** (`js/player/avplay.js`): `onbufferingstart` / `onbufferingcomplete` (mapped to `waiting` / `playing`),
+  `oncurrentplaytime`, errors by name. The API also has `onbufferingprogress(percent)`, which was not subscribed. It is now
+  (device-unverified: written from the API reference).
+- **`formatOf` and "unsupported"**: `formatOf` guesses the container from the path only (`ts`, `mts`, `m2ts` = ts; `m3u8`, `m3u` = hls;
+  an Xtream `/live/u/p/id` without extension = ts). Class `unsupported` is not retried except for one more live try at attempt 0;
+  `playerr.classify` names the format only with decode evidence (MediaError 3, or 4 after metadata) and otherwise gives the
+  ambiguous message plus the `err.tryFormat` hint (the other live format, by hand in Settings > Sources > Edit).
+- **Why the live `.ts` play failed**: every saved Xtream source carried `liveFormat: 'ts'` (`sources.validate` stored `ts` unless
+  `m3u8`, the edit form defaulted to `ts`), so `xtream.streamUrl` built `.../live/user/pass/id.ts` and the webOS HTML5 player
+  refused it. The class the Health screen shows (`unsupported`) is what the adapter reports after its three early MediaError 4
+  failures (or a MediaError 3); the raw MediaError code on the TV has not been read (TV-PB-2 asks for it). That webOS plays HLS
+  but not a raw live MPEG-TS address over `<video>` is the owner's observation plus the adapter's documented comment; it is not
+  proven here. Samsung AVPlay plays MPEG-TS; no evidence of the same bug on Tizen, so Tizen is unchanged.
+
+### A) Live (the `.ts` bug)
+
+- New pure module `js/core/livefmt.js`. Source `liveFormat` is now `''` (Auto, stored when the viewer did not choose), `'m3u8'`
+  (HLS) or `'ts'` (MPEG-TS). Auto means HLS on webOS and MPEG-TS everywhere else. The Settings > Sources form cycles Auto, HLS,
+  MPEG-TS; a new Xtream source starts on Auto. The catalog keeps the address `xtream.streamUrl` builds (`ts` unless `m3u8`); the
+  format a play really opens is decided when the play starts (`Engine` option `urlFor`, supplied by `app.js`), so a cached
+  catalog needs no rebuild, learned source statistics (keyed by the catalog address) are not reset, and nothing is probed.
+  The address of a play is matched to a configured Xtream source by its own credentials prefix (host, user, password), so a
+  backup channel from another source is judged by that source; an address that matches no Xtream source, films, episodes,
+  catch-up (`/timeshift/`), M3U sources and any address with a query are never rewritten.
+- **Decision on the default versus an explicit choice.** Saved sources made before this change all carry `'ts'` whether or not
+  the viewer chose it, and nothing can tell them apart. Conservative rule: an existing `'ts'` is kept as the viewer's choice.
+  On webOS only, a live play of such a source that ends in class `unsupported` falls back ONCE to the HLS address of the same
+  channel (see below), says so in a short toast, and the TV remembers that this source needs HLS here, so the next plays start
+  as HLS. An explicit `'m3u8'` is never changed. On Tizen and the browser nothing changes (Auto = MPEG-TS; no fallback). The cost
+  for an old save on webOS is one slow first play per source (three refused MPEG-TS connections and their 2 s + 4 s waits, then
+  the HLS twin). A viewer who wants MPEG-TS again edits the source and saves it: that clears the memory and the next play asks
+  for MPEG-TS. The unused library preference `liveFormat` (default `ts`, no Settings control, read by nothing) is left alone.
+- **Engine fallback** (`js/player/engine.js`): when a LIVE play ends in class `unsupported` and the app's `altFormat` hook names an
+  HLS twin of the address just tried (webOS, Xtream `.ts` only; never the other direction), the failed connection is closed
+  (as for any retry), the twin is opened as the next sequential attempt, and the engine emits `diag` action `format-fallback`
+  (format `ts`, no address) and a `format` event (`fallback`, then `ok` when the picture is up). It takes the twin instead of
+  the live "one more try" of the refused address. It is paid from the same per-source and 10-attempt per-play budget: with
+  one attempt left the play stops capped, no extra connection opens. At most one fallback per play (`fmtDone`); if the twin fails
+  too, the usual retries, backups and final error follow and the format never flips back; the viewer's own Try Again starts the
+  play-level state over (a fresh budget, one fallback again). "Unsupported" here includes HTML5 MediaError 4 with `readyState`
+  0 after the adapter's three early failures: that is the adapter's own conclusion and is not decode evidence, so a dead or
+  expired `.ts` channel also costs one HLS attempt (in budget, once per play). When both were tried the error box says so
+  (`err.triedBoth`) instead of suggesting a format that was just refused; the existing hint now names the format the failed
+  address really used, not the saved setting.
+- **Memory** (`LF.Device`, store key `devfmt`, owned by `app.js`): a hashed source fingerprint (`sources.fingerprint`: type + host +
+  user, hashed) with a timestamp, at most 12 sources, set only when the HLS picture of a fallback came up, cleared when the
+  viewer saves the source. It is a fact about this TV, so it is outside every profile, the transfer code, the settings backup and the
+  phone companion (tests read those sources and outputs). A private session does not matter: nothing about viewing is stored.
+- **Health**: the Health sources carry the format this TV really uses (`app.sourcesForHealth`), so the "keeps failing as ... try
+  HLS" advice follows the effective format (an Auto source on webOS is HLS, so it advises nothing); a `format-fallback` counts as
+  an unsupported MPEG-TS for that source (it is not a failed play); an info row says when the TV remembered HLS for a source
+  and how to undo it. No address, login, password or source name reaches the report (tested).
+
+### B) VOD stalls
+
+- `vodStallTimeoutMs` (default 12000, limits 1..300000, runtime `setOptions` too) for films and episodes; live keeps
+  `stallTimeoutMs` 25000. A caller that sets only the old `stallTimeoutMs` still sets both (legacy meaning); the new name wins.
+  Buffering within 3 s of the viewer's own seek keeps the longer timeout (a progressive file has to fetch a new range).
+  Trade-off, stated: three stalls in a row on one source now end the play after about 42 s (12 + 2 + 12 + 4 + 12) instead
+  of about 81 s; the budget (3 attempts per film source, 10 per play) and the 30 s stable-play refill are unchanged.
+- Resume: a reconnect loads at `lastPos`; the existing path was right but `lastPos` was only updated by `timeupdate` events, so the
+  engine now reads the position before releasing the stream (a stop makes HTML5 report 0) and a failure reports the position
+  reached. One connection at a time is pinned (the adapter's `load` closes the previous source; tests assert no overlap).
+- Buffering indicator (`js/ui/screen-player.js`, `css/app.css`): "Buffering 40%" under the spinner and in the OSD status line.
+  Definition: HTML5 = seconds of video buffered ahead of the position (`buffered` range holding `currentTime`) as a share of a
+  10 s target, in steps of 5 %, never 100 while still buffering; AVPlay = its own `onbufferingprogress` number; nothing reported
+  (or a platform without a buffer report) = "Buffering..." with no number. Redrawn at most twice a second, only while buffering,
+  only when the text changed; it is not focusable, takes no key and does not change the remote contract (tested: the same keys give
+  the same results buffering or not); English and Arabic (`جارٍ التحميل 40%`, centred, text direction automatic), large-text size.
+  The percentage is a display aid, not a measurement of throughput or of how long the wait will be.
+
+### C) Prefer HLS for series
+
+Not done beyond what already existed, by decision. `xtream.ext()` already accepts a provider-supplied `container_extension`
+of `m3u8` for a film or episode and builds the `.m3u8` address; nothing rewrites it and nothing is guessed. Asking a provider
+for `.m3u8` where it did not say it offers one needs a probe (a second connection or a test request), which is forbidden, so no
+further HLS preference is possible. Remaining mitigations for stalling series: the shorter VOD stall timeout, the reconnect
+that resumes at the position, the visible percentage, and the viewer's own choices (another source, another quality). No Health
+note was added for this (nothing truthful and small to say beyond the buffering count the screen already shows).
+
+### Tests and gates
+
+`test/tv-playback-r1.test.js` (30: address policy, `streamUrl` / `formatOf` / `validate`, webOS Auto, the fallback once, no loop
+when HLS also fails, the budget, Tizen and explicit HLS unchanged, the device memory and its absence from transfer / backup /
+profile code, stall timers per kind and after a seek, option validation and the legacy name, resume position, `bufferPercent`,
+adapter reads, Health, texts, docs) and four more screen tests in `test/playback-h2.test.js` (indicator states through the real
+player screen, redraw rate, keys unchanged, error text after both formats). Real engine and screen on a fake clock; no wall
+clock, no network; pass with the system clock shifted by plus or minus 400 days (a Date shim preload kept outside the repository).
+DEVICE VALIDATION REQUIRED: TEST-MATRIX TV-PB-2 (webOS: a live `.ts` channel plays as HLS and the raw MediaError is recorded;
+a series stall shows the percentage and recovers within about 12 s of the stall; Tizen live unchanged).

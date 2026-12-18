@@ -144,7 +144,23 @@
     return -1;
   }
 
-  var api = { SKIP_STEPS: SKIP_STEPS, RAMP_WINDOW_MS: RAMP_WINDOW_MS, LEVEL_MS: LEVEL_MS, MIN_GAP_MS: MIN_GAP_MS, SkipRamp: SkipRamp, skipParts: skipParts,
+  // The buffering percentage the player shows (real-TV fix R1). Defined, not estimated: with {pct} (a platform that reports its
+  // own progress, AVPlay) that number; with {ahead} (HTML5: seconds buffered ahead of the position) the share of a
+  // BUFFER_TARGET_SEC-second target, rounded to 5 %, never 100 while still buffering (100 means playing). No report (null,
+  // NaN, a negative) gives -1: the player then says "Buffering" with no number, it never invents one.
+  var BUFFER_TARGET_SEC = 10;
+  function bufferPercent(info, targetSec) {
+    if (!info || typeof info !== 'object') return -1;
+    var n;
+    if (typeof info.pct === 'number' && isFinite(info.pct) && info.pct >= 0) n = Math.round(info.pct);
+    else if (typeof info.ahead === 'number' && isFinite(info.ahead) && info.ahead >= 0) {
+      var tgt = typeof targetSec === 'number' && targetSec > 0 ? targetSec : BUFFER_TARGET_SEC;
+      n = Math.round(100 * info.ahead / tgt / 5) * 5;
+    } else return -1;
+    return Math.max(0, Math.min(99, n));
+  }
+
+  var api = { BUFFER_TARGET_SEC: BUFFER_TARGET_SEC, bufferPercent: bufferPercent, SKIP_STEPS: SKIP_STEPS, RAMP_WINDOW_MS: RAMP_WINDOW_MS, LEVEL_MS: LEVEL_MS, MIN_GAP_MS: MIN_GAP_MS, SkipRamp: SkipRamp, skipParts: skipParts,
     seekTarget: seekTarget, clockFields: clockFields, typeDigit: typeDigit, typeInto: typeInto, fieldsToSec: fieldsToSec, checkTime: checkTime, parseClock: parseClock,
     END_MARGIN: END_MARGIN, adjacentEpisode: adjacentEpisode, seasonIndexOf: seasonIndexOf };
   if (isNode) module.exports = api;

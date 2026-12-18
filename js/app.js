@@ -1944,7 +1944,32 @@
     document.body.className = 'platform-' + P.name;
 
     // Retry count and start timeout come from Settings > Playback; the engine validates them again.
-    app.engine = new ITV.player.Engine(P.createAdapter($('video'), $('avplay')), U.extend({ isOnline: P.online }, app.lib.engineOptions()));
+    // Real-TV fix R1 (js/core/livefmt.js): which live format an Xtream source gets on THIS TV. Auto means HLS on webOS (its HTML5
+    // player refuses live MPEG-TS as "unsupported"); a viewer's explicit HLS stays HLS; MPEG-TS that the TV refuses falls back once to
+    // HLS (webOS only, decided by the engine) and the source is remembered here as needing HLS. That memory is a per-TV fact kept
+    // under its own store key (hashed source fingerprint only): not in a profile, a transfer code, a settings backup or the companion.
+    var LF = ITV.livefmt;
+    app.devFmt = new LF.Device(app.store);
+    var liveFmtCtx = { webos: P.name === 'webos', hls: function (src) { return !!(src && app.devFmt.needs(ITV.sources.fingerprint(src))); } };
+    // The format a source's live channels start in on this TV ('ts' | 'm3u8'), for Health and diagnostics.
+    app.liveFormatOf = function (src) { return LF.effective(src, liveFmtCtx); };
+    // Sources as Health reads them: the same records with the live format this TV really uses (an Auto source on webOS is HLS).
+    app.sourcesForHealth = function () {
+      return (app.sources || []).map(function (s) {
+        if (!s || s.type !== 'xtream') return s;
+        var o = U.extend({}, s); o.liveFormat = app.liveFormatOf(s); o.hlsOnThisTv = app.devFmt.needs(ITV.sources.fingerprint(s)); return o;
+      });
+    };
+    app.engine = new ITV.player.Engine(P.createAdapter($('video'), $('avplay')), U.extend({ isOnline: P.online,
+      urlFor: function (url) { return LF.resolve(url, app.sources, liveFmtCtx); },
+      altFormat: function (url) { return LF.alternate(url, app.sources, liveFmtCtx); } }, app.lib.engineOptions()));
+    app.engine.on('format', function (d) {
+      var E = app.engine;
+      if (d.action === 'fallback') { if (!E.preview) app.toast(t('player.fmtFallback'), 5000); return; }
+      // The HLS picture came up where MPEG-TS was refused: remember it for this source on this TV (once), and say so.
+      var src = LF.sourceOfUrl(E.urls[E.urlIdx], app.sources);
+      if (src && app.devFmt.mark(ITV.sources.fingerprint(src), Date.now()) && !E.preview) app.toast(t('player.fmtRemembered'), 5000);
+    });
     app.engine.setAspect(app.lib.pref('aspect'));
     initHomeBg();
     app.applySubStyle();

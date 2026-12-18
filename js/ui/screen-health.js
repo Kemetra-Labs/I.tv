@@ -72,7 +72,7 @@
       var caps = {};
       try { caps = ITV.caps.probe(); } catch (e) { caps = {}; }
       return { version: app.version, platform: P.info(), caps: caps, gzip: ITV.sources.gzipSupport(),
-        sources: app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, now: Date.now(), tmdb: app.tmdbState ? app.tmdbState() : 'off',
+        sources: app.sourcesForHealth ? app.sourcesForHealth() : app.sources, epgUrls: (app.epgUrls || []).length, guideAt: app.guideAt || 0, now: Date.now(), tmdb: app.tmdbState ? app.tmdbState() : 'off',
         visual: app.visualCap ? app.visualCap() : null, epgUnresolved: app.epgUnresolved ? app.epgUnresolved() : 0 };
     }
     function problems() { var h = H(); return (h && h.problems(ctx())) || []; }
@@ -136,6 +136,7 @@
         case 'guideMissing': r.label = t('health.p.guideMissing'); r.note = t('health.a.refreshGuide'); r.action = refreshGuide; break;
         case 'epgMap': r.label = I18N.plural('health.p.epgMap', p.params.n); r.note = t('health.a.epgMap'); break;
         case 'guideMatch': r.label = t('health.p.guideMatch', { p: p.params.p }); r.note = t('health.a.guideMatch'); break;
+        case 'liveHls': r.label = t('health.p.liveHls', { s: sname }); r.note = t('health.a.liveHls'); r.action = function () { editSource(src); }; break;
         case 'liveFormat': r.label = t('health.p.liveFormat', { s: sname, c: p.params.c, n: p.params.n }); r.note = t('health.a.liveFormat', { f: p.params.f }); r.action = function () { editSource(src); }; break;
         case 'playNetwork': r.label = I18N.plural('health.p.playNetwork', p.params.n); r.note = t('health.a.playNetwork'); break;
         case 'playOffline': r.label = I18N.plural('health.p.playOffline', p.params.n); r.note = t('health.a.playOffline'); break;
