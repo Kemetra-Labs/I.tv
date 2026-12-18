@@ -48,6 +48,14 @@ test('a UHD canvas in a browser (dpr 2) is reported as raster pixels, not as a 4
   assert.strictEqual(valueOf(g, 'ceilings'), null, 'no ceilings given: not reported');
 });
 
+test('no reported pixel ratio: the drawn-pixels row stays not reported, never an assumed 1', function () {
+  var r = browserRoot({}); r.devicePixelRatio = undefined;
+  var f = DF.collect({ root: r, ceilings: CEIL });
+  assert.strictEqual(valueOf(f, 'dpr'), null);
+  assert.strictEqual(valueOf(f, 'raster'), null);
+  assert.strictEqual(valueOf(f, 'viewport') !== null, true);
+});
+
 test('webOS: PalmSystem.deviceInfo (JSON string) and webOS.deviceInfo when webOSTV.js is present', function () {
   var r = browserRoot();
   r.PalmSystem = { deviceInfo: JSON.stringify({ screenWidth: 3840, screenHeight: 2160, modelName: 'X' }) };
@@ -138,7 +146,7 @@ test('reading facts changes nothing: tiers and artwork ceilings are the same bef
 
 test('Health Center shows Display facts, loaded with the screen; EN and AR strings', function () {
   var app = read('js/app.js'), health = read('js/ui/screen-health.js');
-  assert(/health: \['js\/core\/displayfacts\.js', 'js\/ui\/screen-health\.js'\]/.test(app), 'loaded on first use with the Health Center');
+  assert(/health: \['js\/ui\/screen-health\.js', 'js\/core\/displayfacts\.js'\]/.test(app), 'loaded on first use with the Health Center, after it so a failed load never blocks Health');
   assert(health.indexOf('displayRows(out)') > 0 && health.indexOf('ITV.displayfacts.describe') > 0);
   ['en', 'ar'].forEach(function (lang) {
     I.setLang(lang);

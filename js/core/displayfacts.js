@@ -99,9 +99,9 @@
     f.screenH = px(attempt(function () { return r.screen.height; }));
     f.layoutScale = f.viewportW !== null ? Math.round(f.viewportW / LAYOUT_W * 1000) / 1000 : null;
     f.cssZoom = zoomOf(r);
-    if (f.viewportW !== null && f.viewportH !== null) {
-      var d = f.dpr !== null ? f.dpr : 1;
-      f.rasterW = Math.round(f.viewportW * d); f.rasterH = Math.round(f.viewportH * d);
+    // Only when the pixel ratio was reported: an assumed ratio of 1 would show a number the TV never gave.
+    if (f.viewportW !== null && f.viewportH !== null && f.dpr !== null) {
+      f.rasterW = Math.round(f.viewportW * f.dpr); f.rasterH = Math.round(f.viewportH * f.dpr);
     }
     var pi = palmInfo(r);
     if (pi) { f.webosVideoW = px(pi.screenWidth); f.webosVideoH = px(pi.screenHeight); }
