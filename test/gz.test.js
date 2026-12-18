@@ -117,3 +117,25 @@ test('loadEpg with only a skipped .gz guide reports it as unavailable', function
     console.log('gz tests passed');
   });
 });
+
+test('loadEpg names why no guide loaded (Health shows the cause, not "other")', function () {
+  routes['https://epg.example/empty.xml'] = { body: '<?xml version="1.0"?><tv><channel id="zz"><display-name>Nobody</display-name></channel></tv>' };
+  routes['https://epg.example/gone.xml'] = { status: 404, body: 'nope' };
+  SRC.setGzipEnv(null);
+  return loadEpg(['https://epg.example/gone.xml'], catalog(2)).then(function (r) {
+    assert.strictEqual(r.info.ok, false); assert.strictEqual(r.info.error, 'not_found');
+    return loadEpg(['https://epg.example/empty.xml'], catalog(2));
+  }).then(function (r) {
+    assert.strictEqual(r.info.ok, false); assert.strictEqual(r.info.error, 'no_programmes');
+    SRC.setGzipEnv({});
+    return loadEpg(['https://epg.example/only2.xml.gz'], catalog(1));
+  }).then(function (r) {
+    SRC.setGzipEnv(null);
+    assert.strictEqual(r.info.error, 'epg_gz_skipped');
+    var H = require('../js/core/health.js'), h = new H.Health({ get: function () { return null; }, set: function () {}, remove: function () {} }, { now: function () { return 1000; }, writeDelayMs: 1e9 });
+    h.guideResult(r.info, null);
+    assert.strictEqual(h.d.guide.error, 'epg_gz_skipped', 'Health keeps the cause');
+    h.close();
+    assert.strictEqual(JSON.stringify(r.info).indexOf('epg.example'), -1);
+  });
+});
