@@ -28,8 +28,18 @@
       // Through the image queue at the focused tier (it is the focused title's picture),
       // with the backdrop size cap; the scheduler cancels it when focus moves on.
       load: function (url, done) {
+        var gen = self.art.gen; // the scheduler bumps it just before each load
         return D.loadImage(url, ITV.imgqueue.FOCUSED, ITV.imgqueue.BACKDROP_MAX_PX, ITV.imgqueue.BACKDROP_MAX_EDGE,
-          function (ok) { done(ok); });
+          function (ok, img) {
+            // Adaptive atmosphere: hand the decoded picture to its commit only, and only when the
+            // load still matters (homeart's own generation / suspend check: a superseded or
+            // suspended load holds no image) and the gate is open.
+            var art = self.art, cur = gen === art.gen && !art.suspended;
+            self._atmImg = ok && cur && self.atmState && ITV.atmosphere.enabled(self.atmState()) ? img : null;
+            self._atmUrl = self._atmImg ? url : '';
+            done(ok);
+            self._atmImg = null; self._atmUrl = ''; // the commit (if any) has taken it by now
+          });
       },
       onCommit: function (url) { self.swapBg(url); }
     });
@@ -41,7 +51,85 @@
       seriesOf: function (id) { return app.catalog ? app.catalog.get(id) : null; },
       onLanded: function (it) { if (self.onLanded) self.onLanded(it); }
     });
+    this.atmState = null; // set by the Home screen only (js/core/atmosphere.js gates)
+    this._atm = null;     // {url, d}: the decision applied, and the picture it is for
+    this._atmTimer = null; // the deferred canvas read of the picture just committed
   }
+  // Adaptive atmosphere (js/core/atmosphere.js, lane F2). The decoded picture the hero just
+  // committed is drawn once into a 16x9 canvas and read back, after the crossfade (never in the
+  // task that starts it); cross-origin provider art is tainted (no CORS on the load, by design),
+  // the read throws a SecurityError, and the origin is remembered so it is never drawn again.
+  // Modern tier only: the gate is checked before any canvas exists.
+  var atmCanvas = null, atmTainted = {};
+  function atmRead(img, url) {
+    var A = ITV.atmosphere, origin = A.originOf(url);
+    if (!img || atmTainted[origin]) return null;
+    try {
+      if (!atmCanvas) { atmCanvas = document.createElement('canvas'); atmCanvas.width = A.SAMPLE_W; atmCanvas.height = A.SAMPLE_H; }
+      var ctx = atmCanvas.getContext && atmCanvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, A.SAMPLE_W, A.SAMPLE_H);
+      ctx.drawImage(img, 0, 0, A.SAMPLE_W, A.SAMPLE_H);
+      return A.sample(ctx.getImageData(0, 0, A.SAMPLE_W, A.SAMPLE_H).data, A.SAMPLE_W, A.SAMPLE_H);
+    } catch (e) {
+      // Drop the canvas (a cross-origin draw taints it for good; the next readable picture gets
+      // a clean one). Only a real taint (SecurityError) on a real origin is remembered: any
+      // other failure (a broken decode, memory) may pass, and data: / relative art has no origin.
+      atmCanvas = null;
+      if (e && e.name === 'SecurityError' && origin) atmTainted[origin] = 1;
+      return null;
+    }
+  }
+  // Writes only what changes (the live background engine re-syncs often).
+  Hero.prototype._atmApply = function (d) {
+    var bg = d ? d.tint : '';
+    if (this.el.style.backgroundColor !== bg) this.el.style.backgroundColor = bg;
+    var was = this.el.className, c = was.replace(/ ?\batm-bright\b/g, '');
+    if (d && d.bright) c += ' atm-bright';
+    if (c !== was) this.el.className = c;
+  };
+  // Apply d (or nothing) for url and remember it. Nothing applied and nothing to apply: touch
+  // nothing (the compatibility tier's path).
+  Hero.prototype._atmSet = function (d, url) {
+    if (d || this._atm || this.el.style.backgroundColor) this._atmApply(d);
+    this._atm = d ? { url: url, d: d } : null;
+    return d;
+  };
+  // A picture was committed (gen: the swap that shows it). What goes on screen at once is the
+  // tint already there (the picture fading out has it) or, when there is none, the new
+  // picture's fallback tint (no canvas); the canvas read runs once the crossfade is done, and
+  // only if this swap is still the last one and its picture still shown.
+  Hero.prototype.atmosphere = function (url, gen) {
+    var self = this, A = ITV.atmosphere;
+    var img = this._atmUrl === url ? this._atmImg : null;
+    this._atmImg = null; this._atmUrl = '';
+    clearTimeout(this._atmTimer); this._atmTimer = null;
+    var st = this.atmState ? this.atmState() : null;
+    if (!st || !url || !A.enabled(st)) return this._atmSet(null, '');
+    var unread = !img || atmTainted[A.originOf(url)];
+    if (unread || !this._atm) this._atmSet(A.decide(st, null, url), url);
+    if (unread) return this._atm.d;
+    this._atmTimer = setTimeout(function () {
+      self._atmTimer = null;
+      if (gen !== self.swapGen || self.art.current !== url) return;
+      var s2 = self.atmState();
+      if (!A.enabled(s2)) return; // a guard closed meanwhile: syncAtmosphere owns the screen
+      self._atmSet(A.decide(s2, atmRead(img, url), url), url);
+    }, ITV.homeart.FADE_MS + 80);
+    return this._atm.d;
+  };
+  // A guard changed (live background, theme, cinema, tier, setting): clear (keeping the
+  // decision) or re-apply, no canvas read. Re-opened on a picture with no decision of its own
+  // yet (committed while the gate was closed, or while its read was pending): its fallback tint.
+  Hero.prototype.syncAtmosphere = function () {
+    var st = this.atmState ? this.atmState() : null, cur = this.art.current;
+    if (!st || !cur || !ITV.atmosphere.enabled(st)) {
+      if (this._atm || this.el.style.backgroundColor) this._atmApply(null);
+      return;
+    }
+    if (!this._atm || this._atm.url !== cur) this._atmSet(ITV.atmosphere.decide(st, null, cur), cur);
+    else this._atmApply(this._atm.d);
+  };
   // Crossfade to a loaded picture ('' = brand backdrop): the hidden layer takes it and fades
   // in over the old one, which fades out and is then emptied.
   Hero.prototype.swapBg = function (url) {
@@ -52,6 +140,7 @@
     old.className = old.className.replace(/ ?\bhero-bg-on\b/g, '');
     this.front = next; this.back = old;
     var gen = (this.swapGen = (this.swapGen || 0) + 1);
+    if (this.atmState) this.atmosphere(url, gen);
     // Next frame, so the fade runs from the hidden layer's rendered opacity 0.
     setTimeout(function () { if (gen === self.swapGen) { next.style.opacity = ''; old.style.opacity = '0'; } }, 30);
     this.clearTimer = setTimeout(function () {
@@ -63,12 +152,17 @@
   Hero.prototype.setBg = function (url) { this.art.show(url); };
   // The live channel background is the picture (Home only): load and decode no artwork
   // behind the video. Resuming brings back the focused title's picture.
-  Hero.prototype.setSuspended = function (on) { if (on) this.art.suspend(); else this.art.resume(); };
+  Hero.prototype.setSuspended = function (on) {
+    if (on) this.art.suspend(); else this.art.resume();
+    if (this.atmState) this.syncAtmosphere();
+  };
   // Leaving the screen: nothing pending may load or fade while it is not shown. What is
   // shown stays, so coming back to the same title needs no reload.
   Hero.prototype.leave = function () {
     this.meta.stop();
-    this.art.stop(); clearTimeout(this.clearTimer);
+    this.art.stop(); clearTimeout(this.clearTimer); this._atmImg = null; this._atmUrl = '';
+    // A canvas read still waiting is dropped with its image; the picture keeps its own tint.
+    if (this._atmTimer) { clearTimeout(this._atmTimer); this._atmTimer = null; this.syncAtmosphere(); }
     this.back.style.backgroundImage = ''; this.back.className = 'hero-bg'; this.back.style.opacity = '0';
   };
   Hero.prototype.show = function (item, note) {
@@ -191,6 +285,18 @@
     };
   }
 
+  // The adaptive atmosphere's guards (Home only): the halo's, plus the artwork background itself.
+  function atmStateFor(app, el) {
+    var guards = haloState(app, el);
+    return function () {
+      var g = guards();
+      g.ambient = /\bambient-on\b/.test(el.className);
+      return g;
+    };
+  }
+  // The real Hero and guards, for the stub-DOM test (test/atmosphere-hero.test.js).
+  ITV.homeHero = { Hero: Hero, atmStateFor: atmStateFor };
+
   // Standard key actions on a focused card.
   function cardKey(app, k, item) {
     item = item && item._ch || item; // an "On TV" programme card acts on its channel
@@ -239,7 +345,10 @@
     function syncAmbient() {
       var on = !!opts.ambient && ITV.homeart.enabled(app.lib && app.lib.pref('homeAmbientBg'), false);
       el.className = el.className.replace(/ ?\bambient-on\b/g, '') + (on ? ' ambient-on' : '');
+      if (hero.atmState) hero.syncAtmosphere();
     }
+    // Adaptive atmosphere (Home only): the halo's guards plus the artwork background itself.
+    if (opts.ambient) hero.atmState = atmStateFor(app, el);
     // Round 6 spotlight (opts.featured, Home only): zone 'hero' while it has the focus.
     var zone = 'rows', feat = [], fIdx = 0, heroBtns = null, featFresh = false;
     var hintsHero = D.hintsFor(opts.help || 'home', 'hero');

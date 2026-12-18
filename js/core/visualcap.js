@@ -11,9 +11,9 @@
  * ceilings() returns today's sizes (backdrop w1280, poster w342, wide w780) and no
  * neighbour prefetch for BOTH tiers, including a manual "modern" override. Raising
  * sharpness or prefetch waits for real-device numbers from a measurement session
- * (docs/TEST-MATRIX.md, VC-1..VC-4). The one effect the tier now gates is the poster
- * halo (js/core/posterhalo.js, creative council idea 6): modern only, compat cards
- * stay plain. A UHD-panel experiment and blur / Ken Burns touches are likewise
+ * (docs/TEST-MATRIX.md, VC-1..VC-4). The effects the tier gates are the poster
+ * halo (js/core/posterhalo.js, creative council idea 6) and the Home adaptive
+ * atmosphere (js/core/atmosphere.js, lane F2): modern only, compat stays plain. A UHD-panel experiment and blur / Ken Burns touches are likewise
  * deferred decisions, documented there, not implemented.
  *
  * No DOM here except through injected timers / rAF, so Node tests drive it with a
@@ -49,8 +49,8 @@
     var d = detect(input.ua), o = cleanOverride(input.override);
     return { engine: d.engine, detected: d.tier, override: o, tier: o === 'auto' ? d.tier : o };
   }
-  // The ceilings are today's for every tier and override (the poster halo is the only
-  // modern-gated effect, and it reuses the card's own size). A later
+  // The ceilings are today's for every tier and override (the modern-gated effects, the
+  // poster halo and the Home atmosphere, reuse pictures already loaded). A later
   // change may raise a ceiling for "modern" only on device-session evidence; until
   // then this function is the one place that proves nothing moved.
   function ceilings(tier) {
