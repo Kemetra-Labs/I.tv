@@ -22,9 +22,9 @@
 // guide lookup of every live channel: the name index and per-channel matching), sportsMs (Sports Center data over
 // every live channel, programmes classified on first use).
 // Lane G1b: catalog changes after a refresh, run once the refresh has published, over the films / series as one
-// source: catChangesMs (0.3% left, at most 300, 1% arrived), catChanges24Ms (24% arrived, the most the arrival guard
-// lets through, every arrival classified), catChurn30Ms (30% left and 30% arrived: refused by the guard),
-// catChangesKB (the saved change state, bounded).
+// source: catChangesMs (0.3% left, at most 300, 1% arrived, at most CH_MAX: every arrival classified), catChanges24Ms
+// (24% arrived, under the quarter guard: renumbering paired, then refused by the CH_MAX first-seen limb),
+// catChurn30Ms (30% left and 30% arrived: refused by the quarter guard), catChangesKB (the saved change state, bounded).
 var M3U = require('../js/m3u.js'), CAT = require('../js/core/catalog.js'), XMLTV = require('../js/core/xmltv.js');
 var CHN = require('../js/core/channels.js'), SPO = require('../js/core/sports.js');
 var SQ = require('../js/core/searchq.js');
@@ -157,8 +157,8 @@ SIZES.forEach(function (n) {
   var dcoldsG = [0, 1, 2].map(function () { return +cp.execFileSync(process.execPath, [__filename, '--cold', dfile, gfile]).toString(); });
   fs.unlinkSync(dfile); fs.unlinkSync(gfile);
   // Lane G1b: catalog changes after a refresh. The films / series of the catalog as one source's previous list, then
-  // three refreshes of it: ordinary churn (0.3% left, at most 300, and 1% arrived), the most arrivals the guard lets
-  // through (24%, every one classified), and 30% churn (refused by the guard).
+  // three refreshes of it: ordinary churn (0.3% left, at most 300, and 1% arrived, at most CH_MAX), 24% arrived (under
+  // the quarter guard, refused by the CH_MAX first-seen limb), and 30% churn (refused by the quarter guard).
   var chPrev = [];
   cat.items.forEach(function (it) {
     if (it.kind === 'movie' || it.kind === 'series') chPrev.push({ id: 'sX:' + it.id, sourceId: 'sX', kind: it.kind, title: it.title, group: it.group, url: 'u', added: it.added });
@@ -172,10 +172,10 @@ SIZES.forEach(function (n) {
     var r = ms(function () { return CHG.run(st, chPrevCat, curCat, { now: Date.now(), sources: [{ id: 'sX', fp: 'f' }], whole: function () { return true; } }); });
     return { ms: r.ms, st: st };
   }
-  var chg = chgCase(Math.min(300, Math.floor(chPrev.length * 0.003)), Math.floor(chPrev.length / 100));
+  var chg = chgCase(Math.min(300, Math.floor(chPrev.length * 0.003)), Math.min(CHG.CH_MAX, Math.floor(chPrev.length / 100)));
   var chgBig = chgCase(Math.min(300, Math.floor(chPrev.length * 0.003)), Math.floor(chPrev.length * 0.24));
   var chg30 = chgCase(Math.floor(chPrev.length * 0.3), Math.floor(chPrev.length * 0.3));
-  var chgKB = Math.round(JSON.stringify(chgBig.st).length / 1024);
+  var chgKB = Math.round(JSON.stringify(chg.st).length / 1024);
   chPrevCat = chPrev = null; // not kept: the heap column stays comparable with earlier rounds
   var epg = ms(function () { return XMLTV.parse(g.xml, {}); });
   var live = cat.kinds.live;

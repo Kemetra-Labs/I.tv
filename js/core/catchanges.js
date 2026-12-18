@@ -13,12 +13,15 @@
  *     or read from the saved copy) AND the previous catalog held it. Otherwise nothing changes and nothing is reported.
  *   - The first comparison of a source / kind (first install, a source just added, an upgrade from a version without
  *     this state, a source edited to another server) is a silent starting point: nothing is "new" at first.
- *   - A list that lost more than a quarter of its titles (and at least 50), or more than GONE_MAX that no renumbering
- *     explains, is not trusted: nothing is recorded, and the next refresh of that source / kind is a silent new
- *     starting point (a truncated list never turns into a mass of "not in the latest refresh" or, one refresh later,
- *     a mass of "back again" / "first seen").
- *   - A list that gained more than a quarter of the previous list's size (and at least 50) is not trusted either: the
- *     previous list may itself have been cut short. Nothing is reported; the new list is a silent new starting point.
+ *   - Renumbering (below) is taken out first: the guards count only titles that no renumbering explains.
+ *   - A list that lost more than a quarter of its titles (and at least 50), or more than the records still have room
+ *     for (GONE_MAX for every source and kind together, minus the records still kept), is not trusted: nothing is
+ *     recorded, no still-valid record is pushed out for room, and the next refresh of that source / kind is a silent
+ *     new starting point (a truncated list never turns into a mass of "not in the latest refresh" or, one refresh
+ *     later, a mass of "back again" / "first seen").
+ *   - A list that gained more than a quarter of the previous list's size (and at least 50), or more than CH_MAX titles
+ *     that would be "first seen" or "another version", is not trusted either: the previous list may itself have been
+ *     cut short. Nothing is reported; the new list is a silent new starting point.
  *   - More than a quarter of a kind's series (and at least 50) with a later provider date is the provider touching its
  *     whole list, not updates: no "updated" is recorded for that refresh.
  *   - A kind the source does not offer at all (an Xtream provider without series) is not applicable: no note, no write.
@@ -31,7 +34,8 @@
  *   - "Updated by the provider" only for a series whose provider date (Xtream last_modified) moved forward.
  *   - "Not in the latest refresh" is a record, never a deletion: nothing is removed from any list or library. A record
  *     is kept for GONE_KEEP whole refreshes of its source / kind, then dropped silently; if the title returns (same id,
- *     or the same title key in the same source) it is "back again".
+ *     or the same title key in the same source) it is "back again". A record whose title is in the current list under
+ *     its id or a title key that one title of the same source holds (left behind by a silent start) goes silently.
  */
 (function (root) {
   'use strict';
@@ -79,6 +83,12 @@
   // Title key (normalized base + year) of a film or series, '' when the title does not carry both.
   function tkOf(it) { return CAT.titleKey(it).title; }
   function tkHash(tk) { return tk ? U.hash(tk) : ''; } // what a record keeps (a short hash, not the text)
+  // Title-key hash -> the id of the one title of a list that has it, or -1 when several share it.
+  function tkIndex(list) {
+    var o = dict(), h;
+    for (var i = 0; i < list.length; i++) if ((h = tkHash(tkOf(list[i])))) o[h] = o[h] ? -1 : list[i].id;
+    return o;
+  }
   function nameOf(it) { return it._n != null ? it._n : U.normalize(it.title); }
   function tmdbOf(it) { return it.tmdb ? String(it.tmdb) : ''; }
 
@@ -135,10 +145,17 @@
       state.skip[key] = { w: w, at: now }; res.changed = res.shown = true;
     }
     function clearSkip(key) { if (state.skip[key]) { delete state.skip[key]; res.changed = res.shown = true; } }
-    // Records of one source / kind whose title is in the current list: a silent start says nothing about them.
-    function dropPresent(sid, kind, cids) {
-      var n = state.gone.length;
-      state.gone = state.gone.filter(function (g) { return g.s !== sid || g.k !== kind || !cids[g.id]; });
+    // Records of one source / kind whose title is in the current list (same id, or the same title key held by one
+    // title of that source): a silent start says nothing about them.
+    function dropPresent(sid, kind, c) {
+      var n = state.gone.length, cids = c ? c.ids : dict(), ctk = null;
+      state.gone = state.gone.filter(function (g) {
+        if (g.s !== sid || g.k !== kind) return true;
+        if (cids[g.id]) return false;
+        if (!g.tk || !c) return true;
+        ctk = ctk || tkIndex(c.list);
+        return !(ctk[g.tk] && ctk[g.tk] !== -1);
+      });
       if (state.gone.length !== n) res.changed = res.shown = true;
     }
     // What the previous catalog already had, per kind, built only when an arrival needs it: title keys and TMDB ids
@@ -153,6 +170,14 @@
       if (names && !kn.names) { kn.names = dict(); for (i = 0; i < list.length; i++) kn.names[nameOf(list[i])] = 1; }
       return kn;
     }
+    function suspect(key) { state.sus[key] = now; setSkip(key, 'suspect'); res.skipped.push(key); res.changed = true; }
+    function arrivals(key, sid, kind, c) {
+      // This list is the new starting point; nothing is reported.
+      state.seen[key] = now; setSkip(key, 'arrivals'); dropPresent(sid, kind, c);
+      res.skipped.push(key); res.changed = true;
+    }
+    var listed = dict();
+    (ctx.sources || []).forEach(function (src) { listed[src.id] = 1; });
     (ctx.sources || []).forEach(function (src) {
       var sid = src.id;
       present[sid] = 1;
@@ -175,68 +200,93 @@
         var cids = c ? c.ids : dict(), clist = c ? c.list : [];
         if (!state.seen[key] || state.sus[key] || !p || !p.list.length) {
           // Starting point: first time, after an untrusted list, or no previous list to compare with.
-          state.seen[key] = now; delete state.sus[key]; clearSkip(key); dropPresent(sid, kind, cids);
+          state.seen[key] = now; delete state.sus[key]; clearSkip(key); dropPresent(sid, kind, c);
           res.base.push(key); res.changed = true;
           return;
         }
-        var added = [], removed = [], i, it;
+        var added = [], removed = [], i, it, g;
         for (i = 0; i < clist.length; i++) if (!p.ids[clist[i].id]) added.push(clist[i]);
         for (i = 0; i < p.list.length; i++) if (!cids[p.list[i].id]) removed.push(p.list[i]);
-        if (mass(removed.length, p.list.length)) {
-          // Lost too much at once: probably cut short. The next whole list is a silent starting point.
-          state.sus[key] = now; setSkip(key, 'suspect'); res.skipped.push(key); res.changed = true;
-          return;
-        }
-        if (mass(added.length, p.list.length)) {
-          // Gained too much at once: the previous list (the starting point) was probably cut short. This list is the
-          // new starting point, nothing is reported.
-          state.seen[key] = now; setSkip(key, 'arrivals'); dropPresent(sid, kind, cids);
-          res.skipped.push(key); res.changed = true;
-          return;
-        }
         // Provider renumbering: one id left, one arrived, same provider TMDB id, or title key (or, without a year, the same
-        // name), uniquely.
-        var paired = dict(), gone = 0;
+        // name), uniquely. Taken out before the guards: a renumbered title is no change, however many there are.
+        var paired = dict(), gone = 0, uRemoved = 0, uAdded = 0;
         pairOn(removed, added, tmdbOf, paired);
         pairOn(removed, added, tkOf, paired);
         pairOn(removed, added, function (x) { return tkOf(x) ? '' : nameOf(x); }, paired);
-        var goneIdx = dict(), goneTk = dict();
-        for (i = 0; i < state.gone.length; i++) {
-          var g = state.gone[i];
-          if (g.s !== sid || g.k !== kind) continue;
-          goneIdx[g.id] = g;
-          if (g.tk) goneTk[g.tk] = goneTk[g.tk] ? -1 : g;
-        }
-        for (i = 0; i < removed.length; i++) if (!paired[removed[i].id] && !goneIdx[removed[i].id]) gone++;
-        if (gone > GONE_MAX) {
-          // More left than can be recorded: a record dropped for room would come back as "first seen". Not trusted.
-          state.sus[key] = now; setSkip(key, 'suspect'); res.skipped.push(key); res.changed = true;
+        for (i = 0; i < removed.length; i++) if (!paired[removed[i].id]) uRemoved++;
+        for (i = 0; i < added.length; i++) if (!paired[added[i].id]) uAdded++;
+        if (mass(uRemoved, p.list.length)) {
+          // Lost too much at once: probably cut short. The next whole list is a silent starting point.
+          suspect(key);
           return;
         }
-        clearSkip(key);
-        state.seen[key] = now; state.at = now; res.compared.push(key); res.changed = true;
-        // Records of titles that are not in this list: one more refresh missed. A record whose title was already in the
-        // previous list as well is stale (a silent start passed it by) and goes silently.
-        var nGone = state.gone.length;
-        state.gone = state.gone.filter(function (g) {
-          if (g.s !== sid || g.k !== kind) return true;
-          if (cids[g.id]) return !p.ids[g.id]; // back with its id: classified below
-          return ++g.m <= GONE_KEEP;
-        });
-        if (state.gone.length !== nGone) res.shown = true;
-        var backIds = dict(), ups = [];
+        if (mass(uAdded, p.list.length)) {
+          // Gained too much at once: the previous list (the starting point) was probably cut short.
+          arrivals(key, sid, kind, c);
+          return;
+        }
+        var goneIdx = dict(), goneTk = dict(), ctk = null;
+        for (i = 0; i < state.gone.length; i++) {
+          g = state.gone[i];
+          if (g.s !== sid || g.k !== kind) continue;
+          goneIdx[g.id] = g;
+          if (g.tk) { goneTk[g.tk] = goneTk[g.tk] ? -1 : g; ctk = ctk || tkIndex(clist); }
+        }
+        for (i = 0; i < removed.length; i++) if (!paired[removed[i].id] && !goneIdx[removed[i].id]) gone++;
+        // Arrivals, classified before anything is written (a guard below may still refuse this list).
+        var backIds = dict(), pend = [], fresh = 0;
         for (i = 0; i < added.length; i++) {
           it = added[i];
           if (paired[it.id]) continue;
           var tk = tkOf(it), th = tkHash(tk), back = goneIdx[it.id] || (th && goneTk[th] && goneTk[th] !== -1 ? goneTk[th] : null);
-          if (back) { backIds[back.id] = 1; addCh(it.id, kind, sid, 'b'); continue; }
+          if (back) { backIds[back.id] = 1; pend.push(it.id, 'b'); continue; }
           // Another version of a title the catalog already had: the same evidence version grouping uses (TMDB id, or
           // base title + year), whichever source or quality it came from.
           var kn = prevKeys(kind, !tk);
-          if ((tk && kn.tk[tk]) || (tmdbOf(it) && kn.tmdb[tmdbOf(it)])) addCh(it.id, kind, sid, 'v');
+          if ((tk && kn.tk[tk]) || (tmdbOf(it) && kn.tmdb[tmdbOf(it)])) pend.push(it.id, 'v');
           else if (!tk && kn.names[nameOf(it)]) continue; // no year: the name was already there, nothing claimed
-          else addCh(it.id, kind, sid, 'n');
+          else pend.push(it.id, 'n');
+          if (++fresh > CH_MAX) break; // refused below: the rest need no classifying
         }
+        // Does a record of this source / kind stay after this refresh? Not when its title is back, nor when it is stale
+        // (the title is in both lists, under its id or a title key one title of this source holds), nor after GONE_KEEP
+        // missed refreshes.
+        var stays = function (r) {
+          if (backIds[r.id]) return false;
+          if (cids[r.id]) return !p.ids[r.id];
+          if (r.tk && ctk && ctk[r.tk] && ctk[r.tk] !== -1 && p.ids[ctk[r.tk]]) return false;
+          return r.m + 1 <= GONE_KEEP;
+        };
+        // Room for new records: GONE_MAX for every source and kind together, minus the records the other source / kinds
+        // keep, the ones this one keeps and the ones this run already gathered. A still-valid record is never pushed out.
+        var room = GONE_MAX - newGone.length;
+        for (i = 0; i < state.gone.length; i++) {
+          g = state.gone[i];
+          if (g.s === sid && g.k === kind ? stays(g) : listed[g.s]) room--;
+        }
+        if (gone > room) {
+          // More left than can be recorded: a record dropped for room would come back as "first seen". Not trusted.
+          suspect(key);
+          return;
+        }
+        if (fresh > CH_MAX) {
+          // More "first seen" / "another version" than can be kept: a starting point cut short by less than a quarter.
+          arrivals(key, sid, kind, c);
+          return;
+        }
+        clearSkip(key);
+        state.seen[key] = now; state.at = now; res.compared.push(key); res.changed = true;
+        for (i = 0; i < pend.length; i += 2) addCh(pend[i], kind, sid, pend[i + 1]);
+        // Records of titles that are not in this list: one more refresh missed (see stays).
+        var nGone = state.gone.length;
+        state.gone = state.gone.filter(function (r) {
+          if (r.s !== sid || r.k !== kind) return true;
+          if (!stays(r)) return false;
+          r.m++;
+          return true;
+        });
+        if (state.gone.length !== nGone) res.shown = true;
+        var ups = [];
         if (kind === 'series') {
           for (i = 0; i < clist.length; i++) {
             it = clist[i];
@@ -246,7 +296,6 @@
           // The provider touched (nearly) every series: its dates say nothing about any one of them.
           if (!mass(ups.length, clist.length)) for (i = 0; i < ups.length; i++) addCh(ups[i], kind, sid, 'u');
         }
-        if (state.gone.length) state.gone = state.gone.filter(function (g) { return !backIds[g.id]; });
         for (i = 0; i < removed.length; i++) {
           it = removed[i];
           if (paired[it.id] || goneIdx[it.id]) continue;
@@ -265,7 +314,8 @@
     var before = state.ch.length + state.gone.length;
     state.ch = state.ch.filter(function (e) { return present[e.s] && now - e.at <= KEEP_MS && e.at <= now + 86400000; }).slice(0, CH_MAX);
     state.gone = state.gone.filter(function (e) { return present[e.s]; });
-    // Records cut for room: the count shown is then a lower bound ('+'), until the records left fall below the cap.
+    // The room guard keeps the records within GONE_MAX, so nothing is cut here any more; the cut and its '+' (a lower
+    // bound) stay only as a safety net and for a state saved by an earlier build, until the records fall below the cap.
     var gc = state.gone.length > GONE_MAX ? 1 : state.gc && state.gone.length >= GONE_MAX ? 1 : 0;
     state.gone = state.gone.slice(0, GONE_MAX);
     if (gc !== state.gc) { state.gc = gc; res.changed = res.shown = true; }
@@ -283,13 +333,20 @@
   // The category is matched on the hash of its full hidden-map key (`kind|group`), so a name longer than the
   // displayed TEXT_MAX characters is gated exactly like the catalog gates it; a record saved before the hash existed
   // falls back to its kept name.
-  function goneAllowed(rec, hidden, kids, hideAdult) {
+  // `hashes` is hiddenHashes(hidden), built once per summary (hashing every hidden key for every record is quadratic);
+  // without it the set is built for this one call.
+  function goneAllowed(rec, hidden, kids, hideAdult, hashes) {
     if (kids || (hideAdult && (rec.a || ADULT_RE.test(rec.g) || ADULT_RE.test(rec.t)))) return false;
     if (!hidden) return true;
     if (hidden.__adult && rec.a) return false;
     if (!rec.gh) return !CAT.isHidden({ kind: rec.k, group: rec.g, adult: !!rec.a }, hidden);
-    for (var k in hidden) if (own(hidden, k) && k !== '__adult' && hidden[k] && U.hash(k) === rec.gh) return false;
-    return true;
+    return !(hashes || hiddenHashes(hidden))[rec.gh];
+  }
+  // The hashes of a hidden map's category keys (what a record's gh is compared with).
+  function hiddenHashes(hidden) {
+    var o = dict();
+    if (hidden) for (var k in hidden) if (own(hidden, k) && k !== '__adult' && hidden[k]) o[U.hash(k)] = 1;
+    return o;
   }
 
   // The 'first seen' ids of one kind, newest first, within the keep window.
@@ -325,7 +382,7 @@
     return out;
   }
 
-  var api = { clean: clean, run: run, firstSeen: firstSeen, summary: summary, empty: empty, goneAllowed: goneAllowed,
+  var api = { clean: clean, run: run, firstSeen: firstSeen, summary: summary, empty: empty, goneAllowed: goneAllowed, hiddenHashes: hiddenHashes,
     CH_MAX: CH_MAX, GONE_MAX: GONE_MAX, GONE_KEEP: GONE_KEEP, KEEP_MS: KEEP_MS, MASS_MIN: MASS_MIN, MASS_PART: MASS_PART };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.catchanges = api; }

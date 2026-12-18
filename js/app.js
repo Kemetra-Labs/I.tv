@@ -1350,19 +1350,31 @@
           sources: app.sources.map(function (s) { return { id: s.id, fp: ITV.sources.fingerprint(s) }; }) });
         if (r.changed) app.cache.set('catchg', chgState); // a refused write keeps the state in memory; the next refresh saves it
         // The screens drew before the compare ran (Home's first-seen row, the Health Center): show what it found.
-        if (r.shown) refreshScreens();
+        if (r.shown) changeScreens();
       } catch (e) { /* catalog changes never break a refresh */ }
     }); }, 0);
+  }
+  // The only screens that show catalog changes: Home (first-seen row) and the Health Center.
+  function changeScreens() {
+    ['home', 'health'].forEach(function (n) { var s = app.screens[n]; if (s && s.dataChanged) s.dataChanged(); });
+  }
+  // Does every kind carry provider dates (Catalog.recentlyAdded needs 3)? Then Home never shows first seen.
+  function providerDated() {
+    return ['movie', 'series'].every(function (kind) {
+      var list = app.catalog.kinds[kind] || [], n = 0;
+      for (var i = 0; i < list.length && n < 3; i++) if (list[i].added > 0) n++;
+      return n >= 3;
+    });
   }
   // Shown gates for one profile: what it may see now (the same gate as Home), and a title that left the catalog by its
   // saved category and adult flag (catchanges.goneAllowed; never in a Kids profile).
   app.catChangesSummary = function () {
     if (!chgState) return null;
-    var h = app.hidden(), kids = app.isKids(), hideAdult = kids || !!app.lib.pref('hideAdult'), d = app.lib.data;
+    var h = app.hidden(), hs = ITV.catchanges.hiddenHashes(h), kids = app.isKids(), hideAdult = kids || !!app.lib.pref('hideAdult'), d = app.lib.data;
     return ITV.catchanges.summary(chgState, { now: Date.now(), named: 5,
       get: function (id) { return app.catalog.get(id) || null; },
       allowed: function (it) { return !app.isBlocked(it, h) && !(kids && it.adult); },
-      allowedGone: function (g) { return ITV.catchanges.goneAllowed(g, h, kids, hideAdult); },
+      allowedGone: function (g) { return ITV.catchanges.goneAllowed(g, h, kids, hideAdult, hs); },
       saved: function (id) { return [d.favorites, d.watchlist, d.progress, d.watched].some(function (m) { return Object.prototype.hasOwnProperty.call(m, id) && !!m[id]; }); } });
   };
   // Films / series first seen on this TV (newest first) that this profile may see; [] before any comparison.
@@ -2078,7 +2090,7 @@
     else introReady(); // "Who's watching?" is ready at once
     app.refresh({ cacheOnly: true, quiet: true }, function (res) {
       app.booting = false;
-      loadChanges(function () { if (chgState.ch.length) refreshScreens(); }); // Home's "first seen on this TV" (lane G1b)
+      loadChanges(function () { if (chgState.ch.length && !providerDated()) changeScreens(); }); // Home's "first seen on this TV" (lane G1b)
       var anyCache = false;
       for (var k in res.status) if (res.status.hasOwnProperty(k) && res.status[k].count) anyCache = true;
       if (anyCache && !picking) hz('timing', 'bootToContent', Date.now() - bootAt);
