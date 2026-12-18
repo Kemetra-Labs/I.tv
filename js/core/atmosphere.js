@@ -1,8 +1,9 @@
 /*
- * Adaptive atmosphere (lane F2): a restrained, artwork-derived ambience for the Home artwork
- * background (js/core/homeart.js), built on what is already there instead of a new pass:
+ * Adaptive atmosphere (lane F2, extended beyond Home with the Ambient idle screen): a restrained,
+ * artwork-derived ambience for the Home artwork background, the detail page backdrop and the
+ * Movies / Series browse background (js/core/homeart.js), built on what is already there:
  *
- *   - tint: the .hero element's own background colour, which sits under the half-opaque
+ *   - tint: the surface element's own background colour, which sits under the half-opaque
  *     artwork layers, becomes a very dark colour taken from the focused picture. The dim
  *     picture then fades into its own hue instead of plain black. One solid fill on an
  *     element that already exists: no new layer, no blur, no filter, no animation.
@@ -20,9 +21,11 @@
  * scrims stay as they are). No fetch, no second download, no CORS request, ever.
  *
  * Gates (enabled): modern visual tier only (js/core/visualcap.js; the compatibility tier
- * touches no canvas, no class and no inline style, exactly as before), the Home artwork
- * background on, and never in High contrast, cinema mode or under the live Home background
- * (the video must stay visible). Reduce motion keeps the tint: nothing here animates.
+ * touches no canvas, no class and no inline style, exactly as before), the artwork
+ * background setting on, and never in High contrast, cinema mode or under the live Home
+ * background (the video must stay visible). Reduce motion keeps the tint: nothing here
+ * animates. The wiring is Hero.atmosphere (Home) and surfaceAtmosphere (detail, browse)
+ * in js/ui/screens-browse.js; both read only the picture their scheduler already decoded.
  *
  * No DOM here; ES5 for Chromium 38+. The tests pin the colour math and the contrast bound.
  */

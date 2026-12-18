@@ -21,11 +21,13 @@
  *   Motion: transform and opacity only, 150-350 ms; no animation on lists. One named
  *     exception: the poster-door shared-element flight (420 ms forward, 360 ms back,
  *     js/core/posterdoor.js), the creative council's signature transition.
- *   Ambient tint (lane F2, 2026-12-17): the one colour outside the palette is the Home atmosphere
+ *   Ambient tint (lane F2, 2026-12-17; detail and Movies/Series surfaces added with the Ambient
+ *     idle screen): the one colour outside the palette is the atmosphere
  *     tint, a very dark colour taken from the focused artwork (or, when the artwork cannot be read,
  *     one of four palette hues taken dark). It is picture-derived like the artwork itself, never
  *     used for text, and capped at relative luminance 0.016 so all palette text keeps >= 4.5:1 on it
- *     (test/atmosphere.test.js).
+ *     (test/atmosphere.test.js). The Ambient idle screen's clock (96 px) and title (54 px) are
+ *     display text read across a room while nothing is being operated, like the Top 10 numeral.
  *   Safe edges (overscan): text and controls stay at least 40 px from the top and 44 px from the
  *     bottom of the 1080 frame; backgrounds, video and scrims still bleed to the edge. The guide's
  *     picture-in-picture window is picture, not text, and keeps its tighter corner.
@@ -221,6 +223,16 @@ html .prof-name[dir=auto] { text-align: center; }
 .key-ok, .key-back { border: 2px solid #3a4256; border-radius: 8px; padding: 0 8px; color: #c6ccd8; font-size: 24px; vertical-align: 0; }
 
 /* ---------- browse (movies/series) ---------- */
+/* Artwork background: the focused title dimmed behind the grid (modern tier +
+   artwork-background setting only; the layers stay empty otherwise). */
+.browse-bg { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: .16; }
+.browse-bg-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-size: cover; background-position: center;
+  opacity: 0; -webkit-transition: opacity .45s; transition: opacity .45s; }
+.browse-bg-layer.browse-bg-on { opacity: 1; }
+.browse-shade { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+  background: linear-gradient(90deg, #000 30%, rgba(0,0,0,.72) 62%, rgba(0,0,0,.45) 100%), linear-gradient(0deg, #000 22%, rgba(0,0,0,0) 62%); }
+[dir=rtl] .browse-shade { background: linear-gradient(270deg, #000 30%, rgba(0,0,0,.72) 62%, rgba(0,0,0,.45) 100%), linear-gradient(0deg, #000 22%, rgba(0,0,0,0) 62%); }
+.theme-contrast .browse-bg { opacity: .08; }
 .browse-head { position: absolute; left: 180px; top: 48px; right: 80px; height: 110px; }
 .browse-title { font-size: 52px; font-weight: 800; }
 .browse-sub { font-size: 26px; color: #9aa3b5; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -635,9 +647,28 @@ html .prof-name[dir=auto] { text-align: center; }
 .screen { -webkit-animation: scr-in .16s ease-out; animation: scr-in .16s ease-out; }
 .modal-box { -webkit-animation: scr-in .12s ease-out; animation: scr-in .12s ease-out; }
 
-.saver { display: none; position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 90; background: #000; }
+.saver { display: none; position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 90; background: #000; overflow: hidden; }
 .saver.show { display: block; }
-.saver-clock { position: absolute; font-size: 72px; font-weight: 300; color: #3a4152; }
+.saver-info { position: absolute; }
+.saver-clock { font-size: 72px; font-weight: 300; color: #3a4152; }
+.saver-title, .saver-sub { display: none; }
+/* Ambient idle (js/core/ambient.js): the current title's artwork dim under a
+   shade, clock and name resting low; the block steps each minute (transform
+   set from the pure offsets). No scaling, no blur: opacity only. */
+.saver-bg { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background-size: cover; background-position: center;
+  opacity: 0; -webkit-transition: opacity .8s; transition: opacity .8s; }
+.saver.ambient .saver-bg.saver-bg-on { opacity: .42; }
+.saver-shade { display: none; position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+  background: linear-gradient(0deg, #000 8%, rgba(0,0,0,.55) 42%, rgba(0,0,0,.15) 75%); }
+.saver.ambient .saver-shade { display: block; }
+.saver.ambient .saver-info { left: 140px; right: 140px; top: auto; bottom: 110px; }
+[dir=rtl] .saver.ambient .saver-info { text-align: right; }
+.saver.ambient .saver-clock { font-size: 96px; color: #eef1f6; text-shadow: 0 2px 12px #000; }
+.saver.ambient .saver-title { display: block; font-size: 54px; font-weight: 800; color: #fff; margin-top: 10px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 12px #000; }
+.saver.ambient .saver-title:empty, .saver.ambient .saver-sub:empty { display: none; }
+.saver.ambient .saver-sub { display: block; font-size: 30px; color: #c6ccd8; margin-top: 8px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 8px #000; }
 
 /* Large text: the reading sizes grow about a fifth; layouts keep their boxes and cut with an ellipsis. */
 .text-large .card-title { font-size: 30px; }
@@ -1348,6 +1379,13 @@ html .osd-pause-times[dir=auto] { text-align: center; }
 body:not(.theme-contrast) .scr-home.ambient-on:not(.live-bg) .hero.atm-bright .hero-bg { opacity: .38; }
 body:not(.theme-contrast) .scr-home.ambient-on.hero-on:not(.live-bg) .hero.atm-bright .hero-bg { opacity: .7; }
 .scr-home.live-bg .hero, .theme-contrast .scr-home .hero { background-color: transparent !important; }
+/* The same tint beyond Home: the detail screen and the Movies / Series browse
+   screen carry it as their own background colour under the dimmed artwork, and
+   a bright picture (.atm-bright on the screen) dims its artwork further. */
+body:not(.theme-contrast) .scr-detail.atm-bright:not(.cinema) .detail-bg { opacity: .42; }
+body:not(.theme-contrast) .scr-detail.is-series.atm-bright:not(.cinema) .detail-bg { opacity: .28; }
+body:not(.theme-contrast) .scr-browse.atm-bright .browse-bg { opacity: .1; }
+.theme-contrast .scr-detail, .theme-contrast .scr-browse, .scr-detail.cinema { background-color: transparent !important; }
 
 /* ---------- visual freeze (2026-12-16): Arabic letter-spacing, large-text and contrast coverage ---------- */
 /* Letter-spacing breaks the joining of Arabic letters, so it never applies in the Arabic interface.

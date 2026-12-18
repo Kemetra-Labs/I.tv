@@ -155,9 +155,20 @@ test('wiring: reads only the decoded hero picture, gated before any canvas, clea
     'unchanged updates write nothing');
   // Behaviour: test/atmosphere-hero.test.js drives this code on a stub DOM.
   assert(/if \(this\.atmState\) this\.syncAtmosphere\(\)/.test(hero), 'live background clears / restores it');
-  assert(/if \(opts\.ambient\) hero\.atmState = atmStateFor\(app, el\)/.test(scr), 'Home only...');
-  assert(/function atmStateFor\(app, el\) \{\s*var guards = haloState\(app, el\)/.test(scr), '...with the halo guards');
-  assert(/g\.ambient = \/\\bambient-on\\b\/\.test\(el\.className\)/.test(scr), 'follows the artwork background setting');
+  assert(/if \(opts\.ambient\) hero\.atmState = atmStateFor\(app, el\)/.test(scr), 'Home hero...');
+  assert(/function atmStateFor\(app, el, surfaceOn\) \{\s*var guards = haloState\(app, el\)/.test(scr), '...with the halo guards');
+  assert(/g\.ambient = surfaceOn \? !!surfaceOn\(\) : \/\\bambient-on\\b\/\.test\(el\.className\)/.test(scr),
+    'Home follows its ambient-on class; other surfaces pass their own artwork check');
+  // Beyond Home: one shared surface helper, used by the detail page and the
+  // Movies / Series browse background, reading only the decoded picture.
+  assert(/function surfaceAtmosphere\(el, stateFn\)/.test(scr) && /ITV\.surfaceAtmosphere = surfaceAtmosphere/.test(scr));
+  var detail = read('js/ui/screen-detail.js');
+  assert(/ITV\.surfaceAtmosphere\(el, ITV\.atmStateFor\(app, el/.test(detail), 'detail surface wired');
+  assert(/bgAtm\.commit\(url, img/.test(detail) && /bgAtm\.sync\(bgArt\.current\)/.test(detail),
+    'detail commits on the backdrop swap and re-syncs when cinema toggles');
+  assert(!/new Image|crossOrigin|XMLHttpRequest|fetch\(/.test(detail), 'detail: no second download, no CORS');
+  assert(/var bgAtm = surfaceAtmosphere\(el, bgState\)/.test(scr), 'browse surface wired');
+  assert(/bgAtm\.commit\(url, img/.test(scr), 'browse commits on its background swap');
 });
 
 test('CSS: bright dimming and tint guards for live video and High contrast; no filter or animation', function () {
@@ -166,6 +177,10 @@ test('CSS: bright dimming and tint guards for live video and High contrast; no f
   assert(i > 0, 'documented block');
   assert(/body:not\(\.theme-contrast\) \.scr-home\.ambient-on:not\(\.live-bg\) \.hero\.atm-bright \.hero-bg \{ opacity: \.38; \}/.test(block));
   assert(/\.scr-home\.live-bg \.hero, \.theme-contrast \.scr-home \.hero \{ background-color: transparent !important; \}/.test(block));
+  assert(/\.scr-detail\.atm-bright:not\(\.cinema\) \.detail-bg/.test(block), 'bright detail backdrop dims');
+  assert(/\.scr-browse\.atm-bright \.browse-bg/.test(block), 'bright browse backdrop dims');
+  assert(/\.theme-contrast \.scr-detail, \.theme-contrast \.scr-browse, \.scr-detail\.cinema \{ background-color: transparent !important; \}/.test(block),
+    'High contrast and cinema keep no tint');
   var rules = block.replace(/\/\*[\s\S]*?\*\//g, '');
   assert(!/filter|blur|animation|transition|transform/.test(rules), 'no filter, blur, new animation or transform');
   assert(/Ambient tint \(lane F2/.test(css.slice(0, 6000)), 'the visual freeze header records the exception');

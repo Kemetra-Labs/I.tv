@@ -90,6 +90,7 @@
       var on = CIN.active(app.lib.pref('cinemaMode'), 'detail', item && item.kind);
       el.className = CIN.className(el.className, on);
       cinemaBadge.className = 'cinema-badge' + (on ? '' : ' hidden');
+      if (bgAtm) bgAtm.sync(bgArt.current); // cinema closes the atmosphere gate
       return on;
     }
     function toggleCinema() {
@@ -119,13 +120,34 @@
         old.style.backgroundImage = '';
       }, ITV.homeart.FADE_MS + 80);
     }
+    // Adaptive atmosphere on the detail page (js/core/atmosphere.js, the Home
+    // treatment): the screen's background colour under the dimmed backdrop
+    // becomes the picture's dark tint, and a bright backdrop dims further
+    // (.atm-bright, css). Same gates as Home: modern tier, the artwork
+    // background setting, never High contrast or cinema. The decoded picture
+    // the scheduler already loaded is the only thing read; no new request.
+    var bgAtm = ITV.surfaceAtmosphere(el, ITV.atmStateFor(app, el, function () {
+      return ITV.homeart.enabled(app.lib && app.lib.pref('homeAmbientBg'), false);
+    }));
+    var bgImg = null, bgImgUrl = '';
     var bgArt = new ITV.homeart.Scheduler({
       settleMs: 0,
       load: function (url, done) {
+        var gen = bgArt.gen;
         return D.loadImage(url, ITV.imgqueue.FOCUSED, ITV.imgqueue.BACKDROP_MAX_PX, ITV.imgqueue.BACKDROP_MAX_EDGE,
-          function (ok) { done(ok); });
+          function (ok, img) {
+            bgImg = ok && gen === bgArt.gen && !bgArt.suspended ? img : null;
+            bgImgUrl = bgImg ? url : '';
+            done(ok);
+            bgImg = null; bgImgUrl = '';
+          });
       },
-      onCommit: swapBg
+      onCommit: function (url) {
+        var img = bgImgUrl === url ? bgImg : null;
+        swapBg(url);
+        var gen = bgSwapGen;
+        bgAtm.commit(url, img, function () { return gen === bgSwapGen && bgArt.current === url; });
+      }
     });
 
     // Gather only what is already on the TV (provider duration / episode list, local progress
@@ -536,6 +558,7 @@
       synEl.className = 'detail-synopsis hidden';
       seasons = []; sIdx = 0; seasonBtns.set([]); epEl.className = 'detail-episodes';
       D.clear(seasonEl); eps.setItems([]);
+      bgAtm.sync(''); // a new title never wears the previous title's tint
       syncCinema();
       renderInfo();
       renderButtons(false);
@@ -560,8 +583,22 @@
         }
         open(params);
       },
-      leave: function (next) { reqId++; leftTo = next; bgArt.stop(); clearTimeout(bgClearTimer); stopTicketTimer(); },
+      leave: function (next) { reqId++; leftTo = next; bgArt.stop(); bgAtm.stop(); clearTimeout(bgClearTimer); stopTicketTimer(); },
       helpVariant: function () { return zone === 'eps' ? 'eps' : 'fav'; },
+      // Ambient idle (js/core/ambient.js): this title, its backdrop, and the
+      // episode to watch next when the loaded list really has one.
+      ambientInfo: function () {
+        if (!item) return null;
+        var sub = '';
+        if (item.kind === 'series') {
+          var all = allEpisodes();
+          var tg = all.length ? app.lib.seriesTarget(all) : null;
+          if (tg && !tg.restart) sub = t('detail.upNextTag') + ' ' +
+            t('detail.epShort', { s: tg.episode.season, e: tg.episode.episode }) +
+            (tg.episode.title ? ' · ' + tg.episode.title : '');
+        }
+        return { art: bgArt.current || ITV.homeart.artFor(item), title: D.title(item), sub: sub };
+      },
       focus: function () { setZone(zone); },
       key: function (k) {
         if (k === CIN.KEY) { toggleCinema(); return true; }

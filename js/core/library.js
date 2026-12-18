@@ -34,6 +34,12 @@
     // Old saved data has no key and reads as on.
     homeAmbientBg: true,
     textSize: 'normal', saverMin: 10, stillHours: 4, tipsSeen: false,
+    // Ambient idle screen (js/core/ambient.js): after three idle minutes on a
+    // browsing / detail screen, the current title's artwork, clock and name
+    // instead of the plain screensaver. On by default; modern tier only, and
+    // every other gate (Reduce motion, High contrast, cinema, playback, dialogs)
+    // is in the pure module. Old saved data has no key and reads as on.
+    ambientIdle: true,
     // EXPERIMENTAL voice search (Settings > Experimental): off by default, and the Search voice key
     // appears only where the engine offers speech recognition (js/core/voice.js).
     voiceSearch: false,
