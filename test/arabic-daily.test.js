@@ -88,10 +88,12 @@ test('meta lines: fixed UI reading order, each part isolated, no dir=auto on the
   assert(/function metaLine\(cls, parts\)/.test(dom));
   assert(/el\.appendChild\(iso\(String\(p\)\)\)/.test(dom));
   assert(dom.indexOf('metaLine: metaLine') > 0);
-  // Hero, detail, episode rows, synopsis, player episodes and the guide header all use it.
+  // Hero, episode rows, synopsis, player episodes and the guide header all use it. The detail
+  // page's facts are badges now (lane F5): each badge text is its own isolated run, so the row
+  // keeps the UI reading order the same way.
   assert(read('js/ui/screens-browse.js').indexOf("D.metaLine('hero-meta', meta)") > 0);
   var detail = read('js/ui/screen-detail.js');
-  assert(detail.indexOf("D.metaLine('detail-meta', meta)") > 0);
+  assert(detail.indexOf('el2.appendChild(D.iso(b.text))') > 0);
   assert(detail.indexOf("D.metaLine('ep-meta', meta)") > 0);
   assert(detail.indexOf("D.metaLine('syn-meta', meta)") > 0);
   assert(read('js/ui/screen-player.js').indexOf("D.metaLine('epp-meta', meta)") > 0);

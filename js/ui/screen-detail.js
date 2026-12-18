@@ -1,7 +1,13 @@
-/* Movie and series detail pages: artwork, information, play/resume, My List, seasons and episodes. */
+/* Movie and series detail pages: artwork, information, play/resume, My List, seasons and episodes.
+ * Cinematic detail (lane F5, js/core/cinedetail.js): the title's own TMDB logo instead of the
+ * text title, one row of fact badges, and a cast row of photo circles with names and real
+ * characters / jobs. Every part falls back cleanly -- no logo, no key or TMDB off keeps the text
+ * title; no photo keeps an initial circle; a missing fact gets no badge. The row is never
+ * focusable: buttons, seasons and episodes keep the exact key paths they had, and Cast & crew
+ * still opens the same menu. No Ken Burns: gate F3 wants device measurements first. */
 (function (root) {
   'use strict';
-  var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t, CIN = ITV.cinema, TKT = ITV.ticket, JR = ITV.journey;
+  var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t, CIN = ITV.cinema, TKT = ITV.ticket, JR = ITV.journey, CD = ITV.cinedetail;
 
   ITV.screens.detail = function (app) {
     var el = D.h('div', 'scr scr-detail');
@@ -204,8 +210,53 @@
       if (ticketTimer) { clearInterval(ticketTimer); ticketTimer = null; }
     }
 
+    // The display state the cinematic gates read (js/core/cinedetail.js): the visual tier and
+    // High contrast, fresh on every render so a Settings change applies on return.
+    function cineState() {
+      return { tier: app.visualCap ? app.visualCap().tier : 'compat',
+        highContrast: /\btheme-contrast\b/.test((document.body && document.body.className) || '') };
+    }
+    // A person's line under their circle: their real character, else their real job, else the
+    // plain Cast / Director label. Nothing here is invented for a provider-only name.
+    function roleLabel(p) {
+      if (p.character) return p.character;
+      if (p.job === 'creator') return t('people.creator');
+      return t(p.role === 'dir' ? 'people.dir' : 'people.cast');
+    }
+    // The cast row: photo circles (modern tier; initial circles otherwise, and whenever TMDB
+    // sent no picture) with the name and role under each. Static and never focusable, so the
+    // buttons / seasons / episodes key paths and the Cast & crew menu are exactly as before.
+    // A film's row sits in the empty lower half of its page (css); a series' compact row stays
+    // in the head where the plain credits lines were.
+    function castRowEl() {
+      if (!CD) return null;
+      var row = CD.castRow(item, item.kind === 'series' ? CD.CAST_MAX_SERIES : CD.CAST_MAX);
+      if (!row.length) return null;
+      var photos = CD.photosFor(cineState());
+      var wrap = D.h('div', 'detail-cast');
+      wrap.setAttribute('role', 'group');
+      wrap.setAttribute('aria-label', t('detail.people'));
+      if (item.kind !== 'series') wrap.appendChild(D.h('div', 'detail-cast-title', t('detail.people')));
+      var strip = D.h('div', 'detail-cast-strip');
+      row.forEach(function (p) {
+        var cell = D.h('div', 'cast-cell');
+        if (photos && p.photo) {
+          var art = D.art(p.photo, p.name, 'cast-photo', { priority: ITV.imgqueue.NEXT });
+          if (art.firstChild) art.firstChild.textContent = p.initial; // one letter until / unless it loads
+          cell.appendChild(art);
+        } else {
+          cell.appendChild(D.h('div', 'cast-photo cast-initial', p.initial));
+        }
+        cell.appendChild(D.dirAuto(D.h('div', 'cast-name', p.name)));
+        cell.appendChild(D.dirAuto(D.h('div', 'cast-role', roleLabel(p))));
+        strip.appendChild(cell);
+      });
+      wrap.appendChild(strip);
+      return wrap;
+    }
+
     function renderInfo() {
-      D.clear(info); D.release(poster); D.clear(poster);
+      D.release(info); D.clear(info); D.release(poster); D.clear(poster);
       var name = D.title(item);
       // The poster is fetched near its shown size, like the cards (300 px wide here), not
       // at the provider's raw size. A series page hides the poster (the backdrop is the
@@ -213,26 +264,45 @@
       if (item.kind !== 'series') poster.appendChild(D.art(U.artUrl(item.logo, 'w500'), name, 'art-poster', { priority: ITV.imgqueue.FOCUSED }));
       var url = U.safeUrl(item.backdrop ? U.artUrl(item.backdrop, 'w1280') : U.artUrl(item.logo, item.kind === 'series' ? 'w1280' : 'w780'));
       bgArt.show(url);
-      info.appendChild(D.dirAuto(D.h('div', 'detail-title', name), name));
+      // The title's own TMDB logo instead of the text title (lane F5); the text title stands
+      // until the logo loads and stays when there is none, no key, TMDB is off or High
+      // contrast is on. The provider's title stays the name a screen reader hears.
+      var logo = CD ? CD.logoFor(item, cineState()) : '';
+      if (logo) info.appendChild(D.titleLogo(logo, name, 'detail-title-logo', { priority: ITV.imgqueue.FOCUSED }));
+      else info.appendChild(D.dirAuto(D.h('div', 'detail-title', name), name));
       // The provider's title stays the headline; TMDB's Arabic title (same language=ar answer,
       // js/core/tmdb.js) sits under it, quieter, only in an Arabic UI and only when it differs.
       var nameAr = ITV.tmdb ? ITV.tmdb.secondaryTitle(item, ITV.i18n.current(), name) : '';
       if (nameAr) info.appendChild(D.dirAuto(D.h('div', 'detail-title-ar', nameAr), nameAr));
-      var meta = [];
-      if (item.year || item._y) meta.push(item.year || item._y);
-      var vl = versionLabel(item, true);
-      if (vl) meta.push(vl);
-      if (item.rating) meta.push('★ ' + (Math.round(item.rating * 10) / 10));
-      if (item.duration) meta.push(t('common.minutes', { n: Math.round(item.duration / 60) }));
+      // One clean row of fact badges (quality, rating, year, length, genre, codec, language,
+      // category): only facts the item really carries, no badge for a missing one.
       var genre = ITV.tmdb ? ITV.tmdb.genreFor(item, ITV.i18n.current()) : item.genre;
-      if (genre) meta.push(genre);
-      if (item.group && item.group !== genre) meta.push(item.group);
-      if (meta.length) info.appendChild(D.metaLine('detail-meta', meta));
+      var langs = (item._lang || []).map(function (l) {
+        var x = t('lang.' + l); return x === 'lang.' + l ? l : x;
+      });
+      var badgeList = CD ? CD.badges(item, { qualityLabel: ITV.titles.qualityLabel,
+        minutes: function (n) { return t('common.minutes', { n: n }); }, genre: genre, langs: langs }) : [];
+      if (badgeList.length) {
+        var badgesEl = D.h('div', 'detail-badges');
+        badgeList.forEach(function (b) {
+          var el2 = D.h('span', 'detail-badge detail-badge-' + b.key);
+          el2.appendChild(D.iso(b.text));
+          badgesEl.appendChild(el2);
+        });
+        info.appendChild(badgesEl);
+      }
       if (item.unavailable) info.appendChild(D.h('div', 'detail-warn', t('detail.unavailable')));
       var plot = ITV.tmdb ? ITV.tmdb.plotFor(item, ITV.i18n.current()) : item.plot;
       if (plot) info.appendChild(D.dirAuto(D.h('div', 'detail-plot', plot), plot));
-      if (item.cast) info.appendChild(D.dirAuto(D.h('div', 'detail-credits', item.cast), item.cast));
-      if (item.director) info.appendChild(D.dirAuto(D.h('div', 'detail-credits', item.director), item.director));
+      // The cast row replaces the plain cast / director lines; with nobody to show, those
+      // lines are the fallback exactly as before.
+      var castEl = castRowEl();
+      el.className = el.className.replace(/ ?has-cast/g, '') + (castEl ? ' has-cast' : '');
+      if (castEl) info.appendChild(castEl);
+      else {
+        if (item.cast) info.appendChild(D.dirAuto(D.h('div', 'detail-credits', item.cast), item.cast));
+        if (item.director) info.appendChild(D.dirAuto(D.h('div', 'detail-credits', item.director), item.director));
+      }
       var pct = item.kind === 'movie' ? app.lib.percent(item.id) : 0;
       if (pct > 0 && pct < 1) info.appendChild(D.progressBar(pct));
       info.appendChild(journeyEl); renderJourney();
@@ -310,7 +380,12 @@
     function choosePerson() {
       var ppl = ITV.people.of(item);
       if (!ppl.length) return;
-      UI.menu({ title: t('people.title'), items: ppl.map(function (p, i) { return { label: p.name + (p.role === 'dir' ? ' \u00B7 ' + t('people.dir') : ''), value: i }; }),
+      // The same names in the same order as before, each with its real character or job when
+      // TMDB sent one (lane F5); navigation and the person page are unchanged.
+      UI.menu({ title: t('people.title'), items: ppl.map(function (p, i) {
+          var sub = p.character || (p.job === 'creator' ? t('people.creator') : p.role === 'dir' ? t('people.dir') : '');
+          return { label: p.name + (sub ? ' \u00B7 ' + sub : ''), value: i };
+        }),
         onPick: function (it) { var p = ppl[it.value]; if (p) app.go('person', { name: p.name, id: p.id }); } });
     }
 

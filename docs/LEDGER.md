@@ -2546,3 +2546,51 @@ player screen, redraw rate, keys unchanged, error text after both formats). Real
 clock, no network; pass with the system clock shifted by plus or minus 400 days (a Date shim preload kept outside the repository).
 DEVICE VALIDATION REQUIRED: TEST-MATRIX TV-PB-2 (webOS: a live `.ts` channel plays as HLS and the raw MediaError is recorded;
 a series stall shows the percentage and recovers within about 12 s of the stall; Tizen live unchanged).
+
+## Cinematic detail page (lane F5) (2026-12-18)
+
+Owner order: visual package 1 of 3, in order («نفّذ الكل بالترتيب»); packages 2 and 3 not started here.
+
+Audit first: the detail page showed a text title, a dot-separated meta line and plain cast / director
+text. `tmdb.js` already requested `credits` inside the one details answer but kept only names and
+person ids; no title logo was requested, and a film's runtime in the same answer was dropped.
+
+What was added, all inside the existing TMDB client (the viewer's own key, off by default, the same
+cache, bounded queue, 4-per-second rate limit, 401 / 429 handling, and saved-answers-only in a
+private session):
+
+- The details request appends `images` beside `credits,similar`, with
+  `include_image_language=ar,en,null`, so the answer does not grow with every language TMDB holds.
+  No extra request is made for a logo, a photo or a character. An answer cached before this lane
+  (no `logo` key) is re-asked once, as answers without credits were; a title with no usable logo
+  saves `logo: ''` and is served from cache like any other.
+- Logo choice (`pickLogo`): Arabic first, then English, then language-less; any other language is
+  never shown. Inside one language the best-voted file wins, deterministically. SVG logos and
+  files too small to read on a TV are skipped; the logo is fetched at w500 and contained in a
+  fixed-height box (never cropped or stretched). It replaces the text title on the detail page and
+  the Home hero (an episode borrows its series' logo). The text title stands in the box until the
+  logo really loads and stays when there is no logo, no key, TMDB is off, the load fails, or High
+  contrast is on (a dark logo could vanish on black; the guaranteed-readable text stays). The name
+  remains available to a screen reader either way.
+- Credits keep what the same answer really carries: profile picture (w185, plain TMDB paths only),
+  a cast member's character, and a director's / creator's job. A film's `runtime` fills a missing
+  length; a series' `episode_run_time` is never claimed as the series' length.
+- Pure logic in `js/core/cinedetail.js`: one badge row (quality, rating, year, length, up to
+  two genres, codec, language tags, provider category -- only facts the item really carries, in a
+  fixed order so clipping loses the least useful badge) and the cast row (cast in billing order,
+  then directors / creators; photo circles with name and real character / job; an initial circle
+  when there is no photo). A film's row sits in the empty lower half of its page; a series' compact
+  row stays in the head and the buttons / seasons / episodes columns step down once to make room.
+  Cast photos are modern-tier only: the compatibility tier keeps the same row with initial circles
+  and downloads nothing extra. The row is never focusable, so the buttons / seasons / episodes key
+  paths and the Cast & crew menu (same names, same order, now with character / job beside each)
+  are unchanged. Cinema mode dims badges and cast like the meta and credits they replace and keeps
+  the logo at full strength, as it keeps the title. Nothing animates, so Reduce motion needs no
+  gate. EN/AR: `people.cast`, `people.creator`.
+
+Not done, on purpose: **Ken Burns (a slow backdrop drift) is deferred.** Gate F3 requires device
+measurements from the owner's TV first (the VC-2 / VC-3 numbers; TEST-MATRIX VC-4 / F3-1), and
+none have arrived. When it is ever built it will be modern-tier only, disabled by Reduce motion,
+and the compatibility tier will stay untouched. Also not done: logos in languages other than
+Arabic / English / none, certification badges (they would need another appended answer), cast
+photos on the person page, and any device result -- DEVICE VALIDATION REQUIRED (TEST-MATRIX CIN-1).

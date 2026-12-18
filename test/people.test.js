@@ -25,7 +25,7 @@ function handler(url) {
 test('details keep bounded cast and directors with person ids only', function () {
   var w = world(handler), got;
   w.client().lookup({ kind: 'movie', title: 'Inception', year: 2010 }, function (e, d) { got = d; });
-  assert.deepStrictEqual(got.people, { cast: [{ id: 6193, name: 'Leonardo DiCaprio' }, { id: 24045, name: 'Joseph Gordon-Levitt' }], dir: [{ id: 525, name: 'Christopher Nolan' }] });
+  assert.deepStrictEqual(got.people, { cast: [{ id: 6193, name: 'Leonardo DiCaprio' }, { id: 24045, name: 'Joseph Gordon-Levitt' }], dir: [{ id: 525, name: 'Christopher Nolan', job: 'director' }] });
   assert.strictEqual(got.director, 'Christopher Nolan');
   var item = { kind: 'movie', title: 'Inception' };
   assert.ok(TM.fill(item, got).indexOf('tmdbPeople') >= 0);

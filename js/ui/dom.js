@@ -132,6 +132,43 @@
     if (answered) box._job = null;
   }
 
+  /*
+   * A title's own logo (lane F5, js/core/cinedetail.js decides whether one may show): the picture
+   * loads through the same queue and size cap as every other artwork, contained in its box (never
+   * cropped or stretched, aligned to the reading start and the box's foot by CSS). The text title
+   * stands in the box until the logo really arrives, and stays if it never does -- a failed or
+   * refused logo can never leave a title-less page. The name is always present for a screen
+   * reader (the picture itself is decorative beside it). Nothing animates: Reduce motion and the
+   * compatibility tier see the same still swap.
+   */
+  function titleLogo(url, name, cls, opts) {
+    opts = opts || {};
+    var box = h('div', 'title-logo ' + (cls || ''));
+    var sr = h('span', 'sr-only', name);
+    box.appendChild(sr);
+    var fallback = dirAuto(h('div', 'title-logo-text', name));
+    fallback.setAttribute('aria-hidden', 'true');
+    box.appendChild(fallback);
+    if (url) {
+      var answered = false;
+      box._job = loadImage(url, opts.priority == null ? IQ.NEXT : opts.priority, IQ.SLOT_MAX_PX, IQ.SLOT_MAX_EDGE,
+        function (ok, img) {
+          answered = true;
+          box._job = null;
+          if (!ok || !img) return; // the text title stays
+          img.className = 'title-logo-img';
+          img.alt = '';
+          img.setAttribute('aria-hidden', 'true');
+          box.appendChild(img);
+          box._img = img;
+          fallback.style.display = 'none';
+          box.className += ' title-logo-on';
+        });
+      if (answered) box._job = null;
+    }
+    return box;
+  }
+
   // Re-tier every waiting picture under el (focus moved): running loads are untouched.
   function setArtPriority(el, priority) {
     if (!el) return;
@@ -153,9 +190,11 @@
       else if (halos[hi].parentNode) halos[hi].parentNode.removeChild(halos[hi]);
     }
     var arts = el.getElementsByClassName ? el.getElementsByClassName('art') : [];
+    var logos = el.getElementsByClassName ? el.getElementsByClassName('title-logo') : [];
     var list = [];
     if (el._job || el._img) list.push(el);
     for (var i = 0; i < arts.length; i++) list.push(arts[i]);
+    for (var li = 0; li < logos.length; li++) if (list.indexOf(logos[li]) < 0) list.push(logos[li]);
     for (var j = 0; j < list.length; j++) {
       var box = list[j];
       if (box._job) { var c = box._job; box._job = null; c(); }
@@ -303,5 +342,5 @@
     return hints(list.map(function (x) { return [x[0], x[1] ? ITV.i18n.t(x[1]) : '']; }));
   }
 
-  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, metaLine: metaLine, hints: hints, hintsFor: hintsFor, initials: initials, release: release, haloReady: haloReady, showHalo: showHalo, hideHalo: hideHalo, loadImage: loadImage, setArtPriority: setArtPriority, imgQueue: imgQ };
+  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, titleLogo: titleLogo, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, metaLine: metaLine, hints: hints, hintsFor: hintsFor, initials: initials, release: release, haloReady: haloReady, showHalo: showHalo, hideHalo: hideHalo, loadImage: loadImage, setArtPriority: setArtPriority, imgQueue: imgQ };
 })(this);
