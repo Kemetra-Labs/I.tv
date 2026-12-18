@@ -8,21 +8,8 @@ var F = require('../js/core/franchise.js');
 var CAT = require('../js/core/catalog.js');
 var I = require('../js/ui/i18n.js');
 
-var V3 = '0123456789abcdef0123456789abcdef';
-function world(handler) {
-  var w = { sent: [], now: 0 };
-  w.xhr = function () {
-    var x = { headers: {}, status: 0, responseText: '' };
-    x.open = function (m, url) { x.url = url; };
-    x.setRequestHeader = function () {};
-    x.getResponseHeader = function () { return null; };
-    x.send = function () { w.sent.push(x.url); var r = handler(x.url); x.status = r.status; x.responseText = JSON.stringify(r.body || {}); x.onload(); };
-    return x;
-  };
-  w.cache = { m: {}, get: function (k, cb) { cb(null, w.cache.m[k] || null); }, set: function (k, v, cb) { w.cache.m[k] = v; if (cb) cb(null); } };
-  w.client = function () { return new TM.Client({ key: V3, cache: w.cache, xhr: w.xhr, now: function () { return w.now; }, setTimeout: function (fn, ms) { w.now += ms; fn(); } }); };
-  return w;
-}
+var TW = require('./fixtures/tmdb-world.js');
+var V3 = TW.V3, world = TW.world;
 var LONG = new Array(200).join('x');
 function details(col) {
   return { id: 120, title: 'The Fellowship of the Ring', overview: 'x', release_date: '2001-12-18', genres: [], belongs_to_collection: col };

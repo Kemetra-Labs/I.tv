@@ -7,21 +7,8 @@ var TM = require('../js/core/tmdb.js');
 var P = require('../js/core/people.js');
 var CAT = require('../js/core/catalog.js');
 
-var V3 = '0123456789abcdef0123456789abcdef';
-function world(handler) {
-  var w = { sent: [], now: 0 };
-  w.xhr = function () {
-    var x = { headers: {}, status: 0, responseText: '' };
-    x.open = function (m, url) { x.url = url; };
-    x.setRequestHeader = function () {};
-    x.getResponseHeader = function () { return null; };
-    x.send = function () { w.sent.push(x.url); var r = handler(x.url); x.status = r.status; x.responseText = JSON.stringify(r.body || {}); x.onload(); };
-    return x;
-  };
-  w.cache = { m: {}, get: function (k, cb) { cb(null, w.cache.m[k] || null); }, set: function (k, v, cb) { w.cache.m[k] = v; if (cb) cb(null); } };
-  w.client = function () { return new TM.Client({ key: V3, cache: w.cache, xhr: w.xhr, now: function () { return w.now; }, setTimeout: function (fn, ms) { w.now += ms; fn(); } }); };
-  return w;
-}
+var TW = require('./fixtures/tmdb-world.js');
+var V3 = TW.V3, world = TW.world;
 var DETAILS = { id: 27205, overview: 'x', release_date: '2010-07-15', genres: [],
   credits: { cast: [{ id: 6193, name: 'Leonardo DiCaprio' }, { id: 6193, name: 'Leonardo DiCaprio' }, { name: 'No Id' }, { id: -4, name: 'Bad' }, { id: 24045, name: 'Joseph Gordon-Levitt' }],
     crew: [{ id: 525, name: 'Christopher Nolan', job: 'Director' }, { id: 9, name: 'Someone', job: 'Producer' }] } };

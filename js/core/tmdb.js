@@ -237,12 +237,15 @@
    * first, adult credits dropped. One request (details + combined_credits), cached like lookup.
    */
   var CREDITS_MAX = 150;
-  Client.prototype.person = function (id, cb, opts) {
+  // The common front of person() and collection(): a valid id, one cache entry per id and language,
+  // a fresh entry answers, cacheOnly stops there, a refused or rate-limited key answers its state.
+  // send(key, id) runs only when a request may be sent.
+  Client.prototype.cachedById = function (prefix, id, cb, opts, send) {
     var cacheOnly = !!(opts && opts.cacheOnly);
     var self = this;
     id = String(id || '');
     if (!/^\d{1,9}$/.test(id) || id === '0') return cb(err('bad'));
-    var key = 'tmdb.p.' + U.hash(id + '|' + this.lang);
+    var key = prefix + U.hash(id + '|' + this.lang);
     var fresh = function (e) { return e && typeof e.ts === 'number' && self.now() - e.ts < (e.miss ? NEG_TTL : POS_TTL); };
     var get = this.cache ? function (k, f) { self.cache.get(k, f); } : function (k, f) { f(null, null); };
     get(key, function (e, entry) {
@@ -250,6 +253,12 @@
       if (cacheOnly) return cb(err('skipped'));
       var s = self.state();
       if (s === 'auth' || s === 'rate') return cb(err(s));
+      send(key, id);
+    });
+  };
+  Client.prototype.person = function (id, cb, opts) {
+    var self = this;
+    this.cachedById('tmdb.p.', id, cb, opts, function (key, id) {
       self.request('person/' + id + '?append_to_response=combined_credits&language=' + encodeURIComponent(self.lang), function (e2, d) {
         if (e2) return cb(e2);
         if (!d || typeof d !== 'object') { self.stats.misses++; self.put(key, { ts: self.now(), miss: true }); return cb(null, null); }
@@ -269,18 +278,8 @@
    */
   var PARTS_MAX = 40;
   Client.prototype.collection = function (id, cb, opts) {
-    var cacheOnly = !!(opts && opts.cacheOnly);
     var self = this;
-    id = String(id || '');
-    if (!/^\d{1,9}$/.test(id) || id === '0') return cb(err('bad'));
-    var key = 'tmdb.c.' + U.hash(id + '|' + this.lang);
-    var fresh = function (e) { return e && typeof e.ts === 'number' && self.now() - e.ts < (e.miss ? NEG_TTL : POS_TTL); };
-    var get = this.cache ? function (k, f) { self.cache.get(k, f); } : function (k, f) { f(null, null); };
-    get(key, function (e, entry) {
-      if (fresh(entry)) { self.stats.hits++; return cb(null, entry.miss ? null : entry.data); }
-      if (cacheOnly) return cb(err('skipped'));
-      var s = self.state();
-      if (s === 'auth' || s === 'rate') return cb(err(s));
+    this.cachedById('tmdb.c.', id, cb, opts, function (key, id) {
       // At most one request per collection in flight: a second asker (the collection page opened while
       // the film page's request is pending) waits for the same answer.
       var waiting = self.collWait || (self.collWait = Object.create(null));
