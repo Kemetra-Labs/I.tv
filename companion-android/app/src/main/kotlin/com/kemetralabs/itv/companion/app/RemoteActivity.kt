@@ -20,7 +20,6 @@ import com.kemetralabs.itv.companion.protocol.Keys
 class RemoteActivity : HubActivity() {
     private lateinit var status: TextView
     private val handler = Handler(Looper.getMainLooper())
-    private var repeated = false // a hold already sent keys: the release must not add one more press
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,31 +34,43 @@ class RemoteActivity : HubActivity() {
     private fun wire(v: View) {
         val tag = v.tag
         if (v is Button && tag is String && tag in Keys.ALLOWED) {
+            val hold = if (KeyRepeat.repeats(tag)) Hold(v, tag) else null
             v.setOnClickListener {
-                if (repeated) { repeated = false; return@setOnClickListener }
+                if (hold?.fired == true) return@setOnClickListener // the hold already sent keys: the release adds none
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 hub.key(tag)
             }
-            if (KeyRepeat.repeats(tag)) v.setOnTouchListener { view, e ->
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        repeated = false
-                        handler.removeCallbacksAndMessages(null)
-                        handler.postDelayed(object : Runnable {
-                            override fun run() {
-                                repeated = true
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                hub.key(tag)
-                                handler.postDelayed(this, KeyRepeat.INTERVAL_MS)
-                            }
-                        }, KeyRepeat.DELAY_MS)
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handler.removeCallbacksAndMessages(null)
-                }
-                false
-            }
+            if (hold != null) v.setOnTouchListener(hold)
         }
         if (v is ViewGroup) for (i in 0 until v.childCount) wire(v.getChildAt(i))
+    }
+
+    /** Hold-to-repeat state of one button (per button, so two fingers on two buttons never disturb each other). */
+    private inner class Hold(private val view: View, private val key: String) : View.OnTouchListener {
+        var fired = false
+        private val tick = object : Runnable {
+            override fun run() {
+                if (!hub.snapshot.connected) { handler.removeCallbacks(this); return }
+                fired = true
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                hub.key(key)
+                handler.postDelayed(this, KeyRepeat.INTERVAL_MS)
+            }
+        }
+
+        fun cancel() { handler.removeCallbacks(tick); fired = false }
+
+        override fun onTouch(v: View, e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { cancel(); handler.postDelayed(tick, KeyRepeat.DELAY_MS) }
+                // Finger slid off the button: no click will follow, so stop and forget.
+                MotionEvent.ACTION_MOVE -> if (e.x < 0 || e.y < 0 || e.x > v.width || e.y > v.height) cancel()
+                MotionEvent.ACTION_CANCEL -> cancel()
+                // The click for this release is dispatched right after this listener returns; reset after it.
+                MotionEvent.ACTION_UP -> { handler.removeCallbacks(tick); v.post { fired = false } }
+            }
+            return false
+        }
     }
 
     override fun onStop() {

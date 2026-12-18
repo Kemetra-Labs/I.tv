@@ -16,7 +16,8 @@ class KeyRepeatTest {
     }
 
     @Test fun repeatingKeysAreAllowedProtocolKeys() {
-        for (k in Keys.ALLOWED) if (KeyRepeat.repeats(k)) assertTrue(k in Keys.ALLOWED)
+        val repeating = listOf("UP", "DOWN", "LEFT", "RIGHT", "CH_UP", "CH_DOWN", "FF", "RW")
+        for (k in repeating) assertTrue(k in Keys.ALLOWED, k)
     }
 
     @Test fun rateStaysUnderTheTvBucket() {
