@@ -75,7 +75,7 @@
     var app = this.app;
     if (this.box) { this.el.removeChild(this.box); this.box = null; }
     if (this.logo) { D.release(this.logo); this.el.removeChild(this.logo); this.logo = null; }
-    this.meta.focus(item);
+    if (this.focusMeta) this.meta.focus(item); // Home only (opts.focusMeta)
     if (!item) { this.setBg(''); return; }
     // An episode reads its series' story, backdrop and people where it has none of its own
     // (a copy: the catalog's episode is not changed).
@@ -226,6 +226,7 @@
       if (redHint.lastChild) redHint.lastChild.nodeValue = row && row.coll ? t('hint.options') : t('hint.remove');
     }
     var hero = new Hero(heroEl, app);
+    hero.focusMeta = !!opts.focusMeta;
     // TMDB answered for the focused title: redraw it in place (the spotlight keeps its chosen button).
     hero.onLanded = function (item) {
       if (zone === 'hero') { if (feat[fIdx] && feat[fIdx].item === item) showFeature(false); }
@@ -836,7 +837,7 @@
     return homeDecision(app, spotlight) || spotlight;
   }
   ITV.screens.home = function (app) {
-    var s = rowsScreen(app, 'scr-home', homeRows, { help: 'home', emptyAction: function () { app.go('settings'); }, featured: homeFeatured, ambient: true,
+    var s = rowsScreen(app, 'scr-home', homeRows, { help: 'home', emptyAction: function () { app.go('settings'); }, featured: homeFeatured, ambient: true, focusMeta: true,
       empty: function () { return app.catalog.count() ? t('empty.homeHidden') : t('empty.noSource'); } });
     // Live Home background (Settings > Playback, off by default): the last channel plays behind
     // the rows through the one shared engine (js/core/homebg.js). The badge names it; clicking

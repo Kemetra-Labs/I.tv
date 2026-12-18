@@ -62,6 +62,24 @@ var live = { id: 'c1', kind: 'live', title: 'Ch' };
   assert.deepStrictEqual(landed, []);
 })();
 
+// Back on the same title before its answer lands: the answer still redraws it (the second ask
+// returns early in app.enrich and never answers). Two episodes of one series share the answer.
+(function () {
+  var tm = fakeTimers(), dones = [], landed = [];
+  var cat = { s1: series };
+  var e2 = { id: 'e2', kind: 'episode', seriesId: 's1' };
+  var c = new FM.Controller({ timers: tm, seriesOf: function (id) { return cat[id] || null; },
+    enrich: function (it, done) { dones.push(done); }, onLanded: function (it) { landed.push(it.id); } });
+  c.focus(movie); tm.run();
+  c.focus(movie2); c.focus(movie); tm.run();
+  dones[0](true);
+  assert.deepStrictEqual(landed, ['m1'], 'A -> B -> A redraws A');
+  c.focus(episode); tm.run();
+  c.focus(e2);
+  dones[dones.length - 1](true);
+  assert.deepStrictEqual(landed, ['m1', 'e2'], 'the series answer redraws the episode now focused');
+})();
+
 // Leaving the screen cancels the wait.
 (function () {
   var tm = fakeTimers(), asked = 0;
@@ -103,6 +121,13 @@ var live = { id: 'c1', kind: 'live', title: 'Ch' };
   assert.strictEqual(FM.view(movie, series), movie);
   assert.strictEqual(FM.view(ep, null), ep);
   assert.strictEqual(FM.view(ep, movie), ep, 'only a series lends');
+  // Story and genre are lent as pairs: an episode's own English plot is not replaced by the series' Arabic one.
+  var sAr = { kind: 'series', plot: 'S en', plotAr: 'قصة المسلسل', genre: 'Drama', genreAr: 'دراما' };
+  var vOwn = FM.view({ kind: 'episode', plot: 'Own', genre: 'Comedy' }, sAr);
+  assert.strictEqual(vOwn.plot, 'Own'); assert.strictEqual(vOwn.plotAr, undefined);
+  assert.strictEqual(vOwn.genre, 'Comedy'); assert.strictEqual(vOwn.genreAr, undefined);
+  var vNone = FM.view({ kind: 'episode' }, sAr);
+  assert.strictEqual(vNone.plot, 'S en'); assert.strictEqual(vNone.plotAr, 'قصة المسلسل'); assert.strictEqual(vNone.genreAr, 'دراما');
 })();
 
 // credits(): bounded, de-duplicated, trimmed, Arabic comma split; nothing for channels.
@@ -111,6 +136,7 @@ var live = { id: 'c1', kind: 'live', title: 'Ch' };
   assert.strictEqual(c.director, 'Djan Chelik');
   assert.strictEqual(c.cast, 'A, B, C, D', 'at most CAST_MAX distinct names');
   assert.deepStrictEqual(FM.credits(live), { director: '', cast: '' });
+  assert.deepStrictEqual(FM.names('Constructor, __proto__, toString', 4), ['Constructor', '__proto__', 'toString'], 'prototype names are kept');
   assert.deepStrictEqual(FM.credits(null), { director: '', cast: '' });
   assert.deepStrictEqual(FM.credits({ kind: 'series' }), { director: '', cast: '' });
   var long = new Array(200).join('x');
@@ -128,6 +154,7 @@ var live = { id: 'c1', kind: 'live', title: 'Ch' };
   assert.strictEqual((i18n.match(/'hero\.cast':/g) || []).length, 2);
   var src = fs.readFileSync(path.join(root, 'js/ui/screens-browse.js'), 'utf8');
   assert(/this\.meta\.focus\(item\)/.test(src) && /this\.meta\.stop\(\)/.test(src));
+  assert.strictEqual((src.match(/focusMeta: true/g) || []).length, 1, 'Home only: other row screens send no lookups on focus');
 })();
 
 console.log('focusmeta: ok');

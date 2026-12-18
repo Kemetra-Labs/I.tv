@@ -27,7 +27,10 @@
   var KINDS = { movie: 1, series: 1 };
   // What an episode borrows from its series when it has none of its own (the hero of a
   // "Continue watching" episode shows the series' story, backdrop and people, as a viewer expects).
-  var LEND = ['backdrop', 'plot', 'plotAr', 'genre', 'genreAr', 'rating', 'year', 'cast', 'director'];
+  // Story and genre come in pairs (provider's, TMDB's Arabic): lent together, only when the episode
+  // has neither, so an episode's own English plot is never replaced by the series' Arabic one.
+  var LEND = ['backdrop', 'rating', 'year', 'cast', 'director'];
+  var PAIRS = [['plot', 'plotAr'], ['genre', 'genreAr']];
 
   function eligible(item) { return !!(item && KINDS[item.kind] && !item.unavailable); }
 
@@ -49,6 +52,10 @@
     var o = {}, k;
     for (k in item) if (Object.prototype.hasOwnProperty.call(item, k)) o[k] = item[k];
     for (var i = 0; i < LEND.length; i++) { k = LEND[i]; if (!o[k] && series[k]) o[k] = series[k]; }
+    for (var j = 0; j < PAIRS.length; j++) {
+      var a = PAIRS[j][0], b = PAIRS[j][1];
+      if (!o[a] && !o[b]) { if (series[a]) o[a] = series[a]; if (series[b]) o[b] = series[b]; }
+    }
     return o;
   }
 
@@ -57,8 +64,8 @@
     var out = [], seen = {};
     var parts = String(s || '').split(/\s*[,\u060C;|]\s*/);
     for (var i = 0; i < parts.length && out.length < max; i++) {
-      var n = parts[i].replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
-      if (n && !seen[n.toLowerCase()]) { seen[n.toLowerCase()] = 1; out.push(n); }
+      var n = parts[i].replace(/\s+/g, ' ').trim().slice(0, NAME_MAX), key = '$' + n.toLowerCase();
+      if (n && !seen[key]) { seen[key] = 1; out.push(n); }
     }
     return out;
   }
@@ -107,15 +114,18 @@
     this.timer = this.timers.set(function () {
       self.timer = null;
       if (gen !== self.gen) return;
+      // Decided by what is focused when the answer lands, not by when it was asked: coming
+      // back to the title (or to another episode of the same series) still redraws it.
       self._enrich(ask, function (changed) {
-        if (changed && gen === self.gen && self.item === item) self._onLanded(item);
+        var cur = self.item;
+        if (changed && cur && target(cur, self._seriesOf) === ask) self._onLanded(cur);
       });
     }, this._settleMs);
     return 'armed';
   };
   Controller.prototype.stop = function () { this._clear(); this.item = null; this.gen++; return 'stopped'; };
 
-  var api = { Controller: Controller, credits: credits, names: names, eligible: eligible, target: target, view: view, LEND: LEND, SETTLE_MS: SETTLE_MS, CAST_MAX: CAST_MAX };
+  var api = { Controller: Controller, credits: credits, names: names, eligible: eligible, target: target, view: view, LEND: LEND, PAIRS: PAIRS, SETTLE_MS: SETTLE_MS, CAST_MAX: CAST_MAX };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.focusmeta = api; }
 })(this);

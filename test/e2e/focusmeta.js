@@ -32,19 +32,26 @@ const check = (n, ok) => { if (!ok) fail.push(n); console.log((ok ? 'ok   ' : 'F
         done(true);
       }, 120);
     };
+    // A Continue Watching row of several films, so a held key has somewhere to go.
+    a.catalog.kinds.movie.slice(1, 5).forEach((m, i) => a.lib.saveProgress(m, 600 + i * 60, 5400, true));
+    a.lib.flush();
+    a.refreshScreens();
     a.go('home');
   });
-  await p.waitForTimeout(600);
+  await p.waitForTimeout(1200);
+  await p.evaluate(() => { window.__asked = []; });
   // A held key across the first row: only the card stopped on is asked about.
   const END = lang === 'ar' ? 'ArrowLeft' : 'ArrowRight';
   for (let i = 0; i < 3; i++) { await p.keyboard.press(END); await p.waitForTimeout(60); }
   await p.waitForTimeout(1200);
   const r = await p.evaluate(() => {
     const cur = ITV.app.screens.home.el.querySelector('.hero-text');
-    return { asked: window.__asked.slice(), text: cur ? cur.textContent : '', credits: [].map.call(document.querySelectorAll('.scr-home .hero-credits'), e => e.textContent) };
+    const askedItem = window.__asked.length ? ITV.app.catalog.get(window.__asked[0]) : null;
+    const heroTitle = ITV.app.screens.home.el.querySelector('.hero-title');
+    return { asked: window.__asked.slice(), askedTitle: askedItem ? ITV.dom.title(askedItem) : '', heroTitle: heroTitle ? heroTitle.textContent : '', text: cur ? cur.textContent : '', credits: [].map.call(document.querySelectorAll('.scr-home .hero-credits'), e => e.textContent) };
   });
-  check('at most one title asked for while moving', r.asked.length <= 1);
-  check('focused title shows director and cast', r.asked.length === 0 || (r.credits.length === 2 && /Djan Chelik/.test(r.credits[0]) && /Murat Yildirim/.test(r.credits[1])));
+  check('exactly one title asked for, the one stopped on', r.asked.length === 1 && r.askedTitle === r.heroTitle);
+  check('focused title shows director and cast', r.credits.length === 2 && /Djan Chelik/.test(r.credits[0]) && /Murat Yildirim/.test(r.credits[1]));
   check('cast line is bounded to 4 names', r.credits.length < 2 || !/Oya/.test(r.credits[1]));
   if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/focusmeta-' + lang + '-home.png' });
   check('no page errors', errors.length === 0);
