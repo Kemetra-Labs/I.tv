@@ -1,0 +1,50 @@
+# Quality lab (L2 soak simulation, L3 visual / focus checks): heavier browser jobs, run ONLY by hand
+# (Actions > quality-lab > Run workflow) after a change to UI, focus, player or lifecycle code. Never on PRs or pushes;
+# the always-on gate stays tv-app.yml. Desktop Chromium evidence only: not a TV soak, not TV readability proof.
+# Playwright is installed for this run only (--no-save; it is not a project dependency). Time budget: soak = the
+# minutes asked + about 2 min set-up; visual about 8 min. Artifacts: soak-report.{json,md}, report.{json,md},
+# actual/ (full-size captures) and diff/ images.
+# The committed baselines were made on one machine's Chromium and fonts: on the runner expect "changed" screens
+# from font and engine differences, so the visual step does not fail the run; read report.md and the images.
+name: quality-lab
+
+on:
+  workflow_dispatch:
+    inputs:
+      soak_minutes:
+        description: Soak simulation length in minutes (0 skips the soak)
+        default: '10'
+      visual:
+        description: Run the visual / focus checks
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Playwright for this run only (not a project dependency)
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Soak simulation
+        if: inputs.soak_minutes != '0'
+        env:
+          MINUTES: ${{ inputs.soak_minutes }}
+        run: node test/e2e/soak.js --minutes="$MINUTES" --out="$RUNNER_TEMP/lab/soak"
+      - name: Visual and focus checks (informational on the runner, see the header)
+        if: inputs.visual
+        continue-on-error: true
+        run: node test/e2e/visual.js --out="$RUNNER_TEMP/lab/visual"
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: quality-lab
+          path: ${{ runner.temp }}/lab
+          retention-days: 14

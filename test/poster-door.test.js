@@ -259,3 +259,23 @@ test('css: transform and opacity only, declared system values, rows fade and con
   assert(/door-entering \.detail-poster/.test(section), 'the overlay is the poster while it flies');
   assert(/420 ms forward, 360 ms back/.test(css), 'the motion exception is declared in the header');
 });
+
+// L2 soak finding: dropClass('door-under') on 'screen door-under door-under-out' left 'screen-out',
+// so every flight cost the screen under it its 'screen' class and grew its class string by '-out'.
+test('L2: a flight leaves the screens\' own classes intact, flight after flight', function () {
+  var r = rig();
+  for (var n = 0; n < 3; n++) {
+    r.setTop(r.home);
+    r.home.el.className = r.home.el.className.replace(/ ?\bhidden\b/g, '');
+    r.detail.el.className = 'scr scr-detail is-movie screen hidden';
+    assert.strictEqual(r.door.capture(r.item, null), true);
+    r.setTop(r.detail);
+    r.detail.el.className = 'scr scr-detail is-movie screen';
+    r.home.el.className += ' hidden';
+    r.door.afterGo(r.home, r.detail, { item: r.item });
+    r.raf(); r.fireTimers();
+    assert.strictEqual(r.overlay(), null);
+    assert.deepStrictEqual(r.home.el.className.split(' ').sort(), ['hidden', 'scr', 'scr-home', 'screen'], 'flight ' + n + ': ' + r.home.el.className);
+    assert.deepStrictEqual(r.detail.el.className.split(' ').sort(), ['is-movie', 'scr', 'scr-detail', 'screen']);
+  }
+});

@@ -58,7 +58,17 @@
     return { before: Math.max(0, win.lo), after: Math.max(0, n - 1 - win.hi) };
   }
 
-  var api = { windowSlice: windowSlice, more: more };
+  // L3 visual check: the cut-edge chip ("‹ +2") sits over the row's edge, so a window that runs
+  // to that edge put the chip over a button's label ("Fast forward" read "ast forward"). When
+  // the row is cut at all, the window is taken from limit - 2 * room, which leaves room for a
+  // chip at either edge; room 0 (or a row that fits) gives windowSlice's window unchanged.
+  function windowWithRoom(pos, sizes, limit, focus, lo, room) {
+    var win = windowSlice(pos, sizes, limit, focus, lo), n = pos.length;
+    if (!(room > 0) || (win.lo === 0 && win.hi === n - 1)) return win;
+    return windowSlice(pos, sizes, Math.max(1, limit - 2 * room), focus, lo);
+  }
+
+  var api = { windowSlice: windowSlice, windowWithRoom: windowWithRoom, more: more };
   if (isNode) module.exports = api;
   else { root.ITV = root.ITV || {}; root.ITV.focusview = api; }
 })(this);

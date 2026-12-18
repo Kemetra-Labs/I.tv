@@ -12,7 +12,9 @@
     "test:all": "node test/run.js",
     "package:webos": "sh scripts/package-webos.sh",
     "package:tizen": "sh scripts/package-tizen.sh",
-    "bench": "node test/perf.js"
+    "bench": "node test/perf.js",
+    "visual": "node test/e2e/visual.js",
+    "soak": "node test/e2e/soak.js"
   },
   "license": "Apache-2.0"
 }
