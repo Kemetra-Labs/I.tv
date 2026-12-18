@@ -67,6 +67,25 @@
       onSelect: function (r) { if (r.action) r.action(); }
     });
 
+    // Lane F3: read-only Display facts (js/core/displayfacts.js, loaded with this screen). Collected once per
+    // visit (the async platform answers redraw when they land); nothing is stored and nothing changes.
+    var dfacts = null;
+    function readDisplayFacts() {
+      var DF = ITV.displayfacts;
+      if (!DF) return;
+      dfacts = DF.collectAsync({ root: root, ceilings: app.visualCeilings ? app.visualCeilings() : null }, function (f) { dfacts = f; redraw(); });
+    }
+    function displayRows(out) {
+      if (!dfacts) return;
+      out.push({ label: t('health.df'), note: t('health.dfNote'), info: true });
+      ITV.displayfacts.describe(dfacts).forEach(function (d) {
+        var v = d.value;
+        var asyncKey = d.key === 'webosUhd' || d.key === 'webosUhd8K' || d.key === 'tizenDisplay';
+        var text = v === true ? t('common.yes') : v === false ? t('common.no')
+          : v === null ? (dfacts.pending && asyncKey ? t('health.dfChecking') : t('health.dfNone')) : ltr(v);
+        out.push({ label: t('health.df.' + d.key), value: text, info: true });
+      });
+    }
     function H() { if (app.finishGuideStats) app.finishGuideStats(); return app.health || null; } // counts still pending are done now (TV-5)
     function ctx() {
       var caps = {};
@@ -253,6 +272,7 @@
           })) app.toast(t('health.visualStarted'), 6000);
           else if (app.visualMeasuring && app.visualMeasuring()) app.toast(t('health.visualStarted'), 6000);
         } });
+        displayRows(out);
         [['bootToHome', 'health.tHome'], ['bootToContent', 'health.tContent'], ['cacheRestore', 'health.tRestore'], ['catalogBuild', 'health.tBuild'],
           ['networkLoad', 'health.tNetwork'], ['guideLoad', 'health.tGuide'], ['scripts', 'health.tScripts']].forEach(function (x) {
           var tm = s.timings[x[0]];
@@ -330,6 +350,7 @@
         if (!isBack) { sections.setItems(SECTIONS, 0); fill(0); setZone('sec'); panel.scrollTop = 0; }
         else { fill(rows.i); setZone(zone); }
         measureCache(false);
+        if (!isBack) readDisplayFacts();
       },
       dataChanged: function () { redraw(); },
       focus: function () { setZone(zone); },
