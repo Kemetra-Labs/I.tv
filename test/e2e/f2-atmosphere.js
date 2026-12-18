@@ -5,17 +5,16 @@
 // every third the same picture from 127.0.0.1 (cross-origin to the page on localhost: unreadable, so
 // the deterministic fallback tint), the rest keep their same-origin gradient (readable).
 // Run against either checkout (serve that checkout's test/e2e/serve.js):
-//   node test/e2e/f2-atmosphere.js <en|ar> <outName> <label>
-// Output goes to test/e2e/out/<outName>/ (never committed); names are restricted to
-// letters, digits, '-' and '_' so an argument can never point outside that folder.
+//   node test/e2e/f2-atmosphere.js <en|ar> <before|after>
+// Output goes to test/e2e/out/f2/ (never committed); no argument is used in a path, only the
+// fixed choices above.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const setup = require('./r6-setup.js');
-const safe = (v, d) => (/^[\w-]{1,40}$/.test(v || '') ? v : d);
 const lang = process.argv[2] === 'ar' ? 'ar' : 'en';
-const out = path.join(__dirname, 'out', safe(process.argv[3], 'f2'));
-const label = safe(process.argv[4], 'after');
+const out = path.join(__dirname, 'out', 'f2');
+const label = process.argv[3] === 'before' ? 'before' : 'after';
 fs.mkdirSync(out, { recursive: true, mode: 0o700 });
 
 (async () => {
