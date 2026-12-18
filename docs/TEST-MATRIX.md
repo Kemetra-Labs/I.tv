@@ -4,8 +4,8 @@ One consolidated checklist. **Nothing in this table has been run on a television
 **DEVICE VALIDATION REQUIRED** and every result cell says `pending` until someone runs the check on the hardware.
 `n/a` marks a check that does not apply to that platform (for example the Magic Remote on Samsung).
 
-Package under test: `com.kemetralabs.itv_1.0.0_all.ipk` (164,464 bytes, built 2026-12-15 from branch
-`claude/project-thread-fcume5`; launcher name "Zezo T.V"). Tizen: no signed .wgt exists yet (BLOCKED on the owner's
+Package under test: `com.kemetralabs.itv_1.0.0_all.ipk` (unsigned LG build; the current size and sha256 are in
+docs/EVOLUTION.md, last checkpoint; launcher name "Zezo T.V"). The original 2026-12-15 build was 164,464 bytes. Tizen: no signed .wgt exists yet (BLOCKED on the owner's
 Samsung certificate; see docs/INSTALL.md).
 
 How to record a result: replace `pending` with `pass` or `fail`, followed by the TV model, OS version
@@ -15,7 +15,7 @@ both an old and a new TV where possible: see the platform matrix in docs/REPORT-
 
 Suggested order: 1, FR-1 (does the app start at all on webOS 3), 2, 7, 8, 14, then the rest by round.
 
-Rows: 167 (166 apply to LG webOS, 161 to Samsung Tizen; the Cast & crew device row added PPL-1; collections / franchises added COL-1; the Modern / 4K visual harness added F3-1; adaptive atmosphere added ATM-1; the focus preview added FP-1; real-TV playback fixes added TV-PB-2; catalog changes added CHG-1; search intelligence added SRCH-1; My teams & programmes added SP-2; Series Journey added SJ-1; My Entertainment Insights added INS-1; playback seek ergonomics and recovery added PB-1; Movie Night added MN-1; remembered audio / subtitle / picture per series and channel added TP-1; saved titles following a changed id added ID-1; manual guide matching added EPG-1; the Subscription Center added SUB-1; source learning added SL-1; the honest Top 10 added T10-1; the 3 PH rows were added with poster halo; the TT-1 row was added with tonight's ticket; the 3 RR rows were added with remote rhythm / chase scrolling; the UX/UI council rounds added the VG, AR, VC, FV-3/KC, IP, AT/RB and CAL/INFO rows; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR, the 10 CP rows with the phone companion). The CP rows need the Android app from `companion-android/` on a phone on the same Wi-Fi as the TV; record the phone model and Android version too. Ids are stable: earlier notes and the ledger refer to them.
+Rows: 186 (185 apply to LG webOS, 180 to Samsung Tizen; the Cast & crew device row added PPL-1; collections / franchises added COL-1; the Modern / 4K visual harness added F3-1; adaptive atmosphere added ATM-1; the focus preview added FP-1; real-TV playback fixes added TV-PB-2; catalog changes added CHG-1; search intelligence added SRCH-1; My teams & programmes added SP-2; Series Journey added SJ-1; My Entertainment Insights added INS-1; playback seek ergonomics and recovery added PB-1; Movie Night added MN-1; remembered audio / subtitle / picture per series and channel added TP-1; saved titles following a changed id added ID-1; manual guide matching added EPG-1; the Subscription Center added SUB-1; source learning added SL-1; the honest Top 10 added T10-1; the 3 PH rows were added with poster halo; the TT-1 row was added with tonight's ticket; the 3 RR rows were added with remote rhythm / chase scrolling; the UX/UI council rounds added the VG, AR, VC, FV-3/KC, IP, AT/RB and CAL/INFO rows; the 7 BR rows were added with the branding work, the 8 PC rows with the player controls PR, the 10 CP rows with the phone companion). The CP rows need the Android app from `companion-android/` on a phone on the same Wi-Fi as the TV; record the phone model and Android version too. Ids are stable: earlier notes and the ledger refer to them.
 
 | ID | Round | Area | Test | LG webOS | Samsung Tizen |
 | --- | --- | --- | --- | --- | --- |
