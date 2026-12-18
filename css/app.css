@@ -21,6 +21,11 @@
  *   Motion: transform and opacity only, 150-350 ms; no animation on lists. One named
  *     exception: the poster-door shared-element flight (420 ms forward, 360 ms back,
  *     js/core/posterdoor.js), the creative council's signature transition.
+ *   Ambient tint (lane F2, 2026-12-17): the one colour outside the palette is the Home atmosphere
+ *     tint, a very dark colour taken from the focused artwork (or, when the artwork cannot be read,
+ *     one of four palette hues taken dark). It is picture-derived like the artwork itself, never
+ *     used for text, and capped at relative luminance 0.016 so all palette text keeps >= 4.5:1 on it
+ *     (test/atmosphere.test.js).
  *   Safe edges (overscan): text and controls stay at least 40 px from the top and 44 px from the
  *     bottom of the 1080 frame; backgrounds, video and scrims still bleed to the edge. The guide's
  *     picture-in-picture window is picture, not text, and keeps its tighter corner.
@@ -1333,6 +1338,16 @@ html .osd-pause-times[dir=auto] { text-align: center; }
 .scr-home.ambient-on.live-bg.hero-on .hero-text { bottom: 150px; }
 .scr-home.ambient-on.live-bg .hints { background: rgba(0,0,0,.78); }
 .theme-midnight .scr-home.ambient-on.live-bg .hints { background: rgba(11,18,32,.82); }
+/* Adaptive atmosphere (lane F2, js/core/atmosphere.js; modern tier, Home artwork background
+   on, never High contrast / cinema / live background). The hero's own background colour under
+   the half-opaque picture becomes a very dark tint taken from that picture (inline style, set
+   once per committed picture; luminance <= 0.016, so every palette text keeps >= 4.5:1 even on
+   the bare tint), and a bright picture (.atm-bright) is shown dimmer. No new layer, filter or
+   animation; the opacity change rides the existing crossfade, which Reduce motion removes.
+   The guards below keep the live video and High contrast exactly as they were. */
+body:not(.theme-contrast) .scr-home.ambient-on:not(.live-bg) .hero.atm-bright .hero-bg { opacity: .38; }
+body:not(.theme-contrast) .scr-home.ambient-on.hero-on:not(.live-bg) .hero.atm-bright .hero-bg { opacity: .7; }
+.scr-home.live-bg .hero, .theme-contrast .scr-home .hero { background-color: transparent !important; }
 
 /* ---------- visual freeze (2026-12-16): Arabic letter-spacing, large-text and contrast coverage ---------- */
 /* Letter-spacing breaks the joining of Arabic letters, so it never applies in the Arabic interface.
