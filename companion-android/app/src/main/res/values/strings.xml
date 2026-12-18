@@ -43,6 +43,7 @@
     <!-- Remote -->
     <string name="remote_title">Remote</string>
     <string name="not_connected">Not connected to a TV. Open Connect TV first.</string>
+    <string name="not_connected_tap">Not connected to a TV. Tap here to connect.</string>
     <string name="volume_note">Use the TV remote for volume and power.</string>
     <string name="key_up">Up</string>
     <string name="key_down">Down</string>

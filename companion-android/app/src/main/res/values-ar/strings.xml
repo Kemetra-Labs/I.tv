@@ -42,6 +42,7 @@
     <!-- جهاز التحكم -->
     <string name="remote_title">جهاز التحكم</string>
     <string name="not_connected">غير متصل بتلفزيون. افتح الاتصال بالتلفزيون أولًا.</string>
+    <string name="not_connected_tap">غير متصل بتلفزيون. اضغط هنا للاتصال.</string>
     <string name="volume_note">استخدم جهاز تحكم التلفزيون لضبط الصوت والتشغيل والإيقاف.</string>
     <string name="key_up">أعلى</string>
     <string name="key_down">أسفل</string>

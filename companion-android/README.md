@@ -5,6 +5,7 @@ LG webOS and Samsung Tizen TVs, on the same Wi-Fi. Android only (owner decision:
 
 - **Connect:** start listening, read the phone's `IP:port` and type it once on the TV (Settings > Phone
   companion, built in part 2); type the 6-digit code the TV shows. Stop listening at any time.
+- **No TV connected:** Remote, Keyboard and Search say so and tapping that line goes back to Connect.
 - **Remote:** holding an arrow, channel or fast-forward/rewind key repeats it (about 6 a second, under the TV's limit); the screen stays on while the remote is open. Keys: arrows, OK, Back, Home, Info, Guide, play/pause, stop, fast-forward, rewind, previous/next,
   channel up/down, the four colour keys and digits 0–9. There is no volume, mute or power
   key: the TV app cannot control them, so the phone does not show them.

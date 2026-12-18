@@ -69,7 +69,7 @@ class SearchActivity : HubActivity() {
     }
 
     override fun render(s: Snapshot) {
-        status.text = if (s.connected) Ui.status(this, s) else getString(R.string.not_connected)
+        Ui.connectStatus(this, status, s)
         val r = s.results
         items = r?.items ?: emptyList()
         adapter.notifyDataSetChanged()

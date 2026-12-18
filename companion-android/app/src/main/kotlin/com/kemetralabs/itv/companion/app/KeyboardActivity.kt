@@ -56,7 +56,7 @@ class KeyboardActivity : HubActivity() {
     }
 
     override fun render(s: Snapshot) {
-        status.text = if (s.connected) Ui.status(this, s) else getString(R.string.not_connected)
+        Ui.connectStatus(this, status, s)
         val res = if (s.connected) Ui.fieldRes(s.tv?.field) else null
         field.visibility = if (res != null) View.VISIBLE else View.GONE
         if (res != null) field.setText(res)

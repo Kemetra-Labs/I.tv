@@ -2,9 +2,11 @@ package com.kemetralabs.itv.companion.app
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.view.View
 import android.view.WindowInsets
+import android.widget.TextView
 import com.kemetralabs.itv.companion.R
 import com.kemetralabs.itv.companion.logic.Msg
 import com.kemetralabs.itv.companion.logic.Snapshot
@@ -76,6 +78,23 @@ object Ui {
             PhoneEngine.Phase.ACTIVE -> {
                 val line = ctx.getString(R.string.status_connected, name)
                 if (s.tv?.kids == true) line + "\n" + ctx.getString(R.string.status_kids) else line
+            }
+        }
+    }
+
+    /**
+     * The status line of a screen that needs a connected TV. When there is none, the line says so and a tap on
+     * it goes back to the Connect screen (no hunting for the way back).
+     */
+    fun connectStatus(a: Activity, view: TextView, s: Snapshot) {
+        if (s.connected) {
+            view.text = status(a, s)
+            view.setOnClickListener(null)
+            view.isClickable = false
+        } else {
+            view.text = a.getString(R.string.not_connected_tap)
+            view.setOnClickListener {
+                a.startActivity(Intent(a, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
         }
     }
