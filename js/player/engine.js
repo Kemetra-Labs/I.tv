@@ -449,7 +449,7 @@
         this.error = null;
         this.switching = false;
         this._set('playing');
-        if (this.fmtOver && !this.fmtOver.ok) { this.fmtOver.ok = true; this.emit('format', { action: 'ok', from: 'ts', to: formatOf(this.fmtOver.url) }); }
+        if (this.fmtOver && !this.fmtOver.ok && this.fmtOver.idx === this.urlIdx) { this.fmtOver.ok = true; this.emit('format', { action: 'ok', from: 'ts', to: formatOf(this.fmtOver.url) }); }
         this._armStableReset();
         this._armQualityUp();
         break;
@@ -526,7 +526,7 @@
     var max = this.maxRetries();
     // The one format fallback (see "Format fallback" above): a live address the TV refused as unsupported that has an HLS twin.
     var twin = '';
-    if (code === ERR.UNSUPPORTED && this.live && !this.fmtDone && typeof this.o.altFormat === 'function') {
+    if (code === ERR.UNSUPPORTED && this.live && !this.fmtDone && this.attempt < max && typeof this.o.altFormat === 'function') {
       try { twin = this.o.altFormat(this._cur()) || ''; } catch (e) { twin = ''; }
       if (typeof twin !== 'string' || twin === this._cur()) twin = '';
     }
@@ -560,7 +560,7 @@
       this._diag(code, raw, 'format-fallback');
       this.fmtDone = true;
       this.fmtOver = { idx: this.urlIdx, url: twin, ok: false };
-      this.attempt = 0; this.switching = true;
+      this.attempt++; this.switching = true; // the twin is that source's one extra try, paid from its own budget
       this.emit('format', { action: 'fallback', from: from, to: formatOf(twin) });
       this._start(); return;
     }

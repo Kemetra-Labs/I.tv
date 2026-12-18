@@ -820,7 +820,7 @@ test('screen: a film that stalls reconnects after the shorter timeout and the vi
 test('screen: after the MPEG-TS and then the HLS twin were both refused, the error says both were tried (no format is suggested twice)', function () {
   var x = { id: 's1', type: 'xtream', server: 'http://prov.example', user: 'u', pass: 'p', liveFormat: 'ts' };
   var LF = require('../js/core/livefmt.js'), srcs = [x], ctx = { webos: true };
-  var h = screenRig({ source: x, dur: 0, engine: { liveAttempts: 1, urlFor: function (u) { return LF.resolve(u, srcs, ctx); }, altFormat: function (u) { return LF.alternate(u, srcs, ctx); } } });
+  var h = screenRig({ source: x, dur: 0, engine: { liveAttempts: 2, urlFor: function (u) { return LF.resolve(u, srcs, ctx); }, altFormat: function (u) { return LF.alternate(u, srcs, ctx); } } });
   var ch = { id: 's1:l:1', kind: 'live', title: 'C', url: 'http://prov.example/live/u/p/1.ts', alts: [] };
   h.play(ch, { up: false });
   h.a.emit('error', { cls: 'unsupported', detail: { mediaError: 4, readyState: 0 } });   // ts refused: the twin loads

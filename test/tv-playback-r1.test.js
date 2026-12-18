@@ -217,7 +217,7 @@ test('webOS explicit ts refused as unsupported: ONE sequential fallback to the H
   assert.deepStrictEqual(J(r.log.formats), [{ action: 'fallback', from: 'ts', to: 'hls' }]);
   var d = r.log.diags[0];
   assert.strictEqual(d.action, 'format-fallback'); assert.strictEqual(d.cls, 'unsupported'); assert.strictEqual(d.format, 'ts'); assert.strictEqual(d.live, true);
-  assert.strictEqual(e.attempt, 0); assert.strictEqual(r.a.overlap, false, 'the refused connection was closed before the twin opened');
+  assert.strictEqual(e.attempt, 1, 'the twin is that source\'s one extra try'); assert.strictEqual(r.a.overlap, false, 'the refused connection was closed before the twin opened');
   r.a.up();
   assert.strictEqual(e.state, 'playing'); assert.strictEqual(e.format(), 'hls');
   assert.deepStrictEqual(J(r.log.formats[1]), { action: 'ok', from: 'ts', to: 'hls' });
@@ -232,10 +232,9 @@ test('the fallback never loops: when the twin fails too the play ends, the forma
   var a = xsrc('ts'), r = policyRig([a], WEBOS), e = r.e;
   e.play(chan(a));
   r.a.emit('error', UNSUP4);                 // ts refused -> twin
-  r.a.emit('error', UNSUP4); r.advance(50);  // twin refused: the usual live retry of that address (a refused first connection)
-  r.a.emit('error', UNSUP4); r.advance(50);
+  r.a.emit('error', UNSUP4); r.advance(50);  // twin refused too: the twin was the one extra try, so the play ends
   assert.strictEqual(e.state, 'error'); assert.deepStrictEqual(r.log.errors, ['unsupported']);
-  assert.deepStrictEqual(r.urls(), ['101.ts', '101.m3u8', '101.m3u8'], 'one ts, then only the twin');
+  assert.deepStrictEqual(r.urls(), ['101.ts', '101.m3u8'], 'one ts, then only the twin (two loads, as a refused first connection always cost)');
   assert.strictEqual(r.log.diags.filter(function (d) { return d.action === 'format-fallback'; }).length, 1);
   assert.strictEqual(e.lastDiag.fmtFallback, true);
   assert.strictEqual(r.a.overlap, false); assert.ok(e.totalAttempts <= 10);
@@ -254,7 +253,7 @@ test('the fallback only spends what is left: with one attempt left the play stop
   assert.strictEqual(e.state, 'error'); assert.deepStrictEqual(r.urls(), ['101.ts']); assert.strictEqual(e.lastDiag.capped, true);
   var r2 = policyRig([a], WEBOS, { maxAttemptsPerPlay: 2 });
   r2.e.play(chan(a)); r2.a.emit('error', UNSUP4); r2.a.emit('error', UNSUP4); r2.advance(50);
-  assert.strictEqual(r2.e.state, 'error'); assert.deepStrictEqual(r2.urls(), ['101.ts', '101.m3u8']); assert.strictEqual(r2.e.lastDiag.capped, true);
+  assert.strictEqual(r2.e.state, 'error'); assert.deepStrictEqual(r2.urls(), ['101.ts', '101.m3u8']);
 });
 
 test('at most one format fallback per play, also with backup sources: the next source is tried as it is', function () {
