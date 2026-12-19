@@ -5,7 +5,7 @@
  */
 (function (root) {
   'use strict';
-  var ITV = root.ITV, U = ITV.util, D = ITV.dom, IQ = ITV.imgqueue, RH = ITV.rhythm, PH = ITV.posterhalo;
+  var ITV = root.ITV, U = ITV.util, D = ITV.dom, IQ = ITV.imgqueue, RH = ITV.rhythm, PH = ITV.posterhalo, FC = ITV.focuscard;
   function rtl() { return ITV.i18n.rtl(); }
   // Set while a pointer hover (Magic Remote) is dispatched: click() then only moves focus, so one
   // press on the focused item selects it, as LG's pointer convention expects.
@@ -163,6 +163,113 @@
     try { return PH.enabled(opts.haloState()); } catch (e) { return false; }
   }
 
+  /* ---------------- Expanding focus card wiring (js/core/focuscard.js) ----------------
+   * One controller per Rows / Grid, beside the halo and on the same guards
+   * (opts.haloState), plus the belt and any open dialog. The halo glows first
+   * (400 ms); the expansion settles later (550 ms) and replaces the halo on that
+   * card while it is open (show fades the halo out, syncHalo keeps it off the
+   * expanded key), so one card never carries two decorative rasters. Collapse is
+   * immediate on any focus move, belt, dialog, blur or leave. The payload is
+   * {key, card, item, origin, neighbors: [{card, px}], sig}; content is read fresh
+   * at show time from the item (provider fields or existing enrichment only), and
+   * a content change under a shown expansion (Focus Preview landed) redraws the
+   * panel in place. Every Rows / Grid registers here so opening a dialog can
+   * collapse whatever is expanded behind it; closing one re-syncs the resting
+   * card, which re-settles like a fresh rest. */
+  var expanders = [];
+  function eachExpander(method) { expanders.forEach(function (e) { e[method](); }); }
+  function collapseExpansions() { eachExpander('expandOff'); }
+  function resyncExpansions() { eachExpander('syncHalo'); }
+  function expandContent(item) {
+    if (!FC || !item) return null;
+    var plot = ITV.tmdb ? ITV.tmdb.plotFor(item, ITV.i18n.current()) : item.plot;
+    return FC.content(item, plot);
+  }
+  function expandAllowed(owner, item, card, type) {
+    if (!FC || !item || !card || (type !== 'poster' && type !== 'wide')) return false;
+    if (!expandContent(item)) return false; // nothing real to show: never grow an empty panel
+    try {
+      var st = owner.o.haloState();
+      st.belt = owner.motion.belt();
+      st.modal = isOpen();
+      return FC.enabled(st);
+    } catch (e) { return false; }
+  }
+  function makeExpand(owner) {
+    if (!FC || !owner.o.haloState) return null;
+    return new FC.Controller({
+      show: function (p) {
+        D.showExpand(p.card, expandContent(p.item), p.origin, D.title(p.item));
+        p.neighbors.forEach(function (n) { D.shiftCard(n.card, n.px); });
+        // The expansion replaces the halo on this card while it is open.
+        if (owner.halo) owner.halo.focus(p.key, p.card, false);
+      },
+      hide: function (p) {
+        D.hideExpand(p.card);
+        p.neighbors.forEach(function (n) { D.shiftCard(n.card, null); });
+      }
+    });
+  }
+  // Neighbour payloads around a focused index: cardsOf(idx) -> card or null,
+  // sameLine(idx) keeps grid neighbours in the focused row.
+  function neighborPayloads(cardsOf, focusIdx, sameLine) {
+    if (!FC) return [];
+    var out = [];
+    [-2, -1, 1, 2].forEach(function (d) {
+      var idx = focusIdx + d, card = sameLine(idx) ? cardsOf(idx) : null;
+      if (card) out.push({ card: card, px: (d < 0 ? -1 : 1) * FC.shiftFor(d) * (rtl() ? -1 : 1) });
+    });
+    return out;
+  }
+  // One payload object per (key, card): re-renders hand the controller the same
+  // object, so a shown expansion is kept, never transferred per render. A rebuilt
+  // card is a new payload, which the controller transfers onto at once.
+  function stablePayload(owner, key, card, item, origin, neighbors) {
+    var p = owner._ep;
+    if (!p || p.key !== key || p.card !== card) p = owner._ep = { key: key, card: card };
+    p.item = item; p.origin = origin; p.neighbors = neighbors; p.sig = contentSig(item);
+    return p;
+  }
+  function contentSig(item) {
+    var c = expandContent(item);
+    return c ? c.backdrop + '|' + c.rating + '|' + c.year + '|' + c.plot : '';
+  }
+  // Shared sync tail: hand the focused card to the expansion controller, then to
+  // the halo (kept off the expanded key). A shown expansion whose content changed
+  // under it (enrichment landed) redraws its panel without re-settling.
+  function syncDecor(owner, key, payload, allowed, haloOk) {
+    if (owner.expand) {
+      var was = owner.expand.shown(key);
+      owner.expand.focus(key, payload, allowed);
+      if (was && owner.expand.shown(key) && payload.sig !== owner._expandSig) {
+        D.showExpand(payload.card, expandContent(payload.item), payload.origin, D.title(payload.item));
+      }
+      owner._expandSig = payload.sig;
+    }
+    if (owner.halo) owner.halo.focus(key, payload.card, haloOk && !(owner.expand && owner.expand.shown(key)));
+  }
+  // The whole sync, shared by Rows and Grid: readiness, payload, both controllers.
+  function syncDecorFor(owner, key, item, card, type, col, cols, neighbors) {
+    if (!decorReady(owner, item, card)) return;
+    var payload = stablePayload(owner, key, card, item,
+      FC ? FC.originFor(col, cols, rtl()) : 'center', FC ? neighbors : []);
+    syncDecor(owner, key, payload, expandAllowed(owner, item, card, type), haloAllowed(owner.o, item, card));
+  }
+  // One halo + one expanding-card controller per Rows / Grid, registered for
+  // dialog collapse; the shared sync head and the shared off switches.
+  function attachDecor(owner) {
+    owner.halo = makeHalo(owner.o);
+    owner.expand = makeExpand(owner);
+    if (owner.expand) expanders.push(owner);
+  }
+  function decorReady(owner, item, card) {
+    if (!owner.halo && !owner.expand) return false;
+    if (!owner.focused || !item || !card) { owner.haloOff(); return false; }
+    return true;
+  }
+  function decorOff() { if (this.halo) this.halo.off(); this.expandOff(); }
+  function expandOff() { if (this.expand) this.expand.off(); }
+
   /* ---------------- Rows: vertical stack of horizontal card strips ---------------- */
   // 'chip': short text tiles (round 9: recommended genres). 'top10': huge rank numeral + poster
   // (creative-motion council idea 7; the card itself is drawn by the row's render, screens-browse).
@@ -185,22 +292,25 @@
       if (self.o.onSettle) self.o.onSettle(self.current(), self.rows[self.r]);
     });
     this.trackCh = this.motion.channel(function (y) { setTransform(self.track, 0, y); });
-    this.halo = makeHalo(this.o);
+    attachDecor(this);
   }
   Rows.prototype.dropRowEls = function () {
     for (var k in this.rowEls) if (this.rowEls.hasOwnProperty(k)) this.motion.drop(this.rowEls[k].ch);
     this.rowEls = {};
   };
-  // After the focused row renders: tell the halo where focus rests (idempotent, so
-  // re-renders and background rebuilds never restart its settle).
+  // After the focused row renders: tell the halo and the expanding card where
+  // focus rests (idempotent, so re-renders and background rebuilds never restart
+  // either settle).
   Rows.prototype.syncHalo = function () {
-    if (!this.halo) return;
     var row = this.rows[this.r], re = this.rowEls[this.r];
     var item = row && row.items[row.c], card = re && re.cards[row.c];
-    if (!this.focused || !item || !card) { this.halo.off(); return; }
-    this.halo.focus(row.id + '|' + item.id, card, haloAllowed(this.o, item, card));
+    if (!item || !card) { decorReady(this, item, card); return; }
+    syncDecorFor(this, row.id + '|' + item.id, item, card, row.type || 'poster', row.c, row.items.length,
+      neighborPayloads(function (idx) { return re.cards[idx] || null; }, row.c, function () { return true; }));
   };
-  Rows.prototype.haloOff = function () { if (this.halo) this.halo.off(); };
+  // Leave / live background: both decorations off at once.
+  Rows.prototype.haloOff = decorOff;
+  Rows.prototype.expandOff = expandOff;
 
   // rows: [{id, title, items, type:'poster'|'wide', sub(item), progress(item) (optional override; cards read
   // their own progress from lib by default), onSelect(item, i), onKey(k, item, i), focusId}]
@@ -381,15 +491,17 @@
       if (self.o.onSettle) self.o.onSettle(self.current());
     });
     this.trackCh = this.motion.channel(function (y) { setTransform(self.track, 0, y); });
-    this.halo = makeHalo(this.o);
+    attachDecor(this);
   }
   Grid.prototype.syncHalo = function () {
-    if (!this.halo) return;
-    var item = this.items[this.i], card = this.cells[this.i];
-    if (!this.focused || !item || !card) { this.halo.off(); return; }
-    this.halo.focus('grid|' + item.id, card, haloAllowed(this.o, item, card));
+    var item = this.items[this.i], card = this.cells[this.i], self = this;
+    if (!item || !card) { decorReady(this, item, card); return; }
+    syncDecorFor(this, 'grid|' + item.id, item, card, this.o.wide ? 'wide' : 'poster', this.i % this.cols, this.cols,
+      neighborPayloads(function (idx) { return self.cells[idx] || null; }, this.i,
+        function (idx) { return idx >= 0 && Math.floor(idx / self.cols) === Math.floor(self.i / self.cols); }));
   };
-  Grid.prototype.haloOff = function () { if (this.halo) this.halo.off(); };
+  Grid.prototype.haloOff = decorOff;
+  Grid.prototype.expandOff = expandOff;
   Grid.prototype.setItems = function (items, keep) {
     this.items = items || [];
     this.i = keep ? U.clamp(this.i, 0, Math.max(0, this.items.length - 1)) : 0;
@@ -693,6 +805,7 @@
     list.focused = true;
     list.setItems(opts.items, startIdx);
     modal = { layer: layer, list: list, opts: opts, kind: 'menu', tag: opts.tag || '' };
+    collapseExpansions(); // a dialog never opens over an expanded card
     layer.addEventListener('click', function (e) { if (e.target === layer) { close(); if (opts.onClose) opts.onClose(); } else list.click(e.target); });
     layer.addEventListener('mouseover', function (e) { if (pointer.recent() && e.target !== layer) { pointer.hovering = true; try { list.click(e.target); } finally { pointer.hovering = false; } } });
   }
@@ -748,6 +861,7 @@
       return true;
     } };
     modal = self;
+    collapseExpansions();
     layer.addEventListener('click', function (e) {
       if (e.target === layer) { close(); if (opts.onCancel) opts.onCancel(); return; }
       var p = e.target.getAttribute && e.target.getAttribute('data-p');
@@ -832,6 +946,7 @@
       return true;
     } };
     modal = self;
+    collapseExpansions();
     layer.addEventListener('click', function (e) {
       if (e.target === layer) { close(); if (opts.onCancel) opts.onCancel(); return; }
       var p = e.target.getAttribute && e.target.getAttribute('data-p'), fl = e.target.getAttribute && e.target.getAttribute('data-f');
@@ -850,7 +965,7 @@
       items: [{ label: yesLabel || t('common.yes'), value: 1 }, { label: opts.noLabel || t('common.cancel'), value: 0 }],
       onPick: function (it) { if (it.value) onYes(); else if (opts.onNo) opts.onNo(); }, onClose: opts.onNo });
   }
-  function close() { if (modal) { document.body.removeChild(modal.layer); modal = null; } }
+  function close() { if (modal) { document.body.removeChild(modal.layer); modal = null; resyncExpansions(); } }
   function modalKey(k) {
     if (!modal) return false;
     // A text dialog takes physical-keyboard letters and Backspace as typing, not as colour keys or Back:
@@ -1032,6 +1147,7 @@
     function detach() { document.removeEventListener('keypress', onPress); if (opts.paste) document.removeEventListener('paste', onPaste); }
     document.addEventListener('keypress', onPress);
     if (opts.paste) document.addEventListener('paste', onPaste);
+    collapseExpansions();
     modal = { layer: layer, opts: { onClose: function () { detach(); if (opts.onCancel) opts.onCancel(kb.text); } },
       // Phone companion: kind, secret (opts.secret: a key or password), text from the phone, Done from the phone,
       // and reopen(text) to bring the dialog back after the companion's own question replaced it for a moment.

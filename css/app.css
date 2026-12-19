@@ -158,7 +158,7 @@ html .prof-name[dir=auto] { text-align: center; }
 .empty-state { position: absolute; left: 200px; top: 520px; width: 1400px; font-size: 34px; color: #9aa3b5; line-height: 1.5; }
 
 /* ---------- cards ---------- */
-.card { position: absolute; top: 10px; border-radius: 14px; -webkit-transition: -webkit-transform .15s ease-out; transition: transform .15s ease-out; cursor: pointer; }
+.card { position: absolute; top: 10px; border-radius: 14px; -webkit-transition: -webkit-transform .15s ease-out, opacity .2s ease-out; transition: transform .15s ease-out, opacity .2s ease-out; cursor: pointer; }
 .card-poster { width: 240px; margin-left: 20px; }
 .card-poster .art { width: 240px; height: 360px; }
 .card-wide { width: 384px; margin-left: 20px; }
@@ -210,6 +210,36 @@ html .prof-name[dir=auto] { text-align: center; }
 .card-wide .card-halo { left: -44px; right: -44px; height: 272px; }
 .card-halo-on { opacity: .28; }
 .theme-contrast .card-halo, .reduce-motion .card-halo, .cinema .card-halo, .live-bg .card-halo { display: none; }
+
+/* Expanding focus card («كارت التركيز المتوسع»; js/core/focuscard.js): the rested
+   card grows in place (transform only, .32 s -- focuscard.EXPAND_MS) and a panel
+   fades in over its lower art and caption with the title's backdrop, rating and
+   two story lines. Absolute and pointer-transparent: no layout moves, neighbours
+   glide away (.card-shifted, inline transform) and dim, also transform / opacity
+   only. Modern tier only after focus settles; it replaces the halo on that card
+   while open. The guards below are the CSS twin of the JS ones. */
+.card.focused.card-expanded { -webkit-transform: scale(1.22); transform: scale(1.22); z-index: 5;
+  -webkit-transition: -webkit-transform .32s ease-out, opacity .2s ease-out; transition: transform .32s ease-out, opacity .2s ease-out; }
+.card-wide.focused.card-expanded { -webkit-transform: scale(1.14); transform: scale(1.14); }
+.card-shifted { opacity: .55; -webkit-transition: -webkit-transform .32s ease-out, opacity .32s ease-out; transition: transform .32s ease-out, opacity .32s ease-out; }
+.card-expand { position: absolute; left: -6px; right: -6px; top: 224px; height: 178px; z-index: 2;
+  border-radius: 14px; padding: 14px 18px; box-sizing: border-box; pointer-events: none;
+  background-color: rgba(8,9,14,.94); background-size: cover; background-position: center;
+  box-shadow: 0 0 0 4px #fff; opacity: 0; -webkit-transition: opacity .32s ease-out; transition: opacity .32s ease-out;
+  display: -webkit-flex; display: flex; -webkit-flex-direction: column; flex-direction: column;
+  -webkit-justify-content: flex-end; justify-content: flex-end; }
+.card-wide .card-expand { top: 90px; height: 162px; }
+.card-expand-on { opacity: 1; }
+.card-expand-title { font-size: 26px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-expand-meta { font-size: 24px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; }
+.card-expand-plot { font-size: 24px; line-height: 1.35; color: #e8ebf2; max-height: 66px; overflow: hidden; margin-top: 6px; }
+.text-large .card-expand-meta, .text-large .card-expand-plot { font-size: 26px; }
+.text-large .card-expand-title { font-size: 30px; }
+.theme-contrast .card-expand, .reduce-motion .card-expand, .cinema .card-expand, .live-bg .card-expand, .belt .card-expand { display: none; }
+.theme-contrast .card-expand-plot { color: #fff; }
+.theme-contrast .card.focused.card-expanded, .reduce-motion .card.focused.card-expanded,
+.cinema .card.focused.card-expanded, .live-bg .card.focused.card-expanded { -webkit-transform: scale(1.06); transform: scale(1.06); }
+.belt .card.focused.card-expanded { -webkit-transform: none; transform: none; }
 
 /* ---------- hints ---------- */
 .hints { position: absolute; left: 160px; right: 0; bottom: 0; height: 96px; padding: 24px 0 0 20px; z-index: 4; background: #000; color: #9aa3b5; font-size: 24px; white-space: nowrap; }

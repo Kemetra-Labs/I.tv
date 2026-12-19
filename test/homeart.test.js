@@ -11,22 +11,7 @@ var fs = require('fs'), path = require('path');
 function read(f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); }
 
 // Fake timers: run(ms) fires everything due, in order, including timers armed while firing.
-function fakeTimers() {
-  var now = 0, seq = 0, queue = [];
-  return {
-    set: function (fn, ms) { var id = ++seq; queue.push({ id: id, at: now + ms, fn: fn }); return id; },
-    clear: function (id) { queue = queue.filter(function (q) { return q.id !== id; }); },
-    run: function (ms) {
-      var until = now + ms;
-      for (;;) {
-        queue.sort(function (a, b) { return a.at - b.at || a.id - b.id; });
-        if (!queue.length || queue[0].at > until) break;
-        var q = queue.shift(); now = q.at; q.fn();
-      }
-      now = until;
-    }
-  };
-}
+var fakeTimers = require('./fixtures/fake-timers.js');
 // A scheduler whose loads are recorded and answered by hand (or at once, when auto).
 function rig(auto) {
   var timers = fakeTimers(), loads = [], commits = [], waiting = {};

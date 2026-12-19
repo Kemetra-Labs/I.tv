@@ -52,6 +52,9 @@
    *   show: function (payload)        // put the halo on this card now (fade in)
    *   hide: function (payload, now)   // fade it out, or remove at once when now is true
    *   ready: function (payload)       // the card's own artwork has loaded (default: yes)
+   *   immediate: boolean              // collapse the shown one at once instead of crossfading
+   *                                   // it out (the expanding focus card, js/core/focuscard.js,
+   *                                   // shares this settle machine; navigation never waits on it)
    *   settleMs: number                // default SETTLE_MS
    *   timers: { set(fn, ms), clear(id) }   // injectable, as in homeart.Scheduler
    * })
@@ -65,6 +68,7 @@
     this._show = opts.show || function () {};
     this._hide = opts.hide || function () {};
     this._ready = opts.ready || function () { return true; };
+    this._immediate = !!opts.immediate;
     this._settleMs = opts.settleMs == null ? SETTLE_MS : opts.settleMs;
     var g = typeof window !== 'undefined' ? window : root;
     this.timers = opts.timers || { set: function (f, ms) { return g.setTimeout(f, ms); }, clear: function (id) { g.clearTimeout(id); } };
@@ -98,13 +102,23 @@
     this.pending = null;
     this.retries = 0;
   };
+  // The shown one leaves: a crossfade for the halo (kept as current, so stepping
+  // back restores it), an immediate collapse in immediate mode.
+  Controller.prototype._dismiss = function () {
+    if (!this.current) return;
+    if (this._immediate) {
+      var p = this.current;
+      this.current = null;
+      this._hide(p.payload, true);
+    } else if (!this.fading) { this.fading = true; this._hide(this.current.payload, false); }
+  };
   Controller.prototype.focus = function (key, payload, allowed) {
     if (key == null || !payload) return this.off();
     if (!allowed) {
       // An ineligible title (live logo, chip) or a guard now off: no new halo, and the
       // shown one fades out instead of snapping (High contrast also hides it in CSS).
       this._cancelPending();
-      if (this.current && !this.fading) { this.fading = true; this._hide(this.current.payload, false); }
+      this._dismiss();
       return 'off';
     }
     // The card already glowing (maybe fading out after a step away and back): keep it,
@@ -112,6 +126,12 @@
     if (this.current && this.current.key === key) {
       this._cancelPending();
       if (this.current.payload !== payload) {
+        if (this._immediate) {
+          this._dismiss();
+          this.current = { key: key, payload: payload };
+          this._show(payload);
+          return 'transfer';
+        }
         this._hide(this.current.payload, true);
         this.current = { key: key, payload: payload };
         this.fading = false;
@@ -131,7 +151,7 @@
     // A new title: the old halo starts fading now, the new one only after the settle,
     // so fast browsing shows no halo at all and slow browsing crossfades.
     this._cancelPending();
-    if (this.current && !this.fading) { this.fading = true; this._hide(this.current.payload, false); }
+    this._dismiss();
     this.pending = { key: key, payload: payload };
     this._arm(this._settleMs);
     return 'pending';
@@ -144,6 +164,8 @@
     this.fading = false;
     return 'off';
   };
+  // Is this key the shown one right now (the wiring keeps the halo off an expanded card)?
+  Controller.prototype.shown = function (key) { return !!(this.current && this.current.key === key); };
 
   var api = {
     SETTLE_MS: SETTLE_MS, FADE_MS: FADE_MS, MAX_OPACITY: MAX_OPACITY,

@@ -177,18 +177,47 @@
     for (var i = 0; i < arts.length; i++) if (arts[i]._job) arts[i]._job.setPriority(priority);
   }
 
+  // Shared card-decoration plumbing (poster halo + expanding focus card): one
+  // class toggle, one timer slot, one next-frame fade-in, one safe background
+  // url, one detach, one release sweep -- so the two decorations cannot drift.
+  function addClass(el, cls) { if (!new RegExp('\\b' + cls + '\\b').test(el.className)) el.className += ' ' + cls; }
+  function removeClass(el, cls) { el.className = el.className.replace(new RegExp(' ?\\b' + cls + '\\b', 'g'), ''); }
+  function clearTimer(card, prop) { if (card[prop] != null) { clearTimeout(card[prop]); card[prop] = null; } }
+  // Next frame, so the fade runs from the rendered opacity 0 (as the hero layers do).
+  function fadeIn(card, timerProp, elProp, el, onClass) {
+    card[timerProp] = setTimeout(function () {
+      card[timerProp] = null;
+      if (card[elProp] === el) el.className = onClass;
+    }, 30);
+  }
+  function bgUrl(url) { return 'url("' + url.replace(/["\\\n\r]/g, '') + '")'; }
+  function detachDecor(card, elProp, el) {
+    card[elProp] = null;
+    el.style.backgroundImage = '';
+    if (el.parentNode) el.parentNode.removeChild(el);
+  }
+  // Every decoration of this kind under el leaves with its card (or is dropped).
+  function sweepDecor(el, cls, elProp, hide) {
+    var found = el.getElementsByClassName ? el.getElementsByClassName(cls) : [];
+    for (var i = found.length - 1; i >= 0; i--) {
+      var owner = found[i].parentNode;
+      if (owner && owner[elProp] === found[i]) hide(owner);
+      else if (found[i].parentNode) found[i].parentNode.removeChild(found[i]);
+    }
+  }
+
   // Stop artwork downloads for cards scrolled out of view, so the posters you stop on load first.
   // Waiting jobs are dropped before they start; running ones are aborted and free their slot.
   function release(el) {
     if (!el) return;
     // A card leaving the window takes its poster halo with it: no timer, no raster kept.
     if (el._haloEl) hideHalo(el, true);
-    var halos = el.getElementsByClassName ? el.getElementsByClassName('card-halo') : [];
-    for (var hi = halos.length - 1; hi >= 0; hi--) {
-      var owner = halos[hi].parentNode;
-      if (owner && owner._haloEl === halos[hi]) hideHalo(owner, true);
-      else if (halos[hi].parentNode) halos[hi].parentNode.removeChild(halos[hi]);
-    }
+    // ...and its expanded panel, backdrop load included.
+    if (el._expandEl) hideExpand(el);
+    sweepDecor(el, 'card-expand', '_expandEl', hideExpand);
+    var shifted = el.getElementsByClassName ? el.getElementsByClassName('card-shifted') : [];
+    for (var si = shifted.length - 1; si >= 0; si--) shiftCard(shifted[si], null);
+    sweepDecor(el, 'card-halo', '_haloEl', function (owner) { hideHalo(owner, true); });
     var arts = el.getElementsByClassName ? el.getElementsByClassName('art') : [];
     var logos = el.getElementsByClassName ? el.getElementsByClassName('title-logo') : [];
     var list = [];
@@ -219,38 +248,27 @@
   function showHalo(card) {
     if (!haloReady(card)) return false;
     var el = card._haloEl;
-    if (card._haloTimer != null) { clearTimeout(card._haloTimer); card._haloTimer = null; }
+    clearTimer(card, '_haloTimer');
     if (!el) {
       el = card._haloEl = h('div', 'card-halo');
       el.setAttribute('aria-hidden', 'true');
-      el.style.backgroundImage = 'url("' + card._haloArt.replace(/["\\\n\r]/g, '') + '")';
+      el.style.backgroundImage = bgUrl(card._haloArt);
       card.insertBefore(el, card.firstChild);
-      // Next frame, so the fade runs from the rendered opacity 0 (as the hero layers do).
-      card._haloTimer = setTimeout(function () {
-        card._haloTimer = null;
-        if (card._haloEl === el) el.className = 'card-halo card-halo-on';
-      }, 30);
+      fadeIn(card, '_haloTimer', '_haloEl', el, 'card-halo card-halo-on');
     } else el.className = 'card-halo card-halo-on';
     return true;
   }
   function hideHalo(card, now) {
     if (!card || !card._haloEl) return false;
     var el = card._haloEl;
-    if (card._haloTimer != null) { clearTimeout(card._haloTimer); card._haloTimer = null; }
+    clearTimer(card, '_haloTimer');
     el.className = 'card-halo';
-    if (now) {
-      card._haloEl = null;
-      el.style.backgroundImage = '';
-      if (el.parentNode) el.parentNode.removeChild(el);
-      return true;
-    }
+    if (now) { detachDecor(card, '_haloEl', el); return true; }
     // Let the fade finish, then empty and remove it: at rest no halo raster is kept.
     card._haloTimer = setTimeout(function () {
       card._haloTimer = null;
       if (card._haloEl !== el) return; // shown again meanwhile
-      card._haloEl = null;
-      el.style.backgroundImage = '';
-      if (el.parentNode) el.parentNode.removeChild(el);
+      detachDecor(card, '_haloEl', el);
     }, (PH ? PH.FADE_MS : 450) + 80);
     return true;
   }
@@ -262,6 +280,70 @@
     bar.appendChild(fill);
     return bar;
   }
+
+  /*
+   * Expanding focus card (js/core/focuscard.js decides when; this only draws). The
+   * card grows by CSS transform (class + origin) and one panel fades in over its
+   * lower art and caption: the title's backdrop (the hero's exact w1280 URL, loaded
+   * through the queue at the focused tier, so it is the picture the hero / grid
+   * background already holds), the real rating and year, and two lines of story.
+   * The panel is absolute and pointer-transparent: no layout moves, clicks and keys
+   * never see it, and a screen reader keeps the hero's announcement (aria-hidden).
+   * Neighbours glide away by inline transform (shiftCard) and dim; shiftCard(card, null)
+   * puts them back. Collapse removes the panel at once; the card glides back by
+   * the ordinary focus transition.
+   */
+  function showExpand(card, content, origin, name) {
+    if (!card || !content) return false;
+    hideExpand(card);
+    var panel = h('div', 'card-expand');
+    panel.setAttribute('aria-hidden', 'true');
+    if (name) panel.appendChild(dirAuto(h('div', 'card-expand-title', name), name));
+    var meta = [];
+    if (content.rating) meta.push(content.rating);
+    if (content.year) meta.push(content.year);
+    if (meta.length) panel.appendChild(metaLine('card-expand-meta', meta));
+    if (content.plot) panel.appendChild(dirAuto(h('div', 'card-expand-plot', content.plot), content.plot));
+    card._expandEl = panel;
+    card.appendChild(panel);
+    if (origin) { card.style.transformOrigin = origin; card.style.webkitTransformOrigin = origin; }
+    addClass(card, 'card-expanded');
+    fadeIn(card, '_expandTimer', '_expandEl', panel, 'card-expand card-expand-on');
+    if (content.backdrop) {
+      var url = U.safeUrl(U.artUrl(content.backdrop, 'w1280'));
+      if (url) {
+        var answered = false;
+        card._expandJob = loadImage(url, IQ.FOCUSED, IQ.BACKDROP_MAX_PX, IQ.BACKDROP_MAX_EDGE, function (ok) {
+          answered = true;
+          card._expandJob = null;
+          if (ok && card._expandEl === panel) {
+            panel.style.backgroundImage = 'linear-gradient(0deg, rgba(5,6,10,.94) 30%, rgba(5,6,10,.55) 72%, rgba(5,6,10,.12)), ' + bgUrl(url);
+          }
+        });
+        if (answered) card._expandJob = null;
+      }
+    }
+    return true;
+  }
+  function hideExpand(card) {
+    if (!card || !card._expandEl) return false;
+    var panel = card._expandEl;
+    clearTimer(card, '_expandTimer');
+    if (card._expandJob) { var cancel = card._expandJob; card._expandJob = null; cancel(); }
+    removeClass(card, 'card-expanded');
+    card.style.transformOrigin = ''; card.style.webkitTransformOrigin = '';
+    detachDecor(card, '_expandEl', panel);
+    return true;
+  }
+  // A neighbour gliding away from the expanded card (signed px from the wiring);
+  // px null puts it back.
+  function shiftCard(card, px) {
+    if (!card) return;
+    var v = px == null ? '' : 'translate(' + px + 'px,0)';
+    card.style.transform = v; card.style.webkitTransform = v;
+    if (px == null) removeClass(card, 'card-shifted'); else addClass(card, 'card-shifted');
+  }
+
 
   // The title to show: the provider's title, or (Settings > Library & metadata > Clean titles) the same
   // title without tags, quality and a bracketed year, for movies and series. The playlist is unchanged.
@@ -342,5 +424,5 @@
     return hints(list.map(function (x) { return [x[0], x[1] ? ITV.i18n.t(x[1]) : '']; }));
   }
 
-  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, titleLogo: titleLogo, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, metaLine: metaLine, hints: hints, hintsFor: hintsFor, initials: initials, release: release, haloReady: haloReady, showHalo: showHalo, hideHalo: hideHalo, loadImage: loadImage, setArtPriority: setArtPriority, imgQueue: imgQ };
+  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, titleLogo: titleLogo, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, metaLine: metaLine, hints: hints, hintsFor: hintsFor, initials: initials, release: release, haloReady: haloReady, showHalo: showHalo, hideHalo: hideHalo, showExpand: showExpand, hideExpand: hideExpand, shiftCard: shiftCard, loadImage: loadImage, setArtPriority: setArtPriority, imgQueue: imgQ };
 })(this);

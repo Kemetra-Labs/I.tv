@@ -2594,3 +2594,41 @@ none have arrived. When it is ever built it will be modern-tier only, disabled b
 and the compatibility tier will stay untouched. Also not done: logos in languages other than
 Arabic / English / none, certification badges (they would need another appended answer), cast
 photos on the person page, and any device result -- DEVICE VALIDATION REQUIRED (TEST-MATRIX CIN-1).
+
+## Expanding focus card (lane F6) (2026-12-18)
+
+Owner order: visual package 2 of 3, in order («نفّذ الكل بالترتيب»); package 1 was the cinematic
+detail page (F5), package 3 not started here.
+
+Audit first: the focused card already grew a little (scale 1.06 in rows, 1.05 in the grid), the
+poster halo glowed after a 400 ms settle, Focus Preview enriched the title the focus rests on for
+the Home hero, and Movies / Series had the dimmed artwork background. The card itself never showed
+the title's backdrop, rating or story.
+
+What was added:
+
+- Pure logic in `js/core/focuscard.js`: settle 550 ms (after the halo's 400 and Focus Preview's
+  500 -- the richest layer last), growth 320 ms, content selection (backdrop, rating in (0, 10],
+  plausible year, story capped for two lines; nothing real means no panel and no growth),
+  neighbour glide by distance (38 / 18 px) and edge transform origins (mirrored in RTL).
+- Wiring in `js/ui/components.js` beside the halo, on the same guards plus the fast belt and any
+  open dialog: Rows (Home and the other row screens sharing the component) and the Movies / Series
+  grid. Transform and opacity only -- the panel is absolute and pointer-transparent, neighbours
+  glide by inline transform and dim; strip / grid offsets, the focus index and edge counting never
+  move. Collapse is immediate on any focus move, belt, blur or leaving; opening a dialog collapses
+  whatever is expanded behind it, closing re-settles the resting card; a rebuild under the same
+  title transfers the expansion at once.
+- Coordination decision: the halo still comes first as the soft glow, and while the card is
+  expanded the expansion replaces the halo on that same card (faded out as it opens, kept off the
+  expanded key), so one card never carries two decorative rasters. Focus Preview, the hero and the
+  grid artwork background are unchanged; a landed enrichment redraws the open panel in place, and
+  the panel's backdrop is the hero's exact w1280 URL through the image queue at the focused tier --
+  no new data request, only data the item already carries.
+- Gates: modern tier only; never High contrast, cinema, Reduce motion, the live Home background,
+  the fast belt or under a dialog (CSS twins for each). Live logos, genre chips and the Top 10 row
+  stay plain. No new text, so no new EN/AR keys; Large text sizes the panel text.
+
+Not done, on purpose: vertical neighbour glide in the grid (horizontal only; the panel overlays the
+row below), an episode borrowing its series' story / backdrop for the panel (the hero already lends
+those; the card shows only what the episode itself carries), and any device result -- DEVICE
+VALIDATION REQUIRED (TEST-MATRIX EXP-1).
