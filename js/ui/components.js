@@ -177,8 +177,9 @@
    * collapse whatever is expanded behind it; closing one re-syncs the resting
    * card, which re-settles like a fresh rest. */
   var expanders = [];
-  function collapseExpansions() { expanders.forEach(function (e) { e.expandOff(); }); }
-  function resyncExpansions() { expanders.forEach(function (e) { e.syncHalo(); }); }
+  function eachExpander(method) { expanders.forEach(function (e) { e[method](); }); }
+  function collapseExpansions() { eachExpander('expandOff'); }
+  function resyncExpansions() { eachExpander('syncHalo'); }
   function expandContent(item) {
     if (!FC || !item) return null;
     var plot = ITV.tmdb ? ITV.tmdb.plotFor(item, ITV.i18n.current()) : item.plot;
@@ -205,13 +206,14 @@
       },
       hide: function (p) {
         D.hideExpand(p.card);
-        p.neighbors.forEach(function (n) { D.unshiftCard(n.card); });
+        p.neighbors.forEach(function (n) { D.shiftCard(n.card, null); });
       }
     });
   }
   // Neighbour payloads around a focused index: cardsOf(idx) -> card or null,
   // sameLine(idx) keeps grid neighbours in the focused row.
   function neighborPayloads(cardsOf, focusIdx, sameLine) {
+    if (!FC) return [];
     var out = [];
     [-2, -1, 1, 2].forEach(function (d) {
       var idx = focusIdx + d, card = sameLine(idx) ? cardsOf(idx) : null;
@@ -245,6 +247,13 @@
       owner._expandSig = payload.sig;
     }
     if (owner.halo) owner.halo.focus(key, payload.card, haloOk && !(owner.expand && owner.expand.shown(key)));
+  }
+  // The whole sync, shared by Rows and Grid: readiness, payload, both controllers.
+  function syncDecorFor(owner, key, item, card, type, col, cols, neighbors) {
+    if (!decorReady(owner, item, card)) return;
+    var payload = stablePayload(owner, key, card, item,
+      FC ? FC.originFor(col, cols, rtl()) : 'center', FC ? neighbors : []);
+    syncDecor(owner, key, payload, expandAllowed(owner, item, card, type), haloAllowed(owner.o, item, card));
   }
   // One halo + one expanding-card controller per Rows / Grid, registered for
   // dialog collapse; the shared sync head and the shared off switches.
@@ -295,12 +304,9 @@
   Rows.prototype.syncHalo = function () {
     var row = this.rows[this.r], re = this.rowEls[this.r];
     var item = row && row.items[row.c], card = re && re.cards[row.c];
-    if (!decorReady(this, item, card)) return;
-    var key = row.id + '|' + item.id, type = row.type || 'poster';
-    var payload = stablePayload(this, key, card, item,
-      FC ? FC.originFor(row.c, row.items.length, rtl()) : 'center',
-      FC ? neighborPayloads(function (idx) { return re.cards[idx] || null; }, row.c, function () { return true; }) : []);
-    syncDecor(this, key, payload, expandAllowed(this, item, card, type), haloAllowed(this.o, item, card));
+    if (!item || !card) { decorReady(this, item, card); return; }
+    syncDecorFor(this, row.id + '|' + item.id, item, card, row.type || 'poster', row.c, row.items.length,
+      neighborPayloads(function (idx) { return re.cards[idx] || null; }, row.c, function () { return true; }));
   };
   // Leave / live background: both decorations off at once.
   Rows.prototype.haloOff = decorOff;
@@ -488,14 +494,11 @@
     attachDecor(this);
   }
   Grid.prototype.syncHalo = function () {
-    var item = this.items[this.i], card = this.cells[this.i];
-    if (!decorReady(this, item, card)) return;
-    var key = 'grid|' + item.id, self = this, col = this.i % this.cols;
-    var payload = stablePayload(this, key, card, item,
-      FC ? FC.originFor(col, this.cols, rtl()) : 'center',
-      FC ? neighborPayloads(function (idx) { return self.cells[idx] || null; }, this.i,
-        function (idx) { return idx >= 0 && Math.floor(idx / self.cols) === Math.floor(self.i / self.cols); }) : []);
-    syncDecor(this, key, payload, expandAllowed(this, item, card, this.o.wide ? 'wide' : 'poster'), haloAllowed(this.o, item, card));
+    var item = this.items[this.i], card = this.cells[this.i], self = this;
+    if (!item || !card) { decorReady(this, item, card); return; }
+    syncDecorFor(this, 'grid|' + item.id, item, card, this.o.wide ? 'wide' : 'poster', this.i % this.cols, this.cols,
+      neighborPayloads(function (idx) { return self.cells[idx] || null; }, this.i,
+        function (idx) { return idx >= 0 && Math.floor(idx / self.cols) === Math.floor(self.i / self.cols); }));
   };
   Grid.prototype.haloOff = decorOff;
   Grid.prototype.expandOff = expandOff;

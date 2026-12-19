@@ -216,7 +216,7 @@
     if (el._expandEl) hideExpand(el);
     sweepDecor(el, 'card-expand', '_expandEl', hideExpand);
     var shifted = el.getElementsByClassName ? el.getElementsByClassName('card-shifted') : [];
-    for (var si = shifted.length - 1; si >= 0; si--) unshiftCard(shifted[si]);
+    for (var si = shifted.length - 1; si >= 0; si--) shiftCard(shifted[si], null);
     sweepDecor(el, 'card-halo', '_haloEl', function (owner) { hideHalo(owner, true); });
     var arts = el.getElementsByClassName ? el.getElementsByClassName('art') : [];
     var logos = el.getElementsByClassName ? el.getElementsByClassName('title-logo') : [];
@@ -289,7 +289,7 @@
    * background already holds), the real rating and year, and two lines of story.
    * The panel is absolute and pointer-transparent: no layout moves, clicks and keys
    * never see it, and a screen reader keeps the hero's announcement (aria-hidden).
-   * Neighbours glide away by inline transform (shiftCard) and dim; unshiftCard
+   * Neighbours glide away by inline transform (shiftCard) and dim; shiftCard(card, null)
    * puts them back. Collapse removes the panel at once; the card glides back by
    * the ordinary focus transition.
    */
@@ -335,17 +335,13 @@
     detachDecor(card, '_expandEl', panel);
     return true;
   }
-  // A neighbour gliding away from the expanded card (signed px from the wiring).
+  // A neighbour gliding away from the expanded card (signed px from the wiring);
+  // px null puts it back.
   function shiftCard(card, px) {
     if (!card) return;
-    var v = 'translate(' + px + 'px,0)';
+    var v = px == null ? '' : 'translate(' + px + 'px,0)';
     card.style.transform = v; card.style.webkitTransform = v;
-    addClass(card, 'card-shifted');
-  }
-  function unshiftCard(card) {
-    if (!card) return;
-    card.style.transform = ''; card.style.webkitTransform = '';
-    removeClass(card, 'card-shifted');
+    if (px == null) removeClass(card, 'card-shifted'); else addClass(card, 'card-shifted');
   }
 
 
@@ -428,5 +424,5 @@
     return hints(list.map(function (x) { return [x[0], x[1] ? ITV.i18n.t(x[1]) : '']; }));
   }
 
-  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, titleLogo: titleLogo, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, metaLine: metaLine, hints: hints, hintsFor: hintsFor, initials: initials, release: release, haloReady: haloReady, showHalo: showHalo, hideHalo: hideHalo, showExpand: showExpand, hideExpand: hideExpand, shiftCard: shiftCard, unshiftCard: unshiftCard, loadImage: loadImage, setArtPriority: setArtPriority, imgQueue: imgQ };
+  ITV.dom = { cleanTitles: false, title: title, h: h, clear: clear, art: art, titleLogo: titleLogo, card: card, progressBar: progressBar, dirAuto: dirAuto, iso: iso, metaLine: metaLine, hints: hints, hintsFor: hintsFor, initials: initials, release: release, haloReady: haloReady, showHalo: showHalo, hideHalo: hideHalo, showExpand: showExpand, hideExpand: hideExpand, shiftCard: shiftCard, loadImage: loadImage, setArtPriority: setArtPriority, imgQueue: imgQ };
 })(this);
