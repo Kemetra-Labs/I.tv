@@ -2632,3 +2632,54 @@ Not done, on purpose: vertical neighbour glide in the grid (horizontal only; the
 row below), an episode borrowing its series' story / backdrop for the panel (the hero already lends
 those; the card shows only what the episode itself carries), and any device result -- DEVICE
 VALIDATION REQUIRED (TEST-MATRIX EXP-1).
+
+## Loading shine + Zezo identity (lane F7) (2026-12-19)
+
+Owner order: visual package 3 of 3, in order («نفّذ الكل بالترتيب», then «ادفع إصلاح PR 75 وكمّل»);
+package 1 was the cinematic detail page (F5), package 2 the expanding focus card (F6).
+
+Audit first: card-shaped loading outlines already existed on the rows screens while the catalog
+was read, but they sat still; a poster swapped in over its initials placeholder with no fade;
+the launch intro (Zezo branding round) was the logo on a plain glow stage; and Ambient (F4)
+held the current title's single frame for as long as it stayed up. Favorites artwork was only
+ever resolved for rows, through the viewer gate, from the local catalog.
+
+What was added:
+
+- Pure logic in `js/core/favart.js`: entry cleaning on top of `ambient.cleanInfo` (real art and
+  title only, same artwork never twice, capped), the launch collage (up to 6 tiles, seeded by
+  the day so the wall changes without stored state; fewer than 2 valid favorites is no collage),
+  Ambient frames (current title first, then favorites, at most 12; one frame never rotates),
+  and the two gates -- collage (modern tier, never High contrast, never while "Who's watching?"
+  is about to ask, never a private session) and shine (modern tier, never Reduce motion, High
+  contrast or cinema).
+- Loading shine: the existing skeletons and a loading poster's placeholder pulse gently
+  (opacity only), and the landed picture fades in soft and sharpens (opacity + a 14 px blur,
+  450 ms) inside its fixed box -- no layout shift, no flash of initials. Modern tier only, via
+  the new `visual-modern` body class (`app.applyVisualTier`, refreshed with the other prefs and
+  when the tier setting changes); the compatibility tier keeps the still placeholder and pays
+  nothing, Reduce motion stills it through the global rule, High contrast and cinema keep
+  plain art (CSS twins of the JS gate).
+- Zezo identity: when the saved catalog is in (`introReady`), up to six of this profile's
+  favorite backdrops at w780 load through the one image queue at the off-screen tier and fade
+  in dim behind the logo under a centre shade. It is offered once, only while the stage is
+  still up, and never holds the intro's ready clock: boot timing is byte-for-byte the old
+  contract, a tile that arrives late never shows, waiting tile loads are cancelled at the
+  intro cap so they cannot compete with Home's first posters, and no valid favorites (or any
+  gate closed) keeps the plain glow stage. Nothing is stored for this: the artwork comes from
+  the local catalog the cache refresh just read, through the same viewer gate as Home
+  (hidden / adult-hidden / Kids-blocked favorites never lend artwork).
+- Rotating Ambient: the current title's frame first, then favorites crossfading slowly
+  (1.8 s opacity) every 30 s on checkIdle's own cadence -- no extra timer. Clock, name,
+  sub-line, the per-minute burn-in shift, wake-on-any-key/click (swallowed) and every F4 gate
+  are unchanged; while Ambient is up nothing can open under it, so the entry gates cover the
+  rotation. No valid favorite keeps the single frame exactly as before. Favorite frames carry
+  no sub-line (nothing invented); the current title keeps its real one.
+
+No new text, so no new EN/AR keys. Tests: `test/favart.test.js` (8: cleaning, collage seed and
+fallback, frames and rotation wrap, both gates, source guards on the wiring and the CSS twins).
+
+Not done, on purpose: a collage from anything but the local catalog (no stored artwork list, no
+network wait at launch -- a slow cache means the plain stage, by design), rotation on the plain
+screensaver or outside Ambient's screens, Ken Burns / scaling (the F3 gate stands), and any
+device result -- DEVICE VALIDATION REQUIRED (TEST-MATRIX SHN-1).

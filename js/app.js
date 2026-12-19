@@ -1754,7 +1754,7 @@
   // Final review (F4): after settings arrive from outside (a settings backup code, a transfer code), make
   // every stored setting take effect now, as the individual Settings rows do.
   app.applyPrefs = function () {
-    app.applyTheme(); app.applyMotion(); app.applySpeech(); app.applyTextSize(); app.applySubStyle(); app.applyEngineOptions(); app.homeBgSync(); app.applyReadBar();
+    app.applyTheme(); app.applyMotion(); app.applySpeech(); app.applyTextSize(); app.applySubStyle(); app.applyEngineOptions(); app.homeBgSync(); app.applyReadBar(); app.applyVisualTier();
     ITV.dom.cleanTitles = !!app.lib.pref('cleanTitles');
   };
   app.applyTextSize = function () {
@@ -1774,6 +1774,14 @@
   };
   app.applyMotion = function () {
     document.body.className = document.body.className.replace(/ ?\breduce-motion\b/g, '') + (app.reducedMotion() ? ' reduce-motion' : '');
+  };
+  // The modern visual tier as a body class: the CSS twin of the JS gates for
+  // the loading shine (skeleton pulse, poster blur-up; js/core/favart.js).
+  // Compat carries no class and pays nothing for either effect.
+  app.applyVisualTier = function () {
+    var modern = false;
+    try { modern = app.visualCap().tier === 'modern'; } catch (e) { modern = false; }
+    document.body.className = document.body.className.replace(/ ?\bvisual-modern\b/g, '') + (modern ? ' visual-modern' : '');
   };
   // The element that has the remote's focus: a dialog's item, the open rail's item, or the top screen's.
   function focusedEl() {
@@ -1845,6 +1853,24 @@
   // now). Every gate lives in the pure module; where Ambient may not run, the plain saver keeps
   // its own chosen time exactly as before.
   var saverOn = false, saverEl = null, ambientOn = false, saverClock = null, saverInfo = null;
+  var ambientFrames = [], ambientStep = 0, ambientSince = 0;
+  // Favorites artwork for the launch collage and the Ambient rotation
+  // (js/core/favart.js decides; this only resolves). Local catalog only --
+  // at launch that is the saved catalog the cache refresh just read, so no
+  // network is ever waited on. The viewer gate applies exactly as on Home:
+  // hidden, adult-hidden and Kids-blocked favorites never lend artwork.
+  app.favArtEntries = function (size) {
+    var out = [];
+    if (!app.lib || !ITV.homeart) return out;
+    var ids = app.lib.favoriteIds(), h = app.hidden();
+    for (var i = 0; i < ids.length && out.length < 24; i++) {
+      var it = app.catalog.get(ids[i]);
+      if (!it || it.kind === 'live' || it.kind === 'genre' || app.isBlocked(it, h)) continue;
+      var art = ITV.homeart.artFor(it);
+      if (art) out.push({ art: U.artUrl(art, size || 'w1280'), title: D.title(it), sub: '' });
+    }
+    return out;
+  };
   function buildSaver() {
     saverEl = D.h('div', 'saver');
     var bgA = D.h('div', 'saver-bg saver-bg-on'), bgB = D.h('div', 'saver-bg');
@@ -1874,13 +1900,24 @@
     ambientOn = true;
     saverOn = true; saverEl.className = 'saver show ambient';
     saverInfo.style.left = ''; saverInfo.style.top = ''; // the plain saver's random spot must not pin Ambient
+    // The current title first, then the viewer's favorites (lane F7): one
+    // frame, or no valid favorite, keeps the single picture exactly as before.
+    ambientFrames = ITV.favart ? ITV.favart.frames(info, app.favArtEntries('w1280')) : [info];
+    ambientStep = 0;
+    ambientSince = Date.now();
+    setAmbientFrame(ambientFrames[0] || info);
+    moveSaver();
+  }
+  // One Ambient frame: clock block text plus the artwork crossfade (opacity
+  // only, slow in CSS). The current title's URL is the one its screen already
+  // loaded; a favorite's backdrop is the hero's w1280 URL, so both come from
+  // the browser cache in the common case and nothing new is requested by URL.
+  function setAmbientFrame(info) {
     var title = saverInfo.childNodes[1], sub = saverInfo.childNodes[2];
     title.textContent = info.title || '';
     D.dirAuto(title, info.title || '');
     sub.textContent = info.sub || '';
     D.dirAuto(sub, info.sub || '');
-    // The artwork the screen already loaded (same URL, browser cache): crossfade
-    // it in over black. No art, no layer: the clock and title on black.
     var front = saverEl.childNodes[0], back = saverEl.childNodes[1];
     if (info.art) {
       back.style.backgroundImage = 'url("' + info.art.replace(/["\\\n\r]/g, '') + '")';
@@ -1889,12 +1926,21 @@
       saverEl.insertBefore(back, front);
       setTimeout(function () { if (ambientOn) { back.style.opacity = ''; front.style.opacity = '0'; } }, 30);
     }
-    moveSaver();
   }
   function moveSaver() {
     if (!saverOn) return;
     saverClock.textContent = U.formatTime(Date.now());
     if (ambientOn) {
+      // Favorites rotation (lane F7): a slow crossfade to the next frame
+      // every ROTATE_MS, on checkIdle's own cadence -- no extra timer. Every
+      // entry gate was asked before Ambient showed; while it is up, keys and
+      // clicks only wake it, so nothing can open under the rotation.
+      if (ITV.favart && ITV.favart.canRotate(ambientFrames) &&
+          Date.now() - ambientSince >= ITV.favart.ROTATE_MS) {
+        ambientSince = Date.now();
+        ambientStep++;
+        setAmbientFrame(ITV.favart.frameAt(ambientFrames, ambientStep));
+      }
       // Burn-in care: the whole block steps a few pixels each minute (pure offsets).
       var sh = ITV.ambient.shift(Math.floor(Date.now() / 60000));
       saverInfo.style.transform = 'translate(' + sh.x + 'px,' + sh.y + 'px)';
@@ -1906,7 +1952,7 @@
     saverInfo.style.top = (100 + Math.floor(Math.random() * 760)) + 'px';
   }
   function hideSaver() {
-    saverOn = false; ambientOn = false;
+    saverOn = false; ambientOn = false; ambientFrames = [];
     if (saverEl) {
       saverEl.className = 'saver';
       saverEl.childNodes[0].style.backgroundImage = '';
@@ -2168,6 +2214,7 @@
     app.applyTextSize();
     app.applyTheme();
     app.applyMotion();
+    app.applyVisualTier();
     // First session with no stored measurement: measure while the viewer browses.
     try { if (!app.health || !app.health.d.visual) app.measureVisual('first'); } catch (e) { /* ignore */ }
     initA11y();
@@ -2243,6 +2290,8 @@
   // an accepted startup cost (docs/LEDGER.md, BR-3); Reduce motion adds none.
   function startIntro() {
     try {
+      // "Who's watching?" is about to ask: no profile's favorites on the stage.
+      app._introPicking = PROF.list(app.store).length > 1 && !sessionFlag();
       app.intro = new ITV.brand.Intro(document.getElementById('intro'), { reduceMotion: app.reducedMotion() });
       app.intro.start();
     } catch (e) {
@@ -2251,7 +2300,46 @@
       app.intro = null;
     }
   }
-  function introReady() { if (app.intro) { try { app.intro.ready(); } catch (e) { /* the cap still ends it */ } } }
+  // Zezo identity (lane F7): when the saved catalog is in, the launch stage
+  // may wear a collage of this profile's favorite backdrops behind the logo.
+  // Offered once, only while the stage is still up, through the one image
+  // queue at the off-screen tier; a tile that arrives late simply never
+  // shows. It never holds intro.ready(): the stage fades on its own clock,
+  // and with no valid favorites the plain glow stage is the fallback.
+  var introCollageTried = false;
+  function introCollage() {
+    if (introCollageTried || !app.intro || !app.intro.active() || !ITV.favart) return;
+    introCollageTried = true;
+    if (!ITV.favart.collageAllowed({
+      tier: app.visualCap ? app.visualCap().tier : 'compat',
+      highContrast: /\btheme-contrast\b/.test(document.body.className || ''),
+      picking: !!app._introPicking, privateSession: app.isPrivate()
+    })) return;
+    var tiles = ITV.favart.collage(app.favArtEntries('w780'), Math.floor(Date.now() / 86400000));
+    var stage = document.getElementById('intro');
+    if (!tiles.length || !stage) return;
+    var wall = D.h('div', 'intro-collage');
+    wall.setAttribute('aria-hidden', 'true');
+    stage.insertBefore(wall, stage.firstChild);
+    tiles.forEach(function (tile) {
+      var cell = D.h('div', 'intro-tile');
+      wall.appendChild(cell);
+      var cancel = D.loadImage(tile.art, ITV.imgqueue.OFFSCREEN,
+        ITV.imgqueue.SLOT_MAX_PX, ITV.imgqueue.SLOT_MAX_EDGE, function (ok) {
+          if (ok && app.intro && app.intro.active()) {
+            cell.style.backgroundImage = 'url("' + tile.art.replace(/["\\\n\r]/g, '') + '")';
+            cell.className = 'intro-tile intro-tile-on';
+          }
+        });
+      // The stage is gone by its cap whatever happens; a still-waiting tile
+      // load must not compete with Home's first posters after that.
+      setTimeout(function () { cancel(); }, ITV.brand.INTRO.CAP_MS + ITV.brand.INTRO.FADE_MS);
+    });
+  }
+  function introReady() {
+    try { introCollage(); } catch (e) { /* the plain stage stands */ }
+    if (app.intro) { try { app.intro.ready(); } catch (e) { /* the cap still ends it */ } }
+  }
 
   document.addEventListener('DOMContentLoaded', boot);
 })(this);

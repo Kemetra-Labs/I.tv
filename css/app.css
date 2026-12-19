@@ -670,6 +670,28 @@ html .prof-name[dir=auto] { text-align: center; }
 [dir=rtl] .skeleton { left: 0; right: 180px; }
 [dir=rtl] .skel-card { margin-right: 0; margin-left: 36px; }
 
+/* Loading shine (lane F7; js/core/favart.js shineAllowed is the JS gate, these
+   rules are its CSS twin): modern tier only. Card-shaped skeletons breathe
+   gently while the catalog is read, a loading poster's placeholder pulses in
+   its fixed box, and the landed picture fades in soft and sharpens (blur-up).
+   Opacity and a small blur only; no box ever changes size, so nothing shifts.
+   Compat keeps the still placeholder, High contrast / cinema keep plain art,
+   and Reduce motion stills every transition and animation (global rule). */
+@-webkit-keyframes skelPulse { 0% { opacity: .45; } 50% { opacity: 1; } 100% { opacity: .45; } }
+@keyframes skelPulse { 0% { opacity: .45; } 50% { opacity: 1; } 100% { opacity: .45; } }
+.visual-modern .skel-card, .visual-modern .skel-title {
+  -webkit-animation: skelPulse 1.6s ease-in-out infinite; animation: skelPulse 1.6s ease-in-out infinite; }
+.visual-modern .art-loading .art-ph {
+  -webkit-animation: skelPulse 1.6s ease-in-out infinite; animation: skelPulse 1.6s ease-in-out infinite; }
+.visual-modern .art-img { opacity: 0; -webkit-filter: blur(14px); filter: blur(14px);
+  -webkit-transition: opacity .45s ease-out, -webkit-filter .45s ease-out;
+  transition: opacity .45s ease-out, filter .45s ease-out; }
+.visual-modern .art-on .art-img { opacity: 1; -webkit-filter: blur(0); filter: blur(0); }
+.theme-contrast .art-img, .cinema .art-img { opacity: 1; -webkit-filter: none; filter: none;
+  -webkit-transition: none; transition: none; }
+.theme-contrast .skel-card, .theme-contrast .skel-title, .theme-contrast .art-loading .art-ph {
+  -webkit-animation: none; animation: none; }
+
 /* ---------- round 3: comfort ---------- */
 /* Screens fade in (opacity only: cheap on TV hardware). */
 @-webkit-keyframes scr-in { from { opacity: 0; } to { opacity: 1; } }
@@ -684,9 +706,10 @@ html .prof-name[dir=auto] { text-align: center; }
 .saver-title, .saver-sub { display: none; }
 /* Ambient idle (js/core/ambient.js): the current title's artwork dim under a
    shade, clock and name resting low; the block steps each minute (transform
-   set from the pure offsets). No scaling, no blur: opacity only. */
+   set from the pure offsets). Favorites rotate through the same layers with
+   a slow crossfade (lane F7). No scaling, no blur: opacity only. */
 .saver-bg { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background-size: cover; background-position: center;
-  opacity: 0; -webkit-transition: opacity .8s; transition: opacity .8s; }
+  opacity: 0; -webkit-transition: opacity 1.8s; transition: opacity 1.8s; }
 .saver.ambient .saver-bg.saver-bg-on { opacity: .42; }
 .saver-shade { display: none; position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
   background: linear-gradient(0deg, #000 8%, rgba(0,0,0,.55) 42%, rgba(0,0,0,.15) 75%); }
@@ -1087,6 +1110,22 @@ body.theme-contrast { color: #fff; }
 @-webkit-keyframes introSafety { from { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
 @keyframes introSafety { from { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
 .intro.play, .intro.still { -webkit-animation: none; animation: none; }
+/* Favorites collage (lane F7): this profile's own backdrops dim behind the
+   logo, 3 x 2 tiles fading in as each one lands from the local catalog.
+   Decorative only; High contrast never shows it (CSS twin of the JS gate),
+   Reduce motion shows it still. The centre shade keeps the logo readable
+   over any wall; with no valid favorites the plain glow stage stands. */
+.intro-collage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+.intro-collage:after { content: ''; position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+  background: radial-gradient(ellipse 760px 360px at 50% 50%, rgba(0,0,0,.82) 0%, rgba(0,0,0,.45) 55%, rgba(0,0,0,.25) 100%),
+    linear-gradient(0deg, rgba(0,0,0,.75), rgba(0,0,0,0) 40%, rgba(0,0,0,0) 60%, rgba(0,0,0,.75)); }
+.intro-tile { position: absolute; width: 640px; height: 540px; background-size: cover; background-position: center;
+  opacity: 0; -webkit-transition: opacity .6s ease-out; transition: opacity .6s ease-out; }
+.intro-tile:nth-child(1) { left: 0; top: 0; } .intro-tile:nth-child(2) { left: 640px; top: 0; }
+.intro-tile:nth-child(3) { left: 1280px; top: 0; } .intro-tile:nth-child(4) { left: 0; top: 540px; }
+.intro-tile:nth-child(5) { left: 640px; top: 540px; } .intro-tile:nth-child(6) { left: 1280px; top: 540px; }
+.intro-tile-on { opacity: .5; }
+.theme-contrast .intro-collage { display: none; }
 .intro.out { opacity: 0; pointer-events: none; }
 /* The glow: the ellipse 820 x 400 (radii) centred at 960, 560, in a box of exactly its size. */
 .intro-glow { position: absolute; left: 140px; top: 160px; width: 1640px; height: 800px;

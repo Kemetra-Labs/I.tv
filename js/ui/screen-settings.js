@@ -374,6 +374,7 @@
           value: vc.override === 'auto' ? t('visual.auto') + ' (' + t('visual.' + vc.tier) + ')' : t('visual.' + vc.override),
           note: t('set.visualModeNote'), action: function () {
             setPref('visualMode', cycle(['auto', 'modern', 'compat'], vc.override));
+            if (app.applyVisualTier) app.applyVisualTier(); // the loading shine follows the tier at once
           } });
         // Focus reading bar (appended last): the focused item's full text, big, above the hints.
         // Off by default; hidden in the player, in cinema mode and under dialogs (js/ui/a11y.js).

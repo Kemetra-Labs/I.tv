@@ -271,7 +271,14 @@ test('index.html: the intro stage and brand.js (before app.js); CSS without cust
   assert(html.indexOf('id="intro"') < html.indexOf('<script src="js/core/util.js"'), 'the stage is in the page before the scripts load');
   var css = fs.readFileSync(path.join(ROOT, 'css', 'app.css'), 'utf8');
   assert(!/var\(--/.test(css), 'no CSS custom properties (Chromium 38)');
-  assert(!/filter\s*:\s*blur|backdrop-filter/.test(css), 'no blur filters');
+  // Blur stays out of the brand stage and every surface but one: the poster
+  // blur-up (lane F7), modern tier only, inside its fixed card box.
+  assert(!/backdrop-filter/.test(css), 'no backdrop blur anywhere');
+  var blurRules = css.match(/[^}]*filter\s*:\s*blur[^}]*}/g) || [];
+  assert(blurRules.length > 0, 'the blur-up exists');
+  blurRules.forEach(function (r) {
+    assert(/^\s*\.visual-modern \.art/.test(r), 'blur only on modern-tier poster art: ' + r.slice(0, 60));
+  });
 });
 
 test('user-visible strings say Zezo T.V (I.tv stays only as a technical identifier)', function () {

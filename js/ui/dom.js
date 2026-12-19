@@ -102,13 +102,16 @@
   }
 
   // Artwork with a graceful placeholder: colored tile with initials until (or unless) the image loads.
+  // While it loads the box carries .art-loading (the card-shaped skeleton pulse, modern tier
+  // only in CSS); when the picture lands it fades in soft and sharpens (.art-on, blur-up).
+  // The box never changes size, so nothing shifts; compat / Reduce motion see the still swap.
   function art(url, title, cls, opts) {
     opts = opts || {};
     var box = h('div', 'art ' + (cls || ''));
     box.style.backgroundColor = PALETTE[parseInt(U.hash(title || '').slice(0, 2), 16) % PALETTE.length];
     var ph = h('div', 'art-ph', initials(title));
     box.appendChild(ph);
-    if (url) queueArt(box, ph, U.safeUrl(url), opts);
+    if (url) { addClass(box, 'art-loading'); queueArt(box, ph, U.safeUrl(url), opts); }
     return box;
   }
 
@@ -123,11 +126,18 @@
       function (ok, img) {
         answered = true;
         box._job = null;
-        if (!ok || !img) return;
+        removeClass(box, 'art-loading');
+        if (!ok || !img) return; // the initials placeholder stays, still
         img.className = 'art-img';
         if (img.parentNode !== box) box.appendChild(img);
-        ph.style.display = 'none';
         box._img = img;
+        // Next frame, so the blur-up runs from the rendered soft state; the
+        // placeholder hides once the picture has landed over it.
+        setTimeout(function () {
+          if (box._img !== img) return; // released or replaced meanwhile
+          addClass(box, 'art-on');
+          ph.style.display = 'none';
+        }, 30);
       });
     if (answered) box._job = null;
   }
