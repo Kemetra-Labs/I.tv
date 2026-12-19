@@ -439,6 +439,7 @@
       // Player controls PR: episodes panel, previous / next episode, FF / RW, pause indicator, Go to time.
       'player.pause': 'Pause', 'player.rewind': 'Rewind', 'player.forward': 'Fast forward', 'player.prevEp': 'Previous Episode',
       'player.episodes': 'Episodes', 'player.goto': 'Go to time', 'player.left': '{t} left', 'unit.min': '{n} min',
+      'player.endsAt': 'Ends at {t}',
       'player.noNextEp': 'This is the last episode', 'player.noPrevEp': 'This is the first episode',
       'player.hintEpisode': 'Next / previous episode', 'player.hintSeason': 'Season', 'player.epPlaying': 'Playing now',
       'goto.h': 'hours', 'goto.m': 'minutes', 'goto.s': 'seconds',
@@ -1092,6 +1093,7 @@
       // Player controls PR
       'player.pause': 'إيقاف مؤقت', 'player.rewind': 'ترجيع', 'player.forward': 'تقديم سريع', 'player.prevEp': 'الحلقة السابقة',
       'player.episodes': 'الحلقات', 'player.goto': 'الانتقال إلى وقت', 'player.left': 'متبقٍ {t}', 'unit.min': '{n} د',
+      'player.endsAt': 'ينتهي في {t}',
       'player.noNextEp': 'هذه آخر حلقة', 'player.noPrevEp': 'هذه أول حلقة',
       'player.hintEpisode': 'الحلقة التالية / السابقة', 'player.hintSeason': 'الموسم', 'player.epPlaying': 'تُعرض الآن',
       'goto.h': 'ساعات', 'goto.m': 'دقائق', 'goto.s': 'ثوانٍ',

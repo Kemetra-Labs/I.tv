@@ -1,6 +1,10 @@
 /* Full-screen player: OSD, seeking, track menus, live zapping, errors, next-episode countdown; the
  * player controls PR: episodes panel, previous / next episode, FF / RW skip ramp, pause indicator, Go to time;
- * cinema mode (Red in a film / episode: dimmed OSD that hides sooner; live keeps Red for the last channel). */
+ * cinema mode (Red in a film / episode: dimmed OSD that hides sooner; live keeps Red for the last channel);
+ * cinematic pause (lane V1, js/core/cinepause.js): on the modern tier a paused film / episode rests on its
+ * own backdrop with its logo, episode, story and real time left, the same backdrop backs the buffering
+ * spinner, and the seek bubble carries the target time and the time left from there. Display only: no
+ * focus, no key, and it leaves the moment playback resumes, fails or ends. */
 (function (root) {
   'use strict';
   var ITV = root.ITV, D = ITV.dom, UI = ITV.ui, U = ITV.util, t = ITV.i18n.t;
@@ -9,6 +13,7 @@
   // presses before opening the chosen episode (one provider connection, not one per press).
   var EP_MS = 20000, EP_DELAY = 600, SKIP_SHOW = 1500;
   var PC = ITV.playctl, CIN = ITV.cinema, TP = ITV.trackprefs, PE = ITV.playerr;
+  var CP = ITV.cinepause, CD = ITV.cinedetail;
   var ASPECTS = ['contain', 'cover', 'fill'];
   // Container names for messages (technical names, the same in every language).
   var FMT = { hls: 'HLS', ts: 'MPEG-TS', mp4: 'MP4', mkv: 'MKV', webm: 'WebM' };
@@ -25,8 +30,10 @@
     topText.appendChild(titleEl); topText.appendChild(subEl); topText.appendChild(srcEl);
     osdTop.appendChild(logoEl); osdTop.appendChild(topText); osdTop.appendChild(statusEl);
     var bar = D.h('div', 'osd-bar'), fill = D.h('div', 'osd-bar-fill'), seekMark = D.h('div', 'osd-bar-seek');
-    // The target time above the mark while seeking, skipping or typing a time (Go to time).
-    var seekTip = D.h('div', 'osd-bar-tip');
+    // The time bubble above the mark while seeking, skipping or typing a time (Go to time):
+    // the target time, and under it the real time left from there (lane V1).
+    var seekTip = D.h('div', 'osd-bar-tip'), tipTime = D.h('div', 'osd-tip-time'), tipLeft = D.h('div', 'osd-tip-left');
+    seekTip.appendChild(tipTime); seekTip.appendChild(tipLeft);
     bar.appendChild(fill); bar.appendChild(seekMark); bar.appendChild(seekTip);
     var times = D.h('div', 'osd-times'), tCur = D.h('span', 'osd-tcur'), tEnd = D.h('span', 'osd-tend'), tLeft = D.h('span', 'osd-tleft');
     times.appendChild(tCur); times.appendChild(tEnd); times.appendChild(tLeft);
@@ -69,7 +76,19 @@
     var skipEl = D.h('div', 'osd-skip');
     var pauseEl = D.h('div', 'osd-pause'), pauseIcon = D.h('div', 'osd-pause-icon', '\u275A\u275A'), pauseText = D.h('div', 'osd-pause-text'), pauseTimes = D.h('div', 'osd-pause-times');
     pauseEl.appendChild(pauseIcon); pauseEl.appendChild(pauseText); pauseEl.appendChild(pauseTimes);
-    el.appendChild(spinner); el.appendChild(bufEl); el.appendChild(subs); el.appendChild(osd); el.appendChild(pauseEl); el.appendChild(skipEl); el.appendChild(errBox); el.appendChild(nextBox);
+    // Cinematic pause (lane V1): one backdrop layer behind everything (the paused screen and the
+    // buffering spinner share it, so the picture loads once), and the pause panel over it -- the
+    // title's own logo (text title until it loads, and when there is none), the episode line, the
+    // story and the real time left. Both layers are display only (pointer-events: none in CSS):
+    // clicks and keys reach the player exactly as they did under the plain badge, which stays the
+    // fallback whenever the pure gate (js/core/cinepause.js) is closed.
+    var cineBg = D.h('div', 'cine-bg'), cineShade = D.h('div', 'cine-shade');
+    cineBg.appendChild(cineShade);
+    var cineEl = D.h('div', 'cine-pause'), cinePanel = D.h('div', 'cine-panel');
+    var cineLogo = D.h('div', 'cine-logo-box'), cineEp = D.h('div', 'cine-ep'), cinePlot = D.h('div', 'cine-plot'), cineTimes = D.h('div', 'cine-times');
+    cinePanel.appendChild(cineLogo); cinePanel.appendChild(cineEp); cinePanel.appendChild(cinePlot); cinePanel.appendChild(cineTimes);
+    cineEl.appendChild(cinePanel);
+    el.appendChild(cineBg); el.appendChild(spinner); el.appendChild(bufEl); el.appendChild(subs); el.appendChild(osd); el.appendChild(cineEl); el.appendChild(pauseEl); el.appendChild(skipEl); el.appendChild(errBox); el.appendChild(nextBox);
     // Cinema mode badge: the visible state while the OSD is hidden, with the way out in its text.
     var cinemaBadge = D.h('div', 'cinema-badge hidden');
     cinemaBadge.appendChild(D.h('i', 'key key-red'));
@@ -110,6 +129,7 @@
     function toggleCinema() {
       app.lib.setPref('cinemaMode', CIN.toggle(app.lib.pref('cinemaMode')));
       var on = syncCinema();
+      syncPaused(); // cinema closes the cinematic pause gate; leaving cinema may reopen it
       app.toast(t(on ? 'cinema.on' : 'cinema.off'));
       if (mode === 'buttons') osdTimer(true);
       else if (on) hideOsd(); // straight to the picture; the badge and toast say how to leave
@@ -187,11 +207,22 @@
       var dur = E.duration(), pos = E.position(), target = seekTarget != null ? seekTarget : previewTarget;
       bar.style.visibility = dur ? '' : 'hidden';
       fill.style.width = dur ? Math.round(100 * pos / dur) + '%' : '0';
-      if (target != null && dur) {
+      var bub = target != null && CP ? CP.bubble(target, dur) : null;
+      if (bub) {
         // The time bar runs left to right in every language, like the remote's rewind and fast-forward keys.
+        // The mark sits at the target; the bubble's centre is kept inside the bar so it never clips.
+        seekMark.style.display = seekTip.style.display = 'block';
+        seekMark.style.left = Math.round(bub.pct) + '%';
+        seekTip.style.left = Math.round(bub.tipPct) + '%';
+        tipTime.textContent = U.formatDuration(bub.target);
+        var bl = t('player.left', { t: U.formatDuration(bub.left) });
+        if (bl !== tipLeftText) { tipLeftText = bl; tipLeft.textContent = bl; D.dirAuto(tipLeft, bl); }
+      }
+      else if (target != null && dur) {
         seekMark.style.display = seekTip.style.display = 'block';
         seekMark.style.left = seekTip.style.left = Math.round(100 * U.clamp(target / dur, 0, 1)) + '%';
-        seekTip.textContent = U.formatDuration(target);
+        tipTime.textContent = U.formatDuration(target);
+        tipLeft.textContent = ''; tipLeftText = '';
       }
       else seekMark.style.display = seekTip.style.display = 'none';
       tCur.textContent = U.formatDuration(seekTarget != null ? seekTarget : pos);
@@ -200,10 +231,108 @@
       if (left !== tLeftText) { tLeftText = left; tLeft.textContent = left; D.dirAuto(tLeft, left); }
       syncPaused();
     }
-    var tLeftText = '';
+    var tLeftText = '', tipLeftText = '';
+    /* ---------- cinematic pause + buffering backdrop (lane V1) ---------- */
+    // The pure gate reads plain values: the visual tier, High contrast, cinema mode, and whether
+    // this profile may see the title at all (hidden / adult-hidden / Kids-blocked never lend art,
+    // logo or story). Anything unreadable fails closed to the plain badge and spinner.
+    function cineAllowed() {
+      if (!CP || !item || live) return false;
+      var tier = 'compat', hc = false;
+      try { tier = app.visualCap ? app.visualCap().tier : 'compat'; } catch (e) { tier = 'compat'; }
+      try { hc = /\btheme-contrast\b/.test((document.body && document.body.className) || ''); } catch (e2) { hc = true; }
+      return CP.allowed({ tier: tier, highContrast: hc, cinema: cinemaOn(),
+        blocked: !app.isBlocked || app.isBlocked(item), kind: item.kind });
+    }
+    // What the panel and backdrop were built for; rebuilt only when the title, its art, its logo
+    // or the language changes, never on a tick or a key repeat.
+    var cineKey = '', cineTimesText = '';
+    function buildCine() {
+      var series = item.kind === 'episode' && item.seriesId ? app.catalog.get(item.seriesId) : null;
+      var c = CP.content(item, series);
+      // The title's own logo, the lane F5 mechanism: an episode wears its series' logo, the text
+      // title stands until the picture loads and stays when there is none (no key, TMDB off, a
+      // failed load). High contrast never reaches here (the gate is closed), so logoFor's own
+      // contrast rule is a second lock, not the only one.
+      var logo = CD ? (CD.logoFor(series, {}) || CD.logoFor(item, {})) : '';
+      var key = [item.id, c.backdrop, logo, ITV.i18n.current()].join('|');
+      if (key === cineKey) return;
+      cineKey = key;
+      D.release(cineLogo); D.clear(cineLogo);
+      if (c.name) cineLogo.appendChild(D.titleLogo(logo, c.name, 'cine-logo', { priority: ITV.imgqueue.FOCUSED }));
+      var ep = c.season || c.episode ? t('detail.epShort', { s: c.season || '?', e: c.episode || '?' }) + (c.epTitle ? '  \u00B7  ' + c.epTitle : '') : '';
+      cineEp.textContent = ep; D.dirAuto(cineEp, ep);
+      cineEp.style.display = ep ? '' : 'none';
+      cinePlot.textContent = c.plot; D.dirAuto(cinePlot, c.plot);
+      cinePlot.style.display = c.plot ? '' : 'none';
+      // The backdrop through the one image queue at the backdrop size cap, w1280 like the detail
+      // page. The old title's picture leaves at once; a late answer for a title already replaced
+      // is dropped, and a failed load leaves the dimmed paused frame (or the plain spinner).
+      var oldImg = cineBg._img;
+      D.release(cineBg);
+      if (oldImg && oldImg.parentNode) oldImg.parentNode.removeChild(oldImg);
+      cineBg._img = null;
+      cineBg.className = cineBg.className.replace(/ ?\bcine-bg-on\b/g, '');
+      var url = U.safeUrl(c.backdrop ? U.artUrl(c.backdrop, 'w1280') : '');
+      if (!url) return;
+      var answered = false;
+      cineBg._job = D.loadImage(url, ITV.imgqueue.NEXT, ITV.imgqueue.BACKDROP_MAX_PX, ITV.imgqueue.BACKDROP_MAX_EDGE,
+        function (ok, img) {
+          answered = true;
+          cineBg._job = null;
+          if (!ok || !img || cineKey !== key) return;
+          img.className = 'cine-bg-img';
+          img.alt = '';
+          img.setAttribute('aria-hidden', 'true');
+          cineBg.insertBefore(img, cineShade);
+          cineBg._img = img;
+          // Next frame, so the fade runs from the rendered transparent state (the hero's pattern;
+          // Reduce motion kills the transition in CSS, so it simply appears there).
+          setTimeout(function () { if (cineBg._img === img) cineBg.className += ' cine-bg-on'; }, 30);
+        });
+      if (answered) cineBg._job = null;
+    }
+    // Position, length, the real time left and the clock it ends at -- only when the stream
+    // reported a length; a pending seek target is what the viewer is looking at, as in the OSD.
+    function updateCineTimes() {
+      var tm = CP.times(seekTarget != null ? seekTarget : E.position(), E.duration());
+      var txt = tm ? '\u202A' + U.formatDuration(tm.pos) + ' / ' + U.formatDuration(tm.dur) + '\u202C   \u00B7   ' +
+        t('player.left', { t: U.formatDuration(tm.left) }) + '   \u00B7   ' +
+        t('player.endsAt', { t: U.formatTime(Date.now() + tm.left * 1000) }) : '';
+      if (txt !== cineTimesText) { cineTimesText = txt; cineTimes.textContent = txt; D.dirAuto(cineTimes, txt); }
+      cineTimes.style.display = txt ? '' : 'none';
+    }
+    // One sync for both layers, called wherever the badge and the spinner already sync (state
+    // changes, time ticks, error / Up next / episodes opening and closing, leaving). Returns true
+    // while the cinematic pause panel is up, so the plain badge stands down for it.
+    function syncCine() {
+      var allow = cineAllowed();
+      var pause = allow && CP.pauseVisible(E.state, mode);
+      var buf = allow && CP.bufferBackdrop(E.state) && mode !== 'error' && mode !== 'next';
+      if (pause || buf) buildCine();
+      var bg = 'cine-bg' + (pause ? ' show is-pause' : buf ? ' show is-buf' : '') +
+        (/\bcine-bg-on\b/.test(cineBg.className) ? ' cine-bg-on' : '');
+      if (cineBg.className !== bg) cineBg.className = bg;
+      var panel = 'cine-pause' + (pause ? ' show' : '');
+      if (cineEl.className !== panel) cineEl.className = panel;
+      if (pause) updateCineTimes();
+      return pause;
+    }
+    function dropCine() {
+      cineKey = ''; cineTimesText = '';
+      var oldImg = cineBg._img;
+      D.release(cineBg); D.release(cineLogo);
+      if (oldImg && oldImg.parentNode) oldImg.parentNode.removeChild(oldImg);
+      cineBg._img = null;
+      cineBg.className = 'cine-bg'; cineEl.className = 'cine-pause';
+    }
+
     // Paused: a clear badge in the middle with where the video stands, its length and the time left.
+    // The cinematic panel replaces it whenever its gate is open; everywhere else the badge is
+    // exactly what it always was (compat tier, High contrast, cinema, live, a blocked title).
     function syncPaused() {
-      var on = E.state === 'paused' && !!item && mode !== 'error' && mode !== 'next';
+      var cine = syncCine();
+      var on = !cine && E.state === 'paused' && !!item && mode !== 'error' && mode !== 'next';
       if (!on) { if (pauseEl.className !== 'osd-pause') pauseEl.className = 'osd-pause'; return; }
       pauseEl.className = 'osd-pause show';
       pauseText.textContent = t('player.paused');
@@ -785,6 +914,7 @@
       if (!series) { app.toast(t('detail.unavailable')); return; }
       if (mode === 'buttons' || mode === 'osd') { clearT('osd'); osd.className = 'osd'; buttons.setFocused(false); }
       mode = 'episodes'; epSeries = series;
+      syncCine(); // the panel takes the screen; the cinematic pause stands down under it
       epHead.textContent = D.title(series); D.dirAuto(epHead, epHead.textContent);
       epPanel.className = 'ep-panel';
       // Xtream lists load on demand (normally already in from the detail page): say so while they come.
@@ -806,6 +936,7 @@
       epPanel.className = 'ep-panel hidden';
       if (mode !== 'episodes') return;
       mode = 'none'; epList.setFocused(false); epSeasonBtns.setFocused(false);
+      syncCine();
       if (E.state === 'paused' && !quiet) showOsd(false);
     }
     function episodesKey(k) {
@@ -1084,6 +1215,7 @@
         closeEpisodes(); closeGoto();
         osd.className = 'osd'; mode = 'none'; seekTarget = null; zapItem = null; epPending = null; previewTarget = null;
         skipEl.className = 'osd-skip'; pauseEl.className = 'osd-pause'; ramp.reset();
+        dropCine(); // no backdrop raster or logo load is kept behind another screen
         bufOn = false; bufText = ''; bufEl.className = 'player-buffer'; bufEl.textContent = '';
         if (next === 'guide') { if (!live) E.stop(); } // live keeps playing in the guide's corner window
         else if (next === 'live' && live && app.lib.pref('preview')) { /* keeps playing in the preview box */ }
