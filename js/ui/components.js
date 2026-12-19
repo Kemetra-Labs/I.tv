@@ -246,6 +246,20 @@
     }
     if (owner.halo) owner.halo.focus(key, payload.card, haloOk && !(owner.expand && owner.expand.shown(key)));
   }
+  // One halo + one expanding-card controller per Rows / Grid, registered for
+  // dialog collapse; the shared sync head and the shared off switches.
+  function attachDecor(owner) {
+    owner.halo = makeHalo(owner.o);
+    owner.expand = makeExpand(owner);
+    if (owner.expand) expanders.push(owner);
+  }
+  function decorReady(owner, item, card) {
+    if (!owner.halo && !owner.expand) return false;
+    if (!owner.focused || !item || !card) { owner.haloOff(); return false; }
+    return true;
+  }
+  function decorOff() { if (this.halo) this.halo.off(); this.expandOff(); }
+  function expandOff() { if (this.expand) this.expand.off(); }
 
   /* ---------------- Rows: vertical stack of horizontal card strips ---------------- */
   // 'chip': short text tiles (round 9: recommended genres). 'top10': huge rank numeral + poster
@@ -269,9 +283,7 @@
       if (self.o.onSettle) self.o.onSettle(self.current(), self.rows[self.r]);
     });
     this.trackCh = this.motion.channel(function (y) { setTransform(self.track, 0, y); });
-    this.halo = makeHalo(this.o);
-    this.expand = makeExpand(this);
-    if (this.expand) expanders.push(this);
+    attachDecor(this);
   }
   Rows.prototype.dropRowEls = function () {
     for (var k in this.rowEls) if (this.rowEls.hasOwnProperty(k)) this.motion.drop(this.rowEls[k].ch);
@@ -281,10 +293,9 @@
   // focus rests (idempotent, so re-renders and background rebuilds never restart
   // either settle).
   Rows.prototype.syncHalo = function () {
-    if (!this.halo && !this.expand) return;
     var row = this.rows[this.r], re = this.rowEls[this.r];
     var item = row && row.items[row.c], card = re && re.cards[row.c];
-    if (!this.focused || !item || !card) { this.haloOff(); return; }
+    if (!decorReady(this, item, card)) return;
     var key = row.id + '|' + item.id, type = row.type || 'poster';
     var payload = stablePayload(this, key, card, item,
       FC ? FC.originFor(row.c, row.items.length, rtl()) : 'center',
@@ -292,8 +303,8 @@
     syncDecor(this, key, payload, expandAllowed(this, item, card, type), haloAllowed(this.o, item, card));
   };
   // Leave / live background: both decorations off at once.
-  Rows.prototype.haloOff = function () { if (this.halo) this.halo.off(); this.expandOff(); };
-  Rows.prototype.expandOff = function () { if (this.expand) this.expand.off(); };
+  Rows.prototype.haloOff = decorOff;
+  Rows.prototype.expandOff = expandOff;
 
   // rows: [{id, title, items, type:'poster'|'wide', sub(item), progress(item) (optional override; cards read
   // their own progress from lib by default), onSelect(item, i), onKey(k, item, i), focusId}]
@@ -474,14 +485,11 @@
       if (self.o.onSettle) self.o.onSettle(self.current());
     });
     this.trackCh = this.motion.channel(function (y) { setTransform(self.track, 0, y); });
-    this.halo = makeHalo(this.o);
-    this.expand = makeExpand(this);
-    if (this.expand) expanders.push(this);
+    attachDecor(this);
   }
   Grid.prototype.syncHalo = function () {
-    if (!this.halo && !this.expand) return;
     var item = this.items[this.i], card = this.cells[this.i];
-    if (!this.focused || !item || !card) { this.haloOff(); return; }
+    if (!decorReady(this, item, card)) return;
     var key = 'grid|' + item.id, self = this, col = this.i % this.cols;
     var payload = stablePayload(this, key, card, item,
       FC ? FC.originFor(col, this.cols, rtl()) : 'center',
@@ -489,8 +497,8 @@
         function (idx) { return idx >= 0 && Math.floor(idx / self.cols) === Math.floor(self.i / self.cols); }) : []);
     syncDecor(this, key, payload, expandAllowed(this, item, card, this.o.wide ? 'wide' : 'poster'), haloAllowed(this.o, item, card));
   };
-  Grid.prototype.haloOff = function () { if (this.halo) this.halo.off(); this.expandOff(); };
-  Grid.prototype.expandOff = function () { if (this.expand) this.expand.off(); };
+  Grid.prototype.haloOff = decorOff;
+  Grid.prototype.expandOff = expandOff;
   Grid.prototype.setItems = function (items, keep) {
     this.items = items || [];
     this.i = keep ? U.clamp(this.i, 0, Math.max(0, this.items.length - 1)) : 0;

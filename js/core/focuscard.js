@@ -32,6 +32,8 @@
  */
 (function (root) {
   'use strict';
+  var isNode = typeof module !== 'undefined' && module.exports;
+  var PH = isNode ? require('./posterhalo.js') : root.ITV.posterhalo;
 
   var SETTLE_MS = 550;  // after the halo (400) and Focus Preview's rest (500): the richest layer last
   var EXPAND_MS = 320;  // transform / opacity glide (css: .card-expanded); keep the two in step
@@ -40,14 +42,11 @@
   // card's overlap (~27 px each side at the css scales), fading with distance.
   var SHIFT = [0, 38, 18];
 
-  function eligibleKind(kind) { return kind === 'movie' || kind === 'series' || kind === 'episode'; }
-
-  // state: {tier, highContrast, cinema, reducedMotion, liveBg, belt, modal} -- the
-  // halo's guards plus the two moments an expansion must never start or survive.
+  // The same titles the halo glows for, on the halo's own guards (posterhalo)
+  // plus the two moments an expansion must never start or survive.
+  var eligibleKind = PH.eligibleKind;
   function enabled(state) {
-    state = state || {};
-    return state.tier === 'modern' && !state.highContrast && !state.cinema &&
-      !state.reducedMotion && !state.liveBg && !state.belt && !state.modal;
+    return PH.enabled(state) && !(state && state.belt) && !(state && state.modal);
   }
 
   // What the panel may show, real data only: {backdrop, rating, year, plot}.
@@ -87,91 +86,20 @@
   }
 
   /*
-   * new Controller({
-   *   show: function (payload)   // expand this card now
-   *   hide: function (payload)   // collapse it at once (the css glides it back)
-   *   settleMs: number           // default SETTLE_MS
-   *   timers: { set(fn, ms), clear(id) }   // injectable, as in posterhalo
-   * })
-   * focus(key, payload, allowed) on every focus render (idempotent); off() is blur /
-   * leave / dialog. Unlike the halo there is no crossfade to protect: a shown
-   * expansion collapses the moment focus moves, so navigation never waits on it.
-   * Methods return what they did, for the tests.
+   * new Controller({ show(payload), hide(payload), settleMs, timers }): the halo's
+   * settle machine (posterhalo.Controller) in its immediate mode -- focus(key,
+   * payload, allowed) on every focus render (idempotent), off() is blur / leave /
+   * dialog, shown(key) is the expanded one. Unlike the halo there is no crossfade
+   * to protect: a shown expansion collapses the moment focus moves, a guard closes
+   * or a rebuild replaces the card, so navigation never waits on it.
    */
   function Controller(opts) {
     opts = opts || {};
-    this._show = opts.show || function () {};
-    this._hide = opts.hide || function () {};
-    this._settleMs = opts.settleMs == null ? SETTLE_MS : opts.settleMs;
-    var g = typeof window !== 'undefined' ? window : root;
-    this.timers = opts.timers || { set: function (f, ms) { return g.setTimeout(f, ms); }, clear: function (id) { g.clearTimeout(id); } };
-    this.current = null;  // {key, payload} expanded now
-    this.pending = null;  // {key, payload} waiting out the settle
-    this.timer = null;
+    return new PH.Controller({
+      show: opts.show, hide: opts.hide, timers: opts.timers, immediate: true,
+      settleMs: opts.settleMs == null ? SETTLE_MS : opts.settleMs
+    });
   }
-  Controller.prototype._arm = function () {
-    var self = this;
-    if (this.timer != null) this.timers.clear(this.timer);
-    this.timer = this.timers.set(function () {
-      self.timer = null;
-      var p = self.pending;
-      if (!p) return;
-      self.pending = null;
-      self.current = p;
-      self._show(p.payload);
-    }, this._settleMs);
-  };
-  Controller.prototype._cancelPending = function () {
-    if (this.timer != null) this.timers.clear(this.timer);
-    this.timer = null;
-    this.pending = null;
-  };
-  Controller.prototype._collapse = function () {
-    if (!this.current) return false;
-    var p = this.current;
-    this.current = null;
-    this._hide(p.payload);
-    return true;
-  };
-  Controller.prototype.focus = function (key, payload, allowed) {
-    if (key == null || !payload) return this.off();
-    if (!allowed) {
-      // A guard closed (belt, dialog, theme) or nothing real to show: collapse now.
-      this._cancelPending();
-      this._collapse();
-      return 'off';
-    }
-    if (this.current && this.current.key === key) {
-      this._cancelPending();
-      if (this.current.payload !== payload) {
-        // Rebuilt under the same title: the new card takes the expansion at once.
-        this._collapse();
-        this.current = { key: key, payload: payload };
-        this._show(payload);
-        return 'transfer';
-      }
-      return 'keep';
-    }
-    if (this.pending && this.pending.key === key) {
-      this.pending.payload = payload; // rebuilt while waiting: expand the card on screen
-      return 'wait';
-    }
-    // A new title: the old expansion collapses at once, the new one only after the
-    // settle, so fast browsing never grows a card per step.
-    this._cancelPending();
-    this._collapse();
-    this.pending = { key: key, payload: payload };
-    this._arm();
-    return 'pending';
-  };
-  // Blur, leaving the screen, or a dialog opening: nothing pending, nothing shown.
-  Controller.prototype.off = function () {
-    this._cancelPending();
-    this._collapse();
-    return 'off';
-  };
-  // Is this key the expanded one right now (the wiring keeps the halo off it)?
-  Controller.prototype.shown = function (key) { return !!(this.current && this.current.key === key); };
 
   var api = {
     SETTLE_MS: SETTLE_MS, EXPAND_MS: EXPAND_MS, PLOT_MAX: PLOT_MAX, SHIFT: SHIFT,

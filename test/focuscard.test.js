@@ -144,8 +144,8 @@ test('wiring: loaded before dom/components, Rows + Grid sync beside the halo', f
   assert(index.indexOf('js/core/focuscard.js') > 0, 'script included');
   assert(index.indexOf('js/core/focuscard.js') < index.indexOf('js/ui/dom.js'), 'core before ui');
   var comp = read('js/ui/components.js');
-  assert(/makeExpand\(this\)/.test(comp), 'controller per component');
-  assert((comp.match(/expanders\.push\(this\)/g) || []).length === 2, 'Rows and Grid register for dialog collapse');
+  assert((comp.match(/attachDecor\(this\)/g) || []).length === 2, 'halo + expansion controllers per component');
+  assert(/expanders\.push\(owner\)/.test(comp), 'Rows and Grid register for dialog collapse');
   assert(/st\.belt = owner\.motion\.belt\(\)/.test(comp), 'belt guard read live');
   assert(/st\.modal = isOpen\(\)/.test(comp), 'dialog guard read live');
   assert((comp.match(/collapseExpansions\(\);/g) || []).length >= 4, 'every dialog opening collapses');

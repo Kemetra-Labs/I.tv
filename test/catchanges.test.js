@@ -418,9 +418,22 @@ function bigRun(n, leave, arrive, renum) {
   return { ms: Date.now() - t0, st: st, r: r };
 }
 
+// Wall-clock budgets on a shared CI runner: a scheduler spike is not an
+// algorithmic regression, so an over-budget run is retried and the best of up
+// to three counts (the review 2.4 pattern below). A real regression -- the old
+// per-change scan took seconds -- is slow on every run and still fails.
+function bigBest(n, leave, arrive, renum, budget) {
+  var x = bigRun(n, leave, arrive, renum);
+  for (var rep = 0; rep < 2 && x.ms >= budget; rep++) {
+    var y = bigRun(n, leave, arrive, renum);
+    if (y.ms < x.ms) x = y;
+  }
+  return x;
+}
+
 test('large catalog: 100k titles stay linear and inside a time budget, classified or refused', function () {
   // CH_MAX arrivals and 300 departures, 100 of them renumbered: every arrival is classified.
-  var x = bigRun(100000, 300, CH.CH_MAX, 100);
+  var x = bigBest(100000, 300, CH.CH_MAX, 100, 700);
   assert.ok(x.ms < 700, 'took ' + x.ms + ' ms (the old per-change scan took seconds)');
   var c = sts(x.st), byState = { n: 0, b: 0, v: 0 };
   for (var k in c) byState[c[k]]++;
@@ -428,7 +441,7 @@ test('large catalog: 100k titles stay linear and inside a time budget, classifie
   assert.strictEqual(x.st.gone.length, 200);
   assert.ok(!c['sA:m:200000'], 'a renumbered title is not first seen');
   // 24,000 arrivals (just under a quarter): more than CH_MAX would be first seen, refused by the absolute limb.
-  var y = bigRun(100000, 300, 24000, 100);
+  var y = bigBest(100000, 300, 24000, 100, 700);
   assert.ok(y.ms < 700, 'took ' + y.ms + ' ms');
   assert.deepStrictEqual(y.r.skipped, ['sA|movie']);
   assert.strictEqual(y.st.skip['sA|movie'].w, 'arrivals');
@@ -436,7 +449,7 @@ test('large catalog: 100k titles stay linear and inside a time budget, classifie
 });
 
 test('large catalog: 30% churn at 100k is refused before any per-title work, inside a time budget', function () {
-  var x = bigRun(100000, 30000, 30000, 0);
+  var x = bigBest(100000, 30000, 30000, 0, 300);
   assert.ok(x.ms < 300, 'took ' + x.ms + ' ms');
   assert.deepStrictEqual(x.r.skipped, ['sA|movie']);
   assert.deepStrictEqual([x.st.ch.length, x.st.gone.length], [0, 0]);

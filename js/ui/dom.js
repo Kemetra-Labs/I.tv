@@ -177,6 +177,35 @@
     for (var i = 0; i < arts.length; i++) if (arts[i]._job) arts[i]._job.setPriority(priority);
   }
 
+  // Shared card-decoration plumbing (poster halo + expanding focus card): one
+  // class toggle, one timer slot, one next-frame fade-in, one safe background
+  // url, one detach, one release sweep -- so the two decorations cannot drift.
+  function addClass(el, cls) { if (!new RegExp('\\b' + cls + '\\b').test(el.className)) el.className += ' ' + cls; }
+  function removeClass(el, cls) { el.className = el.className.replace(new RegExp(' ?\\b' + cls + '\\b', 'g'), ''); }
+  function clearTimer(card, prop) { if (card[prop] != null) { clearTimeout(card[prop]); card[prop] = null; } }
+  // Next frame, so the fade runs from the rendered opacity 0 (as the hero layers do).
+  function fadeIn(card, timerProp, elProp, el, onClass) {
+    card[timerProp] = setTimeout(function () {
+      card[timerProp] = null;
+      if (card[elProp] === el) el.className = onClass;
+    }, 30);
+  }
+  function bgUrl(url) { return 'url("' + url.replace(/["\\\n\r]/g, '') + '")'; }
+  function detachDecor(card, elProp, el) {
+    card[elProp] = null;
+    el.style.backgroundImage = '';
+    if (el.parentNode) el.parentNode.removeChild(el);
+  }
+  // Every decoration of this kind under el leaves with its card (or is dropped).
+  function sweepDecor(el, cls, elProp, hide) {
+    var found = el.getElementsByClassName ? el.getElementsByClassName(cls) : [];
+    for (var i = found.length - 1; i >= 0; i--) {
+      var owner = found[i].parentNode;
+      if (owner && owner[elProp] === found[i]) hide(owner);
+      else if (found[i].parentNode) found[i].parentNode.removeChild(found[i]);
+    }
+  }
+
   // Stop artwork downloads for cards scrolled out of view, so the posters you stop on load first.
   // Waiting jobs are dropped before they start; running ones are aborted and free their slot.
   function release(el) {
@@ -185,20 +214,10 @@
     if (el._haloEl) hideHalo(el, true);
     // ...and its expanded panel, backdrop load included.
     if (el._expandEl) hideExpand(el);
-    var panels = el.getElementsByClassName ? el.getElementsByClassName('card-expand') : [];
-    for (var pi = panels.length - 1; pi >= 0; pi--) {
-      var powner = panels[pi].parentNode;
-      if (powner && powner._expandEl === panels[pi]) hideExpand(powner);
-      else if (panels[pi].parentNode) panels[pi].parentNode.removeChild(panels[pi]);
-    }
+    sweepDecor(el, 'card-expand', '_expandEl', hideExpand);
     var shifted = el.getElementsByClassName ? el.getElementsByClassName('card-shifted') : [];
     for (var si = shifted.length - 1; si >= 0; si--) unshiftCard(shifted[si]);
-    var halos = el.getElementsByClassName ? el.getElementsByClassName('card-halo') : [];
-    for (var hi = halos.length - 1; hi >= 0; hi--) {
-      var owner = halos[hi].parentNode;
-      if (owner && owner._haloEl === halos[hi]) hideHalo(owner, true);
-      else if (halos[hi].parentNode) halos[hi].parentNode.removeChild(halos[hi]);
-    }
+    sweepDecor(el, 'card-halo', '_haloEl', function (owner) { hideHalo(owner, true); });
     var arts = el.getElementsByClassName ? el.getElementsByClassName('art') : [];
     var logos = el.getElementsByClassName ? el.getElementsByClassName('title-logo') : [];
     var list = [];
@@ -229,38 +248,27 @@
   function showHalo(card) {
     if (!haloReady(card)) return false;
     var el = card._haloEl;
-    if (card._haloTimer != null) { clearTimeout(card._haloTimer); card._haloTimer = null; }
+    clearTimer(card, '_haloTimer');
     if (!el) {
       el = card._haloEl = h('div', 'card-halo');
       el.setAttribute('aria-hidden', 'true');
-      el.style.backgroundImage = 'url("' + card._haloArt.replace(/["\\\n\r]/g, '') + '")';
+      el.style.backgroundImage = bgUrl(card._haloArt);
       card.insertBefore(el, card.firstChild);
-      // Next frame, so the fade runs from the rendered opacity 0 (as the hero layers do).
-      card._haloTimer = setTimeout(function () {
-        card._haloTimer = null;
-        if (card._haloEl === el) el.className = 'card-halo card-halo-on';
-      }, 30);
+      fadeIn(card, '_haloTimer', '_haloEl', el, 'card-halo card-halo-on');
     } else el.className = 'card-halo card-halo-on';
     return true;
   }
   function hideHalo(card, now) {
     if (!card || !card._haloEl) return false;
     var el = card._haloEl;
-    if (card._haloTimer != null) { clearTimeout(card._haloTimer); card._haloTimer = null; }
+    clearTimer(card, '_haloTimer');
     el.className = 'card-halo';
-    if (now) {
-      card._haloEl = null;
-      el.style.backgroundImage = '';
-      if (el.parentNode) el.parentNode.removeChild(el);
-      return true;
-    }
+    if (now) { detachDecor(card, '_haloEl', el); return true; }
     // Let the fade finish, then empty and remove it: at rest no halo raster is kept.
     card._haloTimer = setTimeout(function () {
       card._haloTimer = null;
       if (card._haloEl !== el) return; // shown again meanwhile
-      card._haloEl = null;
-      el.style.backgroundImage = '';
-      if (el.parentNode) el.parentNode.removeChild(el);
+      detachDecor(card, '_haloEl', el);
     }, (PH ? PH.FADE_MS : 450) + 80);
     return true;
   }
@@ -299,12 +307,8 @@
     card._expandEl = panel;
     card.appendChild(panel);
     if (origin) { card.style.transformOrigin = origin; card.style.webkitTransformOrigin = origin; }
-    if (!/\bcard-expanded\b/.test(card.className)) card.className += ' card-expanded';
-    // Next frame, so the panel fades in from its rendered opacity 0.
-    card._expandTimer = setTimeout(function () {
-      card._expandTimer = null;
-      if (card._expandEl === panel) panel.className = 'card-expand card-expand-on';
-    }, 30);
+    addClass(card, 'card-expanded');
+    fadeIn(card, '_expandTimer', '_expandEl', panel, 'card-expand card-expand-on');
     if (content.backdrop) {
       var url = U.safeUrl(U.artUrl(content.backdrop, 'w1280'));
       if (url) {
@@ -313,7 +317,7 @@
           answered = true;
           card._expandJob = null;
           if (ok && card._expandEl === panel) {
-            panel.style.backgroundImage = 'linear-gradient(0deg, rgba(5,6,10,.94) 30%, rgba(5,6,10,.55) 72%, rgba(5,6,10,.12)), url("' + url.replace(/["\\\n\r]/g, '') + '")';
+            panel.style.backgroundImage = 'linear-gradient(0deg, rgba(5,6,10,.94) 30%, rgba(5,6,10,.55) 72%, rgba(5,6,10,.12)), ' + bgUrl(url);
           }
         });
         if (answered) card._expandJob = null;
@@ -324,13 +328,11 @@
   function hideExpand(card) {
     if (!card || !card._expandEl) return false;
     var panel = card._expandEl;
-    card._expandEl = null;
-    if (card._expandTimer != null) { clearTimeout(card._expandTimer); card._expandTimer = null; }
+    clearTimer(card, '_expandTimer');
     if (card._expandJob) { var cancel = card._expandJob; card._expandJob = null; cancel(); }
-    card.className = card.className.replace(/ ?\bcard-expanded\b/g, '');
+    removeClass(card, 'card-expanded');
     card.style.transformOrigin = ''; card.style.webkitTransformOrigin = '';
-    panel.style.backgroundImage = '';
-    if (panel.parentNode) panel.parentNode.removeChild(panel);
+    detachDecor(card, '_expandEl', panel);
     return true;
   }
   // A neighbour gliding away from the expanded card (signed px from the wiring).
@@ -338,12 +340,12 @@
     if (!card) return;
     var v = 'translate(' + px + 'px,0)';
     card.style.transform = v; card.style.webkitTransform = v;
-    if (!/\bcard-shifted\b/.test(card.className)) card.className += ' card-shifted';
+    addClass(card, 'card-shifted');
   }
   function unshiftCard(card) {
     if (!card) return;
     card.style.transform = ''; card.style.webkitTransform = '';
-    card.className = card.className.replace(/ ?\bcard-shifted\b/g, '');
+    removeClass(card, 'card-shifted');
   }
 
 
