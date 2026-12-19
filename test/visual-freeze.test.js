@@ -137,16 +137,16 @@ test('every text class is in Large text or on the shrinking exception list', fun
   // Exceptions, with reasons. Display sizes already far above the floor and boxed by fixed
   // heights (hero/detail titles, digits, pause/skip glyphs, avatar initial, screensaver clock);
   // fixed badges and row glyphs that cannot grow inside their tile (card number, badges, episode
-  // numbers/checks, Kids/quality/next tags, health count, catch-up mark, seek tip); subtitles,
+  // numbers/checks, Kids/quality/next tags, health count, catch-up mark); subtitles,
   // which have their own size setting; transfer code, fixed 48 px lines; hero plot and channel
   // name, fixed-height boxes where growing only clips more (council: reading strip after the
   // device session); artwork placeholders, decorative.
   var exceptions = ['hero-title', 'hero-plot', 'art-ph', 'art-ph-name', 'card-num', 'badge',
     'chan-name', 'detail-title', 'ep-num', 'ep-done', 'player-subs', 'num-entry', 'prof-initial',
     'prof-kids', 'pin-digits', 'saver-clock', 'health-badge', 'cu-mark', 'qbadge', 'ep-tag',
-    'xfer-code', 'osd-bar-tip', 'osd-skip', 'osd-pause-icon', 'osd-pause-text', 'epp-num',
+    'xfer-code', 'osd-skip', 'osd-pause-icon', 'osd-pause-text', 'epp-num',
     'epp-done', 'te-field', 'te-sep'];
-  assert(exceptions.length <= 29, 'exception list only shrinks (cap 29, now ' + exceptions.length + ')');
+  assert(exceptions.length <= 28, 'exception list only shrinks (cap 28, now ' + exceptions.length + ')');
   var cov = coverage();
   var bad = Object.keys(cov.font).filter(function (c) {
     return !cov.large[c] && exceptions.indexOf(c) < 0;

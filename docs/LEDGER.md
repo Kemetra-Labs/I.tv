@@ -2683,3 +2683,64 @@ Not done, on purpose: a collage from anything but the local catalog (no stored a
 network wait at launch -- a slow cache means the plain stage, by design), rotation on the plain
 screensaver or outside Ambient's screens, Ken Burns / scaling (the F3 gate stands), and any
 device result -- DEVICE VALIDATION REQUIRED (TEST-MATRIX SHN-1).
+
+## Cinematic pause screen (lane V1) (2026-12-19)
+
+Owner order: item V1 only -- a cinematic pause screen in the player, a time bubble while
+seeking / fast-forwarding / rewinding, and a buffering screen on the title's backdrop,
+without ever getting in the controls' way.
+
+Audit first: pausing showed a plain centre badge (Paused, position / length, time left;
+the title stayed in the OSD), seeking and skipping showed a small target-time tip over
+the bar (the skip indicator carried the step), and loading / buffering was a spinner and
+the honest percentage (lane R1) on black. Everything the screen needs already existed:
+the item's or its series' backdrop and plot from the provider, the title's own TMDB logo
+and its text fallback (lane F5, `cinedetail.logoFor` + `dom.titleLogo`), the image queue
+with its backdrop size cap, and the gates the visual lanes share (modern tier, High
+contrast, cinema, the profile's blocked check).
+
+What was added:
+
+- Pure logic in `js/core/cinepause.js`: the gate (modern tier, film / episode only,
+  never High contrast, cinema mode or a title this profile may not see -- hidden,
+  adult-hidden and Kids-blocked titles lend no art, logo or story; unreadable state
+  fails closed), pause visibility (only while really paused, never over the error box,
+  Up next, the episodes panel or the channel list), which states get the buffering
+  backdrop (first load and mid-play buffering; retrying, waiting for the network and
+  failing keep the plain screen, so no honest problem state is decorated), content
+  cleaning (an episode wears its series' name, backdrop, logo and story when it has
+  none of its own; a film never borrows; missing facts stay missing), and the real
+  remaining-time / seek-bubble math (an unknown length claims nothing; the bubble's
+  centre is clamped inside the bar, the mark is not).
+- One backdrop layer behind everything in the player screen, shared by the pause screen
+  and buffering so the picture (w1280, through the one image queue at the backdrop cap)
+  loads once per title, only when first needed; the old title's picture leaves at once,
+  a late answer for a replaced title is dropped, a failed load leaves the dimmed paused
+  frame or the plain spinner, and leaving the player cancels the load and keeps no
+  raster. The pause panel over it: the title's own logo (text title until it loads and
+  when there is none -- no key, TMDB off, a failed load), the episode line, the story,
+  and position / length / real time left / the clock it ends at (one new EN/AR key,
+  `player.endsAt`; a pending seek target is what the times describe, as in the OSD).
+- The seek bubble: target time large, the real time left from there under it, while
+  seeking with Left / Right, skipping with FF / RW and typing a Go to time. Large text
+  covers it now, so the visual-freeze Large-text exception list shrank by one
+  (`osd-bar-tip`, cap 29 -> 28).
+- Display only, by construction: both layers take no pointer events, hold no focus and
+  no key path reads them; hiding is instant (only the backdrop fades in, opacity only,
+  and Reduce motion kills that fade through the global rule, so the screen simply
+  appears there). Resume, seek, the controls row, Back and clicks behave exactly as
+  under the plain badge, which remains the fallback on the compatibility tier (no
+  download at all), in High contrast, in cinema mode (CSS twins of the JS gate too;
+  Red while paused swaps panel and badge live) and for live channels. A private
+  session shows only what is already playing on the screen, with its badge in the OSD
+  as before; nothing is stored.
+
+Tests: `test/cinepause.test.js` (10: gates, visibility, content, time math, source
+guards, and the real player screen driven on a stub engine -- loading / buffering /
+pause / resume, compat / contrast / blocked, cinema toggling, episode borrowing, error
+standing every layer down, unknown length, leaving).
+
+Not done, on purpose: a backdrop for live channels (their pause is the archive
+timeshift and the channel logo already sits in the OSD) or for the retry / offline
+states, cast or fact badges on the pause panel, Ken Burns / scaling (the F3 gate
+stands), and any device result -- DEVICE VALIDATION REQUIRED (TEST-MATRIX PAU-1).

@@ -1183,8 +1183,14 @@ body.intro-on:not(.theme-contrast) .scr-welcome { background-image: radial-gradi
 /* The time left sits before the length, on the bar's end side (the bar reads left to right everywhere). */
 .osd-tleft { float: right; margin-right: 34px; color: #9aa3b5; }
 .osd-tleft:empty { display: none; }
-.osd-bar-tip { position: absolute; bottom: 30px; display: none; min-width: 100px; margin-left: -50px; padding: 4px 10px; border-radius: 8px;
-  background: rgba(18,20,25,.92); color: #fff; font-size: 26px; text-align: center; white-space: nowrap; }
+/* The seek time bubble (lane V1): the target time large, the real time left from there under it.
+   Its centre is clamped inside the bar by js/core/cinepause.js, so it never clips at either end. */
+.osd-bar-tip { position: absolute; bottom: 34px; display: none; min-width: 170px; margin-left: -85px; padding: 10px 18px; border-radius: 14px;
+  background: rgba(18,20,25,.94); color: #fff; text-align: center; white-space: nowrap; }
+.osd-tip-time { font-size: 36px; font-weight: 800; line-height: 1.1; direction: ltr; }
+.osd-tip-left { font-size: 25px; color: #eef1f6; margin-top: 2px; }
+.text-large .osd-tip-time { font-size: 42px; }
+.text-large .osd-tip-left { font-size: 30px; }
 /* "»» +30 s" in the middle of the picture, above where the paused badge sits. */
 .osd-skip { position: absolute; left: 760px; top: 300px; width: 400px; height: 96px; line-height: 96px; border-radius: 48px; z-index: 5;
   background: rgba(18,20,25,.88); color: #fff; font-size: 44px; font-weight: 800; text-align: center; direction: ltr; display: none; }
@@ -1196,6 +1202,43 @@ body.intro-on:not(.theme-contrast) .scr-welcome { background-image: radial-gradi
 .osd-pause-text { margin-top: 18px; font-size: 36px; font-weight: 800; color: #fff; text-shadow: 0 2px 6px #000; }
 html .osd-pause-times[dir=auto] { text-align: center; }
 .osd-pause-times { margin-top: 6px; font-size: 28px; color: #eef1f6; text-shadow: 0 2px 6px #000; white-space: nowrap; }
+
+/* Cinematic pause + buffering backdrop (lane V1; js/core/cinepause.js is the JS gate, the
+   High contrast / cinema rules below are its CSS twins). DOM order is the layering: the backdrop
+   is the player screen's first child (over the video, under spinner, subtitles and OSD), the
+   panel sits after the OSD and under the badge, skip indicator, error and Up next boxes. Both
+   layers take no pointer events, so a click reaches the player exactly as before. The backdrop
+   only fades (opacity); Reduce motion kills that fade through the global rule, so the screen
+   simply appears, and hiding is instant either way -- resuming never waits on an animation. */
+.cine-bg { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: none; pointer-events: none; overflow: hidden; }
+.cine-bg.show { display: block; }
+.cine-bg-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0;
+  -webkit-transition: opacity .45s; transition: opacity .45s; }
+.cine-bg.is-pause.cine-bg-on .cine-bg-img { opacity: .55; }
+.cine-bg.is-buf.cine-bg-on .cine-bg-img { opacity: .42; }
+.cine-shade { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+  background: linear-gradient(90deg, rgba(0,0,0,.88) 0%, rgba(0,0,0,.55) 55%, rgba(0,0,0,.25) 100%); }
+.cine-bg.is-buf .cine-shade { background: rgba(0,0,0,.5); }
+[dir=rtl] .cine-shade { background: linear-gradient(270deg, rgba(0,0,0,.88) 0%, rgba(0,0,0,.55) 55%, rgba(0,0,0,.25) 100%); }
+[dir=rtl] .cine-bg.is-buf .cine-shade { background: rgba(0,0,0,.5); }
+.cine-pause { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: none; pointer-events: none; }
+.cine-pause.show { display: block; }
+.cine-panel { position: absolute; left: 140px; top: 285px; width: 940px; }
+[dir=rtl] .cine-panel { left: auto; right: 140px; text-align: right; }
+.cine-logo { width: 660px; max-width: 100%; height: 150px; }
+.cine-logo .title-logo-text { font-size: 72px; font-weight: 800; line-height: 1.06; max-height: 154px; color: #fff;
+  text-shadow: 0 2px 12px #000; }
+.cine-ep { margin-top: 20px; font-size: 33px; font-weight: 700; color: #eef1f6; text-shadow: 0 2px 8px #000;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cine-plot { margin-top: 14px; font-size: 30px; line-height: 1.45; color: #eef1f6; text-shadow: 0 2px 8px #000;
+  max-height: 174px; overflow: hidden; }
+.cine-times { margin-top: 24px; font-size: 29px; font-weight: 700; color: #fff; text-shadow: 0 2px 8px #000; white-space: nowrap; }
+html .cine-times[dir=auto] { text-align: left; }
+[dir=rtl] .cine-times[dir=auto] { text-align: right; }
+.text-large .cine-ep { font-size: 39px; }
+.text-large .cine-plot { font-size: 36px; max-height: 210px; }
+.text-large .cine-times { font-size: 35px; }
+.theme-contrast .cine-bg, .theme-contrast .cine-pause, .cinema .cine-bg, .cinema .cine-pause { display: none; }
 
 /* Episodes panel: on the end side (the channel list uses the start side), over the video. */
 .ep-panel { position: absolute; right: 0; top: 0; bottom: 0; width: 820px; z-index: 6; padding: 40px 40px 0 70px;
